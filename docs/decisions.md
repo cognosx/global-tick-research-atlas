@@ -39,3 +39,8 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Gate passed; prompt v1 stands. "Uncertain" records (968) go to human review; include/exclude splits keep luna's tie-break.
 - Scope clarification from adjudication: knowledge/attitude/practice surveys about ticks and tick protection are tick research (include); mite-only studies and pathogen reviews without ticks are not.
 - Labels: data/validation/gtra_v1_validation_labels.parquet (no abstracts).
+
+## 2026-11-28 · Pass 2 for "uncertain" records (gtra-screen-v1-pass2)
+- 968 records were "uncertain" after pass 1 (all from gpt-6-luna; 521 uncertain for both models).
+- Pass 2: extra abstracts from Crossref / Semantic Scholar by DOI; journal, type, language, MeSH and topic in the message; prompt = v1 + rules that require a class when the title is enough. Same models and tie-break; cached under its own version.
+- Gate: the 39 uncertain records of the validation sample, scored against the adjudicated labels, before the full run. A person sees only records still uncertain, failed, or split with low confidence.

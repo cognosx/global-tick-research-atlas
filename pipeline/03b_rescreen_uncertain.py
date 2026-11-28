@@ -1,0 +1,116 @@
+# Auto-generated mirror of notebooks/01_corpus/03b_rescreen_uncertain.ipynb
+
+# # 03b · Re-screen the "uncertain" records (pass 2, `gtra-screen-v1-pass2`)
+# 
+# 968 records were left "uncertain" by pass 1, all because gpt-6-luna said so; DeepSeek gave a class for 447 of them. Most have a short title and no abstract.
+# 
+# **Pass 2 changes:** more text (Crossref and Semantic Scholar abstracts by DOI), more context in the message (journal, type, language, MeSH, topic), and a prompt that must choose a class when the title is enough. Same classes, models and tie-break. Answers are cached under their own version, so pass 1 stays untouched.
+# 
+# **Order:** gate on the 39 uncertain records of your validation sample → full run → merge → updated metrics → short list for you.
+
+# 1 · Setup
+from google.colab import drive, userdata
+drive.mount('/content/drive')
+pass  # shell: pip -q install openai pandas pyarrow openpyxl xlsxwriter requests
+import os, sys, glob, json, importlib
+if not os.path.exists('/content/gtra'):
+    pass  # shell: git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
+else:
+    pass  # shell: git -C /content/gtra pull -q
+sys.path.insert(0, '/content/gtra/src')
+for k in ["OPENAI_API_KEY", "DEEPSEEK_API_KEY", "S2_API_KEY"]:
+    try: os.environ[k] = userdata.get(k); print(k, "set")
+    except Exception: print(k, "missing" + (" (optional)" if k == "S2_API_KEY" else ""))
+import numpy as np, pandas as pd
+from pathlib import Path
+import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK
+for mod in (G, R, V, RK): importlib.reload(mod)
+pd.set_option('display.max_columns', None); pd.set_option('display.max_colwidth', 100)
+
+# 2 · Configuration (same as notebook 03)
+ROOT   = "/content/drive/Othercomputers/My laptop/D:/COGNOS X bon/TICKS/ticks_research"   # <-- yours
+RUN    = "openalex_2026-11-26"
+PRE    = Path(f"{ROOT}/preprocessing_data/{RUN}")
+SCREEN = PRE / "screening"
+P2     = SCREEN / "pass2"; P2.mkdir(parents=True, exist_ok=True)
+G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
+G.PROVIDERS["deepseek"]["model"]   = "deepseek-v4-flash"
+G.PRIMARY, G.TIEBREAK = ["gpt_6_luna", "deepseek"], "gpt_6_luna"
+G.DRIVE_CACHE = str(SCREEN / "gtra_screen_cache.jsonl"); G.LOCAL_CACHE = "/content/gtra_screen_cache.jsonl"
+G.BACKUP_SECONDS = 30
+G.check_providers()
+
+# 3 · The records to re-screen, with every field pass 2 uses
+parts = sorted(glob.glob(str(SCREEN / "full" / "*" / "parts" / "part_*.parquet")))
+codes = pd.concat([pd.read_parquet(p) for p in parts]).drop_duplicates("oa_id", keep="last")
+todo_ids = set(R.select_uncertain(codes)["oa_id"])
+cols = ["oa_id", "oa_title", "oa_abstract", "oa_doi", "oa_pmid", "oa_journal", "oa_type", "oa_language",
+        "oa_mesh", "oa_topic", "oa_keywords", "oa_year"]
+w = pd.read_parquet(PRE / "dedupe/works_canonical.parquet", columns=cols)
+w["oa_id"] = w["oa_id"].map(G.short_id)
+w = w[w["oa_id"].isin(todo_ids)]
+pm_path = SCREEN / "pubmed_abstracts.parquet"
+pm = pd.read_parquet(pm_path) if pm_path.exists() else pd.DataFrame(columns=["oa_id", "abstract"])
+df = G.prepare(w, abstract_extra=dict(zip(pm["oa_id"], pm["abstract"])))
+print(f"{len(df):,} records | " + df["screen_input"].value_counts().to_dict().__repr__())
+
+# 4 · More text: Crossref, then Semantic Scholar, for records still without an abstract (cached)
+ex_path = P2 / "extra_abstracts.parquet"
+if ex_path.exists():
+    extra = pd.read_parquet(ex_path)
+else:
+    need = df[df["screen_input"] == "title_only"]["oa_doi"].dropna()
+    print(f"{len(need):,} title-only records with a DOI")
+    extra = R.fetch_extra_abstracts(need, s2_key=os.environ.get("S2_API_KEY"))
+    extra.to_parquet(ex_path, index=False)
+df = R.attach_extra_abstracts(df, extra)
+print(df["screen_input"].value_counts().to_string())
+
+# ## 5 · Gate: the uncertain records of your validation sample
+# They have final human labels (after adjudication). Go on to the full run only if pass 2 keeps nearly all of the tick papers and wrongly keeps few others. With n = 39 this is a sanity check, not a precise estimate.
+
+labels = pd.read_parquet("/content/gtra/data/validation/gtra_v1_validation_labels.parquet")
+gate = df[df["oa_id"].isin(set(labels["oa_id"]))]
+print(len(gate), "validation records in the re-screen set")
+p2_gate = R.run_pass2(gate)
+gate_tab = R.score_pass2(p2_gate, labels)
+
+# 6 · Full run (resumable, cached; re-run this cell after a disconnect)
+cache = G.restore_cache()
+try:
+    p2 = R.run_pass2(df, cache=cache)
+finally:
+    G.backup_cache(); G.cache_status(len(df), version=R.PASS2_VERSION)
+p2.to_parquet(P2 / "pass2_decisions.parquet", index=False)
+pd.crosstab(p2["gtra_class"], p2["gtra_status"], margins=True)
+
+# 7 · Merge: pass 2 replaces pass 1 for these records; save + short list for a person
+merged = R.merge_pass2(codes, p2)
+merged.to_parquet(SCREEN / "codes_pass1_pass2.parquet", index=False)
+
+scr = pd.read_parquet(SCREEN / "works_screened.parquet")
+upd = merged.set_index("oa_id")
+gcols = [c for c in merged.columns if c.startswith("gtra_") or c.endswith(("_class", "_review", "_conf"))]
+for c in gcols:
+    if c not in scr.columns: scr[c] = np.nan
+    scr[c] = scr[c].astype(object)
+hit = scr["oa_id"].isin(upd.index[upd["gtra_pass"] == 2])
+for c in gcols:
+    scr.loc[hit, c] = scr.loc[hit, "oa_id"].map(upd[c]).values
+scr = RK.add_record_kind(scr)
+scr.to_parquet(SCREEN / "works_screened_pass2.parquet", index=False)
+print(pd.crosstab(scr["gtra_pass"].fillna(1), scr["gtra_layer"], margins=True).to_string())
+
+q = df.merge(merged[merged["gtra_needs_human"]][["oa_id", "gpt_6_luna_class", "deepseek_class", "gtra_class", "gtra_evidence"]], on="oa_id")
+q = q[["oa_id", "oa_year", "oa_journal", "oa_title", "coding_abstract", "gpt_6_luna_class", "deepseek_class", "gtra_class", "gtra_evidence"]]
+q["coding_abstract"] = q["coding_abstract"].fillna("").str.slice(0, 1500)
+q.assign(your_class="", memo="").to_excel(P2 / "pass2_for_human.xlsx", index=False, engine="xlsxwriter")
+print(f"{len(q):,} records still need a person -> {P2 / 'pass2_for_human.xlsx'}")
+
+# 8 · Validation metrics for the whole pipeline (pass 1 + pass 2), weighted to the corpus
+# note: the 39 gate records are part of this sample, so this is not a fully independent test
+m = V.load_validation(SCREEN / "gtra_validation_coding.xlsx", merged)
+m = V.apply_adjudication(m, SCREEN / "gtra_validation_adjudication.xlsx")
+rep = V.report(m, B=1000)
+print(rep["weighted_strict"].to_string(index=False))
+pd.concat([v.assign(table=k) for k, v in rep.items() if k != "unweighted"]).to_csv(P2 / "validation_metrics_pass1_pass2.csv", index=False)

@@ -377,14 +377,40 @@ def _norm_one(o, rec) -> dict | None:
     }
 
 
+USER_FIELDS: list[tuple[str, str]] = []   # extra (label, column) pairs; empty = v1 behaviour
+
+
 def _user_msg(batch) -> str:
     parts = []
     for i, r in enumerate(batch, 1):
         ab = _abstract_of(r)[:ABS_CHARS] or "[no abstract available]"
         kw = S(r.get("oa_keywords"))[:300]
-        parts.append(f"{i}. TITLE: {S(r.get('oa_title'))[:TITLE_CHARS]}\nABSTRACT: {ab}"
-                     + (f"\nKEYWORDS: {kw}" if kw else ""))
+        block = (f"{i}. TITLE: {S(r.get('oa_title'))[:TITLE_CHARS]}\nABSTRACT: {ab}"
+                 + (f"\nKEYWORDS: {kw}" if kw else ""))
+        for label, col in USER_FIELDS:
+            v = S(r.get(col)).strip()
+            if v:
+                block += f"\n{label}: {v[:300]}"
+        parts.append(block)
     return "Screen each record:\n\n" + "\n\n".join(parts)
+
+
+class prompt_override:
+    """with prompt_override(PROMPT, "gtra-screen-v1-pass2", fields): G.screen(...)
+    Answers are cached under the override's version, so passes never mix."""
+    def __init__(self, system_prompt: str, version: str, fields=None):
+        self.new = (system_prompt, version, list(fields or []))
+
+    def __enter__(self):
+        global SYSTEM_PROMPT, PROMPT_VERSION, USER_FIELDS
+        self.old = (SYSTEM_PROMPT, PROMPT_VERSION, USER_FIELDS)
+        SYSTEM_PROMPT, PROMPT_VERSION, USER_FIELDS = self.new
+        return self
+
+    def __exit__(self, *exc):
+        global SYSTEM_PROMPT, PROMPT_VERSION, USER_FIELDS
+        SYSTEM_PROMPT, PROMPT_VERSION, USER_FIELDS = self.old
+        return False
 
 
 _COMPLETE = None   # test hook: function(provider, system, user) -> str
@@ -521,7 +547,7 @@ def backup_cache(force: bool = True) -> None:
         _BK["t"] = time.time()
 
 
-def cache_status(n_expected: int | None = None, providers=None) -> dict:
+def cache_status(n_expected: int | None = None, providers=None, version: str | None = None) -> dict:
     """Read-only check of what is safely on Drive (+ local disk): answers per model,
     broken lines, gaps between segments, and what has not reached Drive yet."""
     import re as _re
@@ -545,7 +571,7 @@ def cache_status(n_expected: int | None = None, providers=None) -> dict:
             if int(mb.group(1)) not in (end_a, 0):
                 gaps.append((a.name, b.name))
     local = Path(LOCAL_CACHE).stat().st_size if Path(LOCAL_CACHE).exists() else 0
-    per = Counter(v for k, v in keys.items() if k.endswith("|" + PROMPT_VERSION))
+    per = Counter(v for k, v in keys.items() if k.endswith("|" + (version or PROMPT_VERSION)))
     print(f"[cache] Drive: {len(seg)} segments + {'1 main file' if DRIVE_CACHE and Path(DRIVE_CACHE).exists() else 'no main file'}"
           f" | {len(keys):,} answers | {bad} broken lines | {len(gaps)} gaps")
     for p in providers or PRIMARY:
