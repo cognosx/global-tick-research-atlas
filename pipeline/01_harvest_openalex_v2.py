@@ -27,9 +27,11 @@ sys.path.insert(0, '/content/gtra/src')
 
 import pandas as pd
 from gtra.openalex_harvester import OpenAlexHarvester, boolean_or
+from gtra.secrets import load_keys
+KEYS = load_keys(["OPENALEX_API_KEY"])
 pd.set_option('display.max_columns', None)
 
-h = OpenAlexHarvester(api_key=userdata.get('OPENALEX_API_KEY'),
+h = OpenAlexHarvester(api_key=KEYS['OPENALEX_API_KEY'],
                       include_xpac=False)   # True adds DataCite/repository works (theses, reports); test the count first
 
 # %% ------------------------------------------------------------------

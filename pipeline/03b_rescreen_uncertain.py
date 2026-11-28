@@ -18,9 +18,8 @@ if not os.path.exists('/content/gtra'):
 else:
     pass  # shell: git -C /content/gtra pull -q
 sys.path.insert(0, '/content/gtra/src')
-for k in ["OPENAI_API_KEY", "DEEPSEEK_API_KEY", "S2_API_KEY"]:
-    try: os.environ[k] = userdata.get(k); print(k, "set")
-    except Exception: print(k, "missing" + (" (optional)" if k == "S2_API_KEY" else ""))
+from gtra.secrets import load_keys
+KEYS = load_keys()      # accepts your secret names (e.g. NCBI_KEY, OPENALEX_KEY)
 import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK
