@@ -141,36 +141,47 @@ def run_pass2(df: pd.DataFrame, cache: dict | None = None) -> pd.DataFrame:
     return res
 
 
-def merge_pass2(codes: pd.DataFrame, p2: pd.DataFrame) -> pd.DataFrame:
-    """Final decision per record: pass 2 where it ran, else pass 1.
-    Keeps pass-1 columns as *_p1 for audit."""
-    out = codes.copy()
-    out["gtra_pass"] = 1
-    gcols = [c for c in p2.columns if c.startswith("gtra_") and c != "gtra_pass"]
-    mcols = [c for c in p2.columns if c.endswith(("_class", "_review", "_conf")) and not c.startswith("gtra_")]
-    idx = out["oa_id"].isin(p2["oa_id"])
-    for c in ["gtra_class", "gtra_layer", "gtra_include", "gtra_status"]:
+def merge_decisions(codes: pd.DataFrame, new: pd.DataFrame, source: str) -> pd.DataFrame:
+    """Replace decisions for the records in `new`; keep the replaced ones as *_prev.
+    `gtra_decision_from` says which run decided each record (v1, v1abs, pass2...)."""
+    out = codes.reset_index(drop=True).copy()
+    if "gtra_decision_from" not in out.columns:
+        out["gtra_decision_from"] = "v1"
+    gcols = [c for c in new.columns if c.startswith("gtra_") and c not in ("gtra_pass", "gtra_decision_from")]
+    mcols = [c for c in new.columns if c.endswith(("_class", "_review", "_conf")) and not c.startswith("gtra_")]
+    idx = out["oa_id"].isin(new["oa_id"])
+    for c in ["gtra_class", "gtra_layer", "gtra_include", "gtra_status", "gtra_decision_from"]:
         if c in out.columns:
-            out[c + "_p1"] = out[c]
-    p2i = p2.set_index("oa_id")
+            out.loc[idx, c + "_prev"] = out.loc[idx, c].astype(object)
+    ni = new.drop_duplicates("oa_id").set_index("oa_id")
     for c in gcols + mcols:
-        if c in out.columns or c in p2i.columns:
-            if c not in out.columns:
-                out[c] = np.nan
-            out[c] = out[c].astype(object)
-            out.loc[idx, c] = out.loc[idx, "oa_id"].map(p2i[c]).values
-    out.loc[idx, "gtra_pass"] = 2
+        if c not in out.columns:
+            out[c] = np.nan
+        out[c] = out[c].astype(object)
+        out.loc[idx, c] = out.loc[idx, "oa_id"].map(ni[c]).values
+    out.loc[idx, "gtra_decision_from"] = source
+
     # same policy as pass 1 (decided 2026-11-28): include/exclude splits keep luna's tie-break;
-    # a person only for "uncertain" again, failed calls, or a split where a model had low confidence
+    # a person only for "uncertain", failed calls, or a split where a model had low confidence
     def human(r):
         return (r.get("gtra_status") == "failed" or r.get("gtra_class") in (None, "uncertain")
                 or (not r.get("gtra_agree_include", True) and bool(r.get("gtra_low_conf"))))
-    out["gtra_needs_human"] = False
+    if "gtra_needs_human" not in out.columns:
+        out["gtra_needs_human"] = False
     out.loc[idx, "gtra_needs_human"] = out.loc[idx].apply(human, axis=1)
     n = int(idx.sum())
-    left = int(out.loc[idx, "gtra_needs_human"].sum())
-    print(f"pass 2 applied to {n:,} records; still for a person: {left:,}")
-    print(out.loc[idx, "gtra_layer"].value_counts(dropna=False).to_string())
+    print(f"{source}: {n:,} decisions replaced; still for a person: {int(out.loc[idx, 'gtra_needs_human'].sum()):,}")
+    if "gtra_layer_prev" in out.columns:
+        print(pd.crosstab(out.loc[idx, "gtra_layer_prev"].fillna("?"), out.loc[idx, "gtra_layer"].fillna("?"),
+                          rownames=["before"], colnames=["after"]).to_string())
+    return out
+
+
+def merge_pass2(codes: pd.DataFrame, p2: pd.DataFrame) -> pd.DataFrame:
+    """Final decision per record: pass 2 where it ran, else the earlier decision."""
+    out = merge_decisions(codes, p2, "pass2")
+    out["gtra_pass"] = np.where(out["gtra_decision_from"].eq("pass2"), 2, 1)
+    out.loc[out["gtra_pass"].eq(1) & out["gtra_decision_from"].eq("v1"), "gtra_needs_human"] = False
     return out
 
 

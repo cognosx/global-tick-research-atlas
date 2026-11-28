@@ -6,7 +6,7 @@
 # 
 # **Pass 2 changes:** more text (Crossref and Semantic Scholar abstracts by DOI), more context in the message (journal, type, language, MeSH, topic), and a prompt that must choose a class when the title is enough. Same classes, models and tie-break. Answers are cached under their own version, so pass 1 stays untouched.
 # 
-# **Order:** gate on the 39 uncertain records of your validation sample → full run → merge → updated metrics → short list for you.
+# **Run after 02c and 03c** (it then uses the enriched abstracts and the decisions after 03c). **Order:** gate on the 39 uncertain records of your validation sample → full run → merge → updated metrics → short list for you.
 
 # 1 · Setup
 from google.colab import drive, userdata
@@ -41,17 +41,27 @@ G.BACKUP_SECONDS = 30
 G.check_providers()
 
 # 3 · The records to re-screen, with every field pass 2 uses
-parts = sorted(glob.glob(str(SCREEN / "full" / "*" / "parts" / "part_*.parquet")))
-codes = pd.concat([pd.read_parquet(p) for p in parts]).drop_duplicates("oa_id", keep="last")
+# start from the decisions after 03c (records re-screened with their new abstract) when available
+if (SCREEN / "codes_v1abs.parquet").exists():
+    codes = pd.read_parquet(SCREEN / "codes_v1abs.parquet"); print("decisions: after 03c (v1abs)")
+else:
+    parts = sorted(glob.glob(str(SCREEN / "full" / "*" / "parts" / "part_*.parquet")))
+    codes = pd.concat([pd.read_parquet(p) for p in parts]).drop_duplicates("oa_id", keep="last"); print("decisions: pass 1")
 todo_ids = set(R.select_uncertain(codes)["oa_id"])
 cols = ["oa_id", "oa_title", "oa_abstract", "oa_doi", "oa_pmid", "oa_journal", "oa_type", "oa_language",
         "oa_mesh", "oa_topic", "oa_keywords", "oa_year"]
 w = pd.read_parquet(PRE / "dedupe/works_canonical.parquet", columns=cols)
 w["oa_id"] = w["oa_id"].map(G.short_id)
 w = w[w["oa_id"].isin(todo_ids)]
-pm_path = SCREEN / "pubmed_abstracts.parquet"
-pm = pd.read_parquet(pm_path) if pm_path.exists() else pd.DataFrame(columns=["oa_id", "abstract"])
-df = G.prepare(w, abstract_extra=dict(zip(pm["oa_id"], pm["abstract"])))
+# best abstracts: 02c enrichment when available, else the PubMed fill of notebook 03
+ab_path = PRE / "abstracts" / "abstracts_enriched.parquet"
+if ab_path.exists():
+    ab = pd.read_parquet(ab_path); ab = ab[ab["has_abstract"]]; extra_abs = dict(zip(ab["oa_id"], ab["abstract"]))
+else:
+    pm_path = SCREEN / "pubmed_abstracts.parquet"
+    pm = pd.read_parquet(pm_path) if pm_path.exists() else pd.DataFrame(columns=["oa_id", "abstract"])
+    extra_abs = dict(zip(pm["oa_id"], pm["abstract"]))
+df = G.prepare(w, abstract_extra=extra_abs)
 print(f"{len(df):,} records | " + df["screen_input"].value_counts().to_dict().__repr__())
 
 # 4 · More text: Crossref, then Semantic Scholar, for records still without an abstract (cached)
