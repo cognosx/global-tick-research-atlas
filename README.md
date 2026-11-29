@@ -68,4 +68,4 @@ Led by Maxime Descartes Mbogning Fonkou (CognosX), with domain expertise from ti
 - Derived data and documentation: CC BY 4.0 (see `DATA_LICENSE`)
 
 ### Pipeline order (v1.0)
-`02 dedup` → `02b document types, part A (rules)` → `02c abstract enrichment` → `02b part B (LLM) + validation sheet` → `03 screening` → `03c re-screen records that gained an abstract` → `03b second pass on "uncertain"` → `04 record kinds + recall audit` → `05 validation metrics`.
+`02 dedup` → `02b document types, part A (rules)` → `02c abstract enrichment` → `02b part B (LLM) + validation sheet` → `03 screening` → `03c re-screen records that gained an abstract` → `03b second pass on "uncertain"` → `04 record kinds + recall audit` → `05 validation metrics` → freeze v1.0 → `06 entities pilot (v1.1)`.
