@@ -172,3 +172,72 @@ def label(records: pd.DataFrame, system_prompt: str, message_fn: Callable[[list[
     out = pd.DataFrame(rows)
     print(f"answered {out['label'].notna().mean():.1%} | models agree {out['agree'].mean():.1%}", file=sys.stderr)
     return out
+
+
+# =========================================================================== #
+# Structured extraction: one JSON object per record (lists of entities, relations)
+# =========================================================================== #
+def _call_obj(provider, system, user, n, validate, max_retries=4):
+    for attempt in range(max_retries):
+        try:
+            if G._COMPLETE is not None:
+                txt = G._COMPLETE(provider, system, user)
+            else:
+                cfg = G.PROVIDERS[provider]
+                kw = {k: cfg[k] for k in ("temperature", "max_tokens") if cfg.get(k) is not None}
+                r = G.client_for(provider).chat.completions.create(
+                    model=cfg["model"], messages=[{"role": "system", "content": system},
+                                                  {"role": "user", "content": user}], **kw)
+                txt = r.choices[0].message.content or ""
+            arr = G._parse_array(txt)
+            if not isinstance(arr, list):
+                continue
+            out = [None] * n
+            for pos, o in enumerate(arr):
+                if not isinstance(o, dict):
+                    continue
+                try:
+                    i = int(o.get("i", pos + 1)) - 1
+                except (TypeError, ValueError):
+                    i = pos
+                if 0 <= i < n and out[i] is None:
+                    out[i] = validate(o)
+            if sum(x is not None for x in out) >= n - (1 if attempt else 0):
+                return out
+        except Exception as e:
+            if attempt == max_retries - 1:
+                print(f"  [{provider}] batch failed: {type(e).__name__}: {str(e)[:100]}", file=sys.stderr)
+            time.sleep(min(2 ** attempt, 20))
+    return [None] * n
+
+
+def extract(records: pd.DataFrame, system_prompt: str, message_fn: Callable[[list[dict]], str],
+            validate: Callable[[dict], dict | None], version: str, cache_dir: Path | None = None,
+            providers=("gpt_6_luna",), batch: int = 4,
+            local_cache: str = "/content/gtra_llm_extract_cache.jsonl") -> dict[str, dict[str, dict]]:
+    """Returns {provider: {oa_id: validated object}}. Same cache/backup/resume as label()."""
+    cache = _Cache(cache_dir, version, local_cache)
+    recs = records.to_dict("records")
+    try:
+        for p in providers:
+            todo = [r for r in recs if _key(r["oa_id"], p, version) not in cache.data]
+            batches = [todo[i:i + batch] for i in range(0, len(todo), batch)]
+            print(f"[{p}] {len(todo):,} records in {len(batches)} batches", file=sys.stderr)
+
+            def job(b):
+                res = _call_obj(p, system_prompt, message_fn(b), len(b), validate)
+                if len(b) > 1:
+                    for k, (r, a) in enumerate(zip(b, res)):
+                        if a is None:
+                            res[k] = _call_obj(p, system_prompt, message_fn([r]), 1, validate, 2)[0]
+                cache.add([{"key": _key(r["oa_id"], p, version), "oa_id": G.short_id(r["oa_id"]),
+                            "provider": p, "obj": a} for r, a in zip(b, res) if a is not None])
+
+            with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+                for fut in as_completed([ex.submit(job, b) for b in batches]):
+                    fut.result()
+                    cache.backup()
+    finally:
+        cache.backup(force=True)
+    return {p: {G.short_id(r["oa_id"]): cache.data[_key(r["oa_id"], p, version)]["obj"]
+                for r in recs if _key(r["oa_id"], p, version) in cache.data} for p in providers}

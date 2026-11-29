@@ -50,3 +50,8 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Abstract enrichment order: free+fast (OpenAlex, PubMed, NCBI DOI->PMID, Europe PMC, Semantic Scholar batch, Crossref, DataCite, OpenAIRE) -> keyed (Lens, CORE, OpenAlex GROBID capped by credits) -> slow title searches (Europe PMC, S2 match, Crossref, CORE, CiNii experimental). CORE runs only with a key (hours without). Acceptance: >= 100 chars, not placeholder; ID match needs title similarity >= 70; title search needs >= 92 and year +/- 1. Abstracts stay on Drive.
 - Every record that gains an abstract is re-screened with the v1 prompt under version gtra-screen-v1-abs (03c); 03b then runs on what is still uncertain.
 - Run order: 02 dedup -> 02b part A -> 02c -> 02b part B (+ validation sheet) -> 03 (done) -> 03c -> 03b -> 05.
+
+## 2026-11-29 · v1.1 entity layer: pilot first
+- Facets: tick_taxa, pathogens, hosts (12 groups), diseases, study_countries (where the work was done), control_tools (14 classes), methods (controlled list), plus tick–pathogen–host–country relations with verbatim evidence.
+- Three layers compared on 300 included studies (stratified by class × abstract present): dictionary/regex, PubTator3, LLM (`gpt-6-luna`, `gtra-entities-pilot-v1`).
+- Rule: per facet, use the cheapest layer with precision ≥ 0.90 and recall ≥ 0.80; otherwise LLM or dictionary + LLM union. Runs only after v1.0 is frozen. Notebook 06.
