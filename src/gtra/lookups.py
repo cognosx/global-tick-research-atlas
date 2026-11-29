@@ -95,6 +95,8 @@ def _get_json(sess, url, params=None, headers=None, method="GET", body=None, tri
                 continue
             if r.status_code == 404:
                 return {}
+            if r.status_code == 400:            # malformed request (e.g. odd DOI): retrying will not help
+                return None
             r.raise_for_status()
             return r.json() if "json" in r.headers.get("Content-Type", "") or r.text[:1] in "[{" else r.text
         except Exception as e:  # pragma: no cover - network
@@ -289,6 +291,11 @@ def s2_batch(ids, key=None) -> pd.DataFrame:
     return cached("s2_batch", ids, lambda ks: _s2_batch(ks, key), "s2_key")
 
 
+def requests_quote(doi: str) -> str:
+    from urllib.parse import quote
+    return quote(doi, safe="/")
+
+
 def _crossref_batch(dois: list[str]) -> pd.DataFrame:
     sess = _session()
     rows = []
@@ -297,9 +304,17 @@ def _crossref_batch(dois: list[str]) -> pd.DataFrame:
         j = _get_json(sess, "https://api.crossref.org/works",
                       params={"filter": flt, "rows": 100, "mailto": EMAIL,
                               "select": "DOI,title,abstract,type,subtype,issued,language"})
-        if j is None:
-            _fail(ch)
-        for it in ((j or {}).get("message", {}) or {}).get("items", []) if isinstance(j, dict) else []:
+        items = ((j or {}).get("message", {}) or {}).get("items", []) if isinstance(j, dict) else []
+        if j is None:                                   # one bad DOI breaks the whole filter: go one by one
+            items = []
+            for d in ch:
+                one = _get_json(sess, "https://api.crossref.org/works/" + requests_quote(d), params={"mailto": EMAIL}, tries=3)
+                if one is None:
+                    _fail([d])
+                elif isinstance(one, dict) and one.get("message"):
+                    items.append(one["message"])
+                time.sleep(0.05)
+        for it in items:
             yr = ((it.get("issued") or {}).get("date-parts") or [[None]])[0][0]
             rows.append({"doi": norm_doi(it.get("DOI")), "cr_title": S((it.get("title") or [""])[0]),
                          "cr_abstract": clean_text(it.get("abstract")), "cr_type": S(it.get("type")),

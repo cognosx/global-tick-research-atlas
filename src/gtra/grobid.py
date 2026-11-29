@@ -57,7 +57,14 @@ def find_server(url: str | None, hf_token=None, wait_s: int = 120) -> str | None
         return None
     url = url.strip().rstrip("/")
     if not url.startswith("http"):
-        url = "https://" + url
+        url = ("http://" if url.startswith(("localhost", "127.")) else "https://") + url
+    if "localhost" in url or "127.0.0.1" in url:
+        # a local address means THIS machine (Colab), not your laptop: check once, no waiting
+        if is_alive(url, hf_token):
+            print(f"[grobid] server alive: {url}")
+            return url
+        print(f"[grobid] {url} is a local address and nothing runs here yet")
+        return None
     t0 = time.time()
     while time.time() - t0 < wait_s:
         if is_alive(url, hf_token):

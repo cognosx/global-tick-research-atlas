@@ -134,3 +134,10 @@ def test_failed_calls_are_not_cached(tmp_path):
     L.cached("u", ["k1"], lambda ks: pd.DataFrame(columns=["doi"]), "doi")
     assert L.reask_missing("u", "doi") == 1
     L.LOOKUP_DIR = None
+
+
+def test_pages_article_numbers():
+    assert T._pages("e0123456", "e0123456") is None
+    assert T._pages("105839", "105839") is None
+    assert T._pages("5", "5") == 1 and T._pages("101", "112") == 12
+    assert T.classify_row(rec(oa_first_page="105839", oa_last_page="105839"))["doc_type_l2"] == "original_article"

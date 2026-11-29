@@ -129,11 +129,17 @@ def title_type(title: str) -> str | None:
 
 
 def _pages(fp, lp) -> int | None:
-    try:
-        a, b = int(re.sub(r"\D", "", S(fp))), int(re.sub(r"\D", "", S(lp)))
-        return b - a + 1 if 0 < b - a + 1 < 500 else None
-    except ValueError:
+    """Page count, or None when unknown. Article numbers ("e0123456", "105839", "S12") are not
+    pages: first == last there, so a 1-page count is only trusted for small plain page numbers."""
+    f, l = S(fp).strip(), S(lp).strip()
+    if not f or not l:
         return None
+    if not (f.isdigit() and l.isdigit()):
+        return None
+    a, b = int(f), int(l)
+    if a == b and a >= 500:
+        return None
+    return b - a + 1 if 0 < b - a + 1 < 500 else None
 
 
 def _first(types: str, table) -> str | None:
