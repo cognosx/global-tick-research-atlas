@@ -30,8 +30,8 @@ KEYS = load_keys()      # accepts your secret names (e.g. NCBI_KEY, OPENALEX_KEY
 import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.lookups as L, gtra.doc_types as T, gtra.abstract_enrich as A, gtra.llm_label as LL
-import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK
-for mod in (L, T, A, LL, G, R, V, RK): importlib.reload(mod)
+import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK, gtra.grobid as GB
+for mod in (L, T, A, LL, G, R, V, RK, GB): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.max_colwidth', 100)
 
 # 2 · Configuration

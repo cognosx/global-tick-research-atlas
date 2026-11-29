@@ -7,10 +7,13 @@
 # | Phase | Sources | Looked up by |
 # |---|---|---|
 # | free, fast | OpenAlex (base), PubMed, NCBI DOI→PMID→PubMed, Europe PMC (incl. AGRICOLA, preprints), Semantic Scholar batch, Crossref, DataCite, OpenAIRE | PMID, DOI, MAG |
-# | keyed | Lens.org (`LENS_TOKEN`), CORE (`CORE_API_KEY`, works slowly without), OpenAlex GROBID full text (`OPENALEX_API_KEY`, 100 credits per file, capped) | DOI, OpenAlex ID |
+# | keyed | Lens.org (`LENS_TOKEN`), CORE (`CORE_API_KEY`; skipped without), OpenAlex GROBID full text (`OPENALEX_API_KEY`, 100 credits per file, capped) | DOI, OpenAlex ID |
+# | slow, by ID | **your GROBID server** reads the open-access PDF (links from the harvest's OpenAlex JSON, then Unpaywall) | OpenAlex ID, DOI |
 # | slow | title search: Europe PMC, Semantic Scholar match, Crossref, CORE, CiNii (experimental, Japanese only) | title + year |
 # 
 # **Acceptance:** ≥ 100 characters, not a placeholder, not the title. By ID: titles ≥ 70% similar. By title search: ≥ 92% and year ± 1. Abstracts stay on Drive (never GitHub or Zenodo).
+# 
+# GROBID: the notebook uses your server (`GROBID_URL` secret; also read as GROBID_SERVER, GROBID_ADDRESS…, plus `HF_TOKEN` for a private Hugging Face Space). If it does not answer, it installs and starts GROBID inside Colab (Java, no Docker; 10–15 min the first time).
 # 
 # Keys are optional Colab secrets: `NCBI_API_KEY` (ncbi.nlm.nih.gov/account), `S2_API_KEY` (semanticscholar.org/product/api), `LENS_TOKEN` (lens.org, free non-commercial), `CORE_API_KEY` (core.ac.uk/services/api), `OPENALEX_API_KEY`, `CINII_APPID`.
 
@@ -29,8 +32,8 @@ KEYS = load_keys()      # accepts your secret names (e.g. NCBI_KEY, OPENALEX_KEY
 import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.lookups as L, gtra.doc_types as T, gtra.abstract_enrich as A, gtra.llm_label as LL
-import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK
-for mod in (L, T, A, LL, G, R, V, RK): importlib.reload(mod)
+import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK, gtra.grobid as GB
+for mod in (L, T, A, LL, G, R, V, RK, GB): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.max_colwidth', 100)
 
 # 2 · Configuration
@@ -76,6 +79,21 @@ GROBID_MAX = 900          # ~1,000 files/day on a free OpenAlex key; re-run tomo
 has_gx = set(w.loc[w.get("oa_has_grobid_xml", pd.Series(False, index=w.index)).fillna(False).astype(bool), "oa_id"])
 E.openalex_grobid(KEYS["OPENALEX_API_KEY"], has_gx, GROBID_MAX)
 E.result().to_parquet(OUT_A / "abstracts_enriched.parquet", index=False)
+pd.DataFrame(E.log)
+
+# 5b · Open-access PDFs read by GROBID (slow but matched by ID, so safer than title search)
+INSTALL_LOCAL_GROBID = True        # if your server does not answer, run GROBID inside this Colab
+GROBID = GB.find_server(KEYS["GROBID_URL"], KEYS["HF_TOKEN"])
+local = False
+if not GROBID and INSTALL_LOCAL_GROBID:
+    GROBID = GB.start_local(); local = bool(GROBID)
+if GROBID:
+    # try 5 records first; look at them, then the full run continues from the cache
+    E.grobid_pdf(GROBID, RAW, hf_token=KEYS["HF_TOKEN"], workers=4 if local else 2, max_records=5)
+    if (L.LOOKUP_DIR / "grobid_pdf.parquet").exists():
+        print(pd.read_parquet(L.LOOKUP_DIR / "grobid_pdf.parquet").tail(5)[["oa_id", "gp_title", "gp_abstract"]])
+    E.grobid_pdf(GROBID, RAW, hf_token=KEYS["HF_TOKEN"], workers=4 if local else 2)
+    E.result().to_parquet(OUT_A / "abstracts_enriched.parquet", index=False)
 pd.DataFrame(E.log)
 
 # 6 · SLOW: title searches (one request per record; resumable). Japanese records also try CiNii.

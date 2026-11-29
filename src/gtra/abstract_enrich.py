@@ -213,6 +213,30 @@ class Enricher:
         self.w["oa_id_col"] = self.w.index
         return self._accept_by_key("openalex_grobid", res, "oa_id", "oa_id_col", "gx_title", "gx_abstract")
 
+    # --------------------------------------------------------------- SLOW, ID-based: open-access PDF + GROBID
+    def grobid_pdf(self, server: str, raw_dir=None, use_unpaywall: bool = True, hf_token=None,
+                   workers: int = 4, max_records: int | None = None):
+        """PDF links from the harvest's raw OpenAlex JSON, then Unpaywall; GROBID reads the header."""
+        from . import grobid as GB
+        if not server:
+            print("[grobid_pdf] no GROBID server: skipped", file=sys.stderr)
+            self._report_step("grobid_pdf", 0)
+            return 0
+        m = self.missing()
+        links = GB.pdf_links_from_raw(raw_dir) if raw_dir else pd.DataFrame(columns=["oa_id", "pdf_urls"])
+        links = links[links["oa_id"].isin(m.index)]
+        if use_unpaywall:
+            rest = m[~m.index.isin(links["oa_id"]) & m["doi"].ne("")]
+            up = GB.unpaywall(rest["doi"])
+            if len(up):
+                d2u = dict(zip(up["doi"], up["up_pdf_urls"]))
+                extra = [{"oa_id": i, "pdf_urls": d2u[d].split("|")} for i, d in rest["doi"].items() if d in d2u]
+                links = pd.concat([links, pd.DataFrame(extra, columns=["oa_id", "pdf_urls"])], ignore_index=True)
+        print(f"[grobid_pdf] {len(links):,} records without abstract have an open-access PDF link", file=sys.stderr)
+        res = GB.header_abstracts(links, server, hf_token, workers, max_records)
+        self.w["oa_id_col"] = self.w.index
+        return self._accept_by_key("grobid_pdf", res, "oa_id", "oa_id_col", "gp_title", "gp_abstract")
+
     # --------------------------------------------------------------- SLOW (title search)
     def title_search(self, source, key=None, only=None):
         if source == "core_title" and not key:

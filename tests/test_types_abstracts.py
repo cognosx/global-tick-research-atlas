@@ -86,3 +86,31 @@ def test_enricher_acceptance(monkeypatch, tmp_path):
     L.europepmc_doi(["10.1/a", "10.1/b"])
     assert calls == []
     L.LOOKUP_DIR = None
+
+
+def test_grobid_parse_and_one(monkeypatch):
+    import gtra.grobid as GB
+    tei = b'''<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc><titleStmt><title level="a" type="main">Ticks on cattle in Kenya</title></titleStmt></fileDesc>
+    <profileDesc><abstract><div><p>We counted ticks on 400 cattle in three counties of Kenya over two years and identified them.</p></div></abstract></profileDesc></teiHeader></TEI>'''
+    t, a = GB.parse_tei_header(tei)
+    assert t == "Ticks on cattle in Kenya" and a.startswith("We counted ticks")
+
+    class R:
+        def __init__(self, content, status=200):
+            self.content, self.status_code, self.ok = content, status, status == 200
+            class Raw:
+                def read(s, n, decode_content=True): return content
+            self.raw = Raw()
+    class Sess:
+        def get(self, u, **k): return R(b"%PDF-1.7 fake" if "good" in u else b"<html>")
+        def post(self, u, **k):
+            assert k["headers"]["Accept"] == "application/xml" and u.endswith("/api/processHeaderDocument")
+            return R(tei)
+    out = GB._one(Sess(), "http://x", None, "W1", ["http://bad/landing", "http://good/paper.pdf"])
+    assert out["gp_abstract"].startswith("We counted") and out["gp_pdf_url"].endswith("paper.pdf")
+
+
+def test_secrets_grobid_alias(monkeypatch):
+    from gtra.secrets import load_keys
+    monkeypatch.setenv("GROBID_SERVER", "https://me-grobid.hf.space")
+    assert load_keys(["GROBID_URL"], verbose=False)["GROBID_URL"] == "https://me-grobid.hf.space"
