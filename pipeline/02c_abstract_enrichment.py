@@ -61,7 +61,14 @@ if pm_path.exists():
     p = pd.read_parquet(pm_path); existing = {k: (a, "pubmed") for k, a in zip(p["oa_id"], p["abstract"])}
 E = A.Enricher(w, existing)
 
-# 4 · FREE + FAST (re-run safe: answers are cached)
+# 4a · ONE TIME repair: the first run (2026-11-28) recorded Europe PMC connection failures as
+# "asked". Failures are no longer cached; this makes those DOIs be asked again. Safe to re-run.
+for name, key in [("europepmc_doi", "doi"), ("ncbi_doi_to_pmid", "doi")]:
+    flag = L.LOOKUP_DIR / f"{name}.repaired_2026-11-28"
+    if not flag.exists() and (L.LOOKUP_DIR / f"{name}__asked.parquet").exists():
+        L.reask_missing(name, key); flag.touch()
+
+# 4 · FREE + FAST (re-run safe: answers are cached; failed calls are retried on the next run)
 E.pubmed(KEYS["NCBI_API_KEY"])
 E.pubmed_via_doi(KEYS["NCBI_API_KEY"])
 E.europepmc()

@@ -79,17 +79,22 @@ def _session():
     return s
 
 
-def _get_json(sess, url, params=None, headers=None, method="GET", body=None, tries=5, timeout=60):
+def _get_json(sess, url, params=None, headers=None, method="GET", body=None, tries=5, timeout=60, form=None):
+    """Answer as JSON/text; {} when the source says 'not found' (404); None when the call FAILED
+    (network error, refused, still 429/5xx after retries). Fetchers mark failed keys with _fail()
+    so `cached` does not record them as asked: they are retried on the next run."""
     for a in range(tries):
         try:
-            r = (sess.post(url, params=params, json=body, headers=headers, timeout=timeout) if method == "POST"
-                 else sess.get(url, params=params, headers=headers, timeout=timeout))
+            if method == "POST":
+                r = sess.post(url, params=params, json=body, data=form, headers=headers, timeout=timeout)
+            else:
+                r = sess.get(url, params=params, headers=headers, timeout=timeout)
             if r.status_code in (429, 500, 502, 503, 504):
                 wait = float(r.headers.get("Retry-After", 0) or 0) or min(2 ** a * 2, 60)
                 time.sleep(wait)
                 continue
             if r.status_code == 404:
-                return None
+                return {}
             r.raise_for_status()
             return r.json() if "json" in r.headers.get("Content-Type", "") or r.text[:1] in "[{" else r.text
         except Exception as e:  # pragma: no cover - network
@@ -99,12 +104,37 @@ def _get_json(sess, url, params=None, headers=None, method="GET", body=None, tri
     return None
 
 
+import threading as _th
+_FAILED: set = set()
+_FLOCK = _th.Lock()
+
+
+def _fail(keys) -> None:
+    with _FLOCK:
+        _FAILED.update(keys)
+
+
 def _chunks(xs: list, n: int):
     for i in range(0, len(xs), n):
         yield xs[i:i + n]
 
 
 # --------------------------------------------------------------------------- cache
+def reask_missing(name: str, key_col: str) -> int:
+    """Forget 'asked' keys that have no result (e.g. asked during an outage before failures were
+    tracked), so the next call asks them again. Returns how many were forgotten."""
+    d = Path(LOOKUP_DIR)
+    f_res, f_ask = d / f"{name}.parquet", d / f"{name}__asked.parquet"
+    if not f_ask.exists():
+        return 0
+    asked = set(pd.read_parquet(f_ask)["key"])
+    found = set(pd.read_parquet(f_res)[key_col].astype(str)) if f_res.exists() else set()
+    keep = asked & found
+    pd.DataFrame({"key": sorted(keep)}).to_parquet(f_ask, index=False)
+    print(f"[{name}] {len(asked - keep):,} asked-but-not-found keys will be asked again")
+    return len(asked - keep)
+
+
 def cached(name: str, keys: Iterable[str], fetch: Callable[[list[str]], pd.DataFrame],
            key_col: str, save_every: int = 2000) -> pd.DataFrame:
     """Ask `fetch` only for keys never asked before; persist results + asked keys."""
@@ -119,13 +149,21 @@ def cached(name: str, keys: Iterable[str], fetch: Callable[[list[str]], pd.DataF
     todo = [k for k in keys if k not in asked]
     print(f"[{name}] {len(keys):,} keys | {len(keys) - len(todo):,} already asked | {len(todo):,} to ask",
           file=sys.stderr)
+    n_failed = 0
     for part in _chunks(todo, save_every):
+        with _FLOCK:
+            _FAILED.clear()
         new = fetch(part)
         if new is not None and len(new):
             res = pd.concat([res, new], ignore_index=True).drop_duplicates(key_col, keep="last")
-        asked.update(part)
+        with _FLOCK:
+            failed = set(_FAILED)
+        asked.update(k for k in part if k not in failed)
+        n_failed += len(failed & set(part))
         res.to_parquet(f_res, index=False)
         pd.DataFrame({"key": sorted(asked)}).to_parquet(f_ask, index=False)
+    if n_failed:
+        print(f"[{name}] {n_failed:,} keys FAILED (network/refused): not cached, re-run to retry", file=sys.stderr)
     return res[res[key_col].astype(str).isin(set(keys))].copy() if len(res) else res
 
 
@@ -152,6 +190,8 @@ def _pubmed_efetch(pmids: list[str], api_key=None) -> pd.DataFrame:
                 break
             except Exception:
                 time.sleep(1 + a)
+        if not txt:
+            _fail(ch)
         if txt:
             root = ET.fromstring(txt)
             for art in root.iter("PubmedArticle"):
@@ -194,6 +234,8 @@ def _ncbi_doi_to_pmid(dois: list[str], api_key=None) -> pd.DataFrame:
         if api_key:
             p["api_key"] = api_key
         j = _get_json(sess, base + "esearch.fcgi", params=p)
+        if j is None:
+            _fail(ch)
         ids = (j or {}).get("esearchresult", {}).get("idlist", []) if isinstance(j, dict) else []
         time.sleep(0.11 if api_key else 0.35)
         if ids:
@@ -225,6 +267,8 @@ def _s2_batch(ids: list[str], key=None) -> pd.DataFrame:
     for k, ch in enumerate(_chunks(ids, 500)):
         j = _get_json(sess, "https://api.semanticscholar.org/graph/v1/paper/batch", method="POST",
                       params={"fields": S2_FIELDS}, body={"ids": ch}, headers=h)
+        if j is None:
+            _fail(ch)
         for asked, p in zip(ch, j if isinstance(j, list) else []):
             if not p:
                 continue
@@ -253,6 +297,8 @@ def _crossref_batch(dois: list[str]) -> pd.DataFrame:
         j = _get_json(sess, "https://api.crossref.org/works",
                       params={"filter": flt, "rows": 100, "mailto": EMAIL,
                               "select": "DOI,title,abstract,type,subtype,issued,language"})
+        if j is None:
+            _fail(ch)
         for it in ((j or {}).get("message", {}) or {}).get("items", []) if isinstance(j, dict) else []:
             yr = ((it.get("issued") or {}).get("date-parts") or [[None]])[0][0]
             rows.append({"doi": norm_doi(it.get("DOI")), "cr_title": S((it.get("title") or [""])[0]),
@@ -271,18 +317,22 @@ def crossref_batch(dois) -> pd.DataFrame:
 def _europepmc_doi(dois: list[str]) -> pd.DataFrame:
     sess = _session()
     rows = []
-    for k, ch in enumerate(_chunks(dois, 25)):
+    for k, ch in enumerate(_chunks(dois, 10)):
         q = "DOI:(" + " OR ".join(f'"{d}"' for d in ch) + ")"
-        j = _get_json(sess, "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
-                      params={"query": q, "resultType": "core", "format": "json", "pageSize": 100})
+        # searchPOST: the query goes in the body, not the URL (long GET queries get refused)
+        j = _get_json(sess, "https://www.ebi.ac.uk/europepmc/webservices/rest/searchPOST", method="POST",
+                      form={"query": q, "resultType": "core", "format": "json", "pageSize": 100})
+        if j is None:
+            _fail(ch)
+            time.sleep(5)
         for r in ((j or {}).get("resultList", {}) or {}).get("result", []) if isinstance(j, dict) else []:
             rows.append({"doi": norm_doi(r.get("doi")), "ep_title": S(r.get("title")),
                          "ep_abstract": clean_text(r.get("abstractText")), "ep_source": S(r.get("source")),
                          "ep_pmid": S(r.get("pmid")), "ep_year": S(r.get("pubYear")),
                          "ep_pubtypes": "|".join((r.get("pubTypeList") or {}).get("pubType", []) or [])})
-        time.sleep(0.12)
-        if k % 80 == 0:
-            print(f"  [europepmc] {min((k + 1) * 25, len(dois)):,}/{len(dois):,} -> {len(rows):,}", file=sys.stderr)
+        time.sleep(0.3)
+        if k % 200 == 0:
+            print(f"  [europepmc] {min((k + 1) * 10, len(dois)):,}/{len(dois):,} -> {len(rows):,}", file=sys.stderr)
     out = pd.DataFrame(rows, columns=["doi", "ep_title", "ep_abstract", "ep_source", "ep_pmid", "ep_year", "ep_pubtypes"])
     # several Europe PMC records can share a DOI (e.g. MED + AGR): keep the one with an abstract
     return out.assign(_l=out["ep_abstract"].str.len()).sort_values("_l").drop_duplicates("doi", keep="last").drop(columns="_l")
@@ -297,6 +347,8 @@ def _datacite(dois: list[str]) -> pd.DataFrame:
     rows = []
     for k, d in enumerate(dois):
         j = _get_json(sess, f"https://api.datacite.org/dois/{d}")
+        if j is None:
+            _fail([d])
         a = ((j or {}).get("data") or {}).get("attributes", {}) if isinstance(j, dict) else {}
         if a:
             desc = [x.get("description") for x in a.get("descriptions") or [] if x.get("description")]
@@ -343,6 +395,8 @@ def _openaire_doi(dois: list[str]) -> pd.DataFrame:
     for k, ch in enumerate(_chunks(dois, 20)):
         j = _get_json(sess, "https://api.openaire.eu/search/publications",
                       params={"doi": ",".join(ch), "format": "json", "size": 100})
+        if j is None:
+            _fail(ch)
         for res in _walk(j, "result") if j else []:
             items = res if isinstance(res, list) else [res]
             for it in items:
@@ -378,6 +432,8 @@ def _lens_doi(dois: list[str], token: str) -> pd.DataFrame:
         body = {"query": {"terms": {"doi": ch}}, "size": 1000,
                 "include": ["lens_id", "title", "abstract", "external_ids", "year_published", "publication_type"]}
         j = _get_json(sess, "https://api.lens.org/scholarly/search", method="POST", body=body, headers=h)
+        if j is None:
+            _fail(ch)
         for r in (j or {}).get("data", []) if isinstance(j, dict) else []:
             ids = {e.get("type"): e.get("value") for e in r.get("external_ids") or []}
             rows.append({"doi": norm_doi(ids.get("doi")), "ln_title": S(r.get("title")),
@@ -404,6 +460,8 @@ def _core_doi(dois: list[str], key=None) -> pd.DataFrame:
         q = " OR ".join(f'doi:"{d}"' for d in ch)
         j = _get_json(sess, "https://api.core.ac.uk/v3/search/works", params={"q": q, "limit": 100 if key else 10},
                       headers=h)
+        if j is None:
+            _fail(ch)
         for r in (j or {}).get("results", []) if isinstance(j, dict) else []:
             d = norm_doi(r.get("doi"))
             if d in ch:
@@ -430,6 +488,8 @@ def _openalex_grobid(ids: list[str], key: str) -> pd.DataFrame:
             if r.status_code == 429:
                 print("  [openalex grobid] daily credit limit reached: stop, resume tomorrow", file=sys.stderr)
                 break
+            if not r.ok and r.status_code != 404:
+                _fail([w])
             if r.ok:
                 raw = r.content
                 if raw[:2] == b"\x1f\x8b":
@@ -441,7 +501,7 @@ def _openalex_grobid(ids: list[str], key: str) -> pd.DataFrame:
                 rows.append({"oa_id": w, "gx_title": " ".join(" ".join(title.itertext()).split()) if title is not None else "",
                              "gx_abstract": txt})
         except Exception:
-            pass
+            _fail([w])
         time.sleep(0.1)
         if k % 100 == 0:
             print(f"  [openalex grobid] {k + 1:,}/{len(ids):,}", file=sys.stderr)
@@ -476,17 +536,23 @@ def _title_rows(recs: list[dict], one: Callable[[object, dict], dict | None], la
             if hit:
                 rows.append({"oa_id": r["oa_id"], **hit})
         except Exception:
-            pass
+            _fail([r["oa_id"]])
         time.sleep(pause)
         if k % 200 == 0:
             print(f"  [{label}] {k + 1:,}/{len(recs):,} -> {len(rows):,}", file=sys.stderr)
     return pd.DataFrame(rows)
 
 
+def _need(j):
+    if j is None:
+        raise RuntimeError("request failed")
+    return j
+
+
 def _ep_title_one(sess, r):
     q = f'TITLE:"{_q(r["oa_title"], 20)}"'
-    j = _get_json(sess, "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
-                  params={"query": q, "resultType": "core", "format": "json", "pageSize": 5})
+    j = _need(_get_json(sess, "https://www.ebi.ac.uk/europepmc/webservices/rest/searchPOST", method="POST",
+                        form={"query": q, "resultType": "core", "format": "json", "pageSize": 5}))
     res = ((j or {}).get("resultList", {}) or {}).get("result", []) if isinstance(j, dict) else []
     best = max(res, key=lambda x: len(S(x.get("abstractText"))), default=None)
     return best and {"t_title": S(best.get("title")), "t_abstract": clean_text(best.get("abstractText")),
@@ -497,6 +563,8 @@ def _s2_title_one(sess, r, key=None):
     j = _get_json(sess, "https://api.semanticscholar.org/graph/v1/paper/search/match",
                   params={"query": _q(r["oa_title"]), "fields": "title,year,abstract"},
                   headers={"x-api-key": key} if key else None)
+    if j is None:
+        raise RuntimeError("request failed")
     d = ((j or {}).get("data") or [None])[0] if isinstance(j, dict) else None
     return d and {"t_title": S(d.get("title")), "t_abstract": S(d.get("abstract")), "t_year": d.get("year")}
 
@@ -505,6 +573,7 @@ def _cr_title_one(sess, r):
     j = _get_json(sess, "https://api.crossref.org/works",
                   params={"query.bibliographic": _q(r["oa_title"]), "rows": 3, "mailto": EMAIL,
                           "select": "DOI,title,abstract,issued"})
+    _need(j)
     for it in ((j or {}).get("message", {}) or {}).get("items", []) if isinstance(j, dict) else []:
         if it.get("abstract"):
             yr = ((it.get("issued") or {}).get("date-parts") or [[None]])[0][0]
@@ -516,6 +585,7 @@ def _core_title_one(sess, r, key=None):
     j = _get_json(sess, "https://api.core.ac.uk/v3/search/works",
                   params={"q": f'title:"{_q(r["oa_title"], 20)}"', "limit": 3},
                   headers={"Authorization": f"Bearer {key}"} if key else None)
+    _need(j)
     for it in (j or {}).get("results", []) if isinstance(j, dict) else []:
         if it.get("abstract"):
             return {"t_title": S(it.get("title")), "t_abstract": clean_text(it["abstract"]), "t_year": it.get("yearPublished")}
@@ -528,7 +598,7 @@ def _cinii_title_one(sess, r, appid=None):
     p = {"title": _q(r["oa_title"], 15), "format": "json", "count": 3}
     if appid:
         p["appid"] = appid
-    j = _get_json(sess, "https://cir.nii.ac.jp/opensearch/all", params=p)
+    j = _need(_get_json(sess, "https://cir.nii.ac.jp/opensearch/all", params=p))
     for it in (j or {}).get("items", []) if isinstance(j, dict) else []:
         d = it.get("description") or ""
         if d:

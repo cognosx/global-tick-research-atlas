@@ -114,3 +114,23 @@ def test_secrets_grobid_alias(monkeypatch):
     from gtra.secrets import load_keys
     monkeypatch.setenv("GROBID_SERVER", "https://me-grobid.hf.space")
     assert load_keys(["GROBID_URL"], verbose=False)["GROBID_URL"] == "https://me-grobid.hf.space"
+
+
+def test_failed_calls_are_not_cached(tmp_path):
+    L.LOOKUP_DIR = tmp_path
+    state = {"up": False}
+
+    def fetch(keys):
+        if not state["up"]:
+            L._fail(keys)                       # outage: everything fails
+            return pd.DataFrame(columns=["doi", "x"])
+        return pd.DataFrame({"doi": keys, "x": ["ok"] * len(keys)})
+    r1 = L.cached("t", ["10.1/a", "10.1/b"], fetch, "doi")
+    assert r1.empty
+    state["up"] = True
+    r2 = L.cached("t", ["10.1/a", "10.1/b"], fetch, "doi")
+    assert sorted(r2["doi"]) == ["10.1/a", "10.1/b"]       # retried after the outage
+    # repair helper: forget asked-but-not-found keys
+    L.cached("u", ["k1"], lambda ks: pd.DataFrame(columns=["doi"]), "doi")
+    assert L.reask_missing("u", "doi") == 1
+    L.LOOKUP_DIR = None

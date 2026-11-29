@@ -139,6 +139,8 @@ def _unpaywall(dois, email=L.EMAIL) -> pd.DataFrame:
     rows = []
     for k, d in enumerate(dois):
         j = L._get_json(sess, f"https://api.unpaywall.org/v2/{d}", params={"email": email}, tries=3)
+        if j is None:
+            L._fail([d])
         if isinstance(j, dict):
             urls = []
             for loc in [j.get("best_oa_location")] + (j.get("oa_locations") or []):
@@ -168,6 +170,9 @@ def parse_tei_header(xml_bytes: bytes) -> tuple[str, str]:
 
 
 def _one(sess, server, hf_token, oa_id, urls):
+    """Header of the first PDF that works. A GROBID server error marks the record failed
+    (retried next run); a PDF that cannot be downloaded is a normal 'not found'."""
+    server_failed = False
     for u in urls:
         try:
             r = sess.get(u, timeout=60, stream=True, allow_redirects=True)
@@ -187,9 +192,13 @@ def _one(sess, server, hf_token, oa_id, urls):
                 if g.ok and g.content.lstrip().startswith(b"<"):
                     title, abstract = parse_tei_header(g.content)
                     return {"oa_id": oa_id, "gp_title": title, "gp_abstract": abstract, "gp_pdf_url": u}
+                if g.status_code >= 500 or g.status_code == 503:
+                    server_failed = True
                 break
         except Exception:
             continue
+    if server_failed:
+        L._fail([oa_id])
     return None
 
 
