@@ -1,5 +1,7 @@
 # Auto-generated mirror of notebooks/01_corpus/04_record_kind_recall_audit.ipynb
 
+# <a href="https://colab.research.google.com/github/cognosx/global-tick-research-atlas/blob/main/notebooks/01_corpus/04_record_kind_recall_audit.ipynb" target="_parent"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>
+
 # # 04 · Record kinds + recall audit (GTRA v1.0)
 # 
 # **A. Record kinds (free, seconds).** Flags records that are not studies: Zenodo taxonomic treatments ("Amblyomma ovale Koch 1844", about 1,200, mostly 2025), figures/supplements, notices, other repository items. Adds `record_kind` and `count_as_study` to `works_screened.parquet`. Without it, 2025 shows a false jump (3,096 included → 1,936 real studies).
@@ -27,6 +29,7 @@ import gtra.record_kind as RK, gtra.recall_audit as RA, gtra.screen_llm as G
 from gtra.openalex_harvester import OpenAlexHarvester
 for m in (RK, RA, G): importlib.reload(m)
 pd.set_option('display.max_columns', None); pd.set_option('display.max_colwidth', 110)
+import gtra.rescreen as R; importlib.reload(R)
 
 # 2 · Configuration (same paths as notebooks 01-03)
 ROOT   = "/content/drive/Othercomputers/My laptop/D:/COGNOS X bon/TICKS/ticks_research"   # <-- yours
@@ -46,9 +49,14 @@ print("harvest:", MANIFEST["search_field"], MANIFEST["filters"], "| prompt", G.P
 
 # ## A · Record kinds
 
-scr = pd.read_parquet(SCREEN / "works_screened.parquet")
+# Uses the FINAL decisions (after 03c + 03b). Falls back to pass 1 only if 03b has not been run.
+FINAL = SCREEN / R.FINAL_NAME
+scr = pd.read_parquet(FINAL if FINAL.exists() else SCREEN / "works_screened.parquet")
+print("decisions from:", FINAL.name if FINAL.exists() else "works_screened.parquet (PASS 1 ONLY - run 03c and 03b first)")
+_ = R.check_final(scr, SCREEN)                                     # must say OK
 scr = RK.add_record_kind(scr)
-scr.to_parquet(SCREEN / "works_screened.parquet", index=False)        # adds record_kind + count_as_study
+if FINAL.exists():
+    scr.to_parquet(FINAL, index=False)                             # adds record_kind + count_as_study
 print(pd.crosstab(scr["record_kind"], scr["gtra_layer"], margins=True).to_string())
 yr = pd.to_numeric(scr["oa_year"], errors="coerce")
 inc = scr["gtra_include"].fillna(False).astype(bool)

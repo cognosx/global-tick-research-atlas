@@ -210,3 +210,69 @@ def score_pass2(p2: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
                             "gtra_evidence"] if c in bad.columns]
         print("\ninclude/exclude errors left:\n" + bad[cols].to_string(index=False))
     return tab
+
+
+# --------------------------------------------------------------------------- final corpus file
+FINAL_NAME = "works_screened_final.parquet"
+
+
+def apply_final(scr: pd.DataFrame, merged: pd.DataFrame) -> pd.DataFrame:
+    """Write EVERY later decision (v1abs from 03c, pass2 from 03b) into the works table.
+    Records that inherited a decision from their published version re-inherit it."""
+    from . import record_kind as RK
+    out = scr.reset_index(drop=True).copy()
+    out["oa_id"] = out["oa_id"].map(G.short_id)
+    m = merged.drop_duplicates("oa_id").copy()
+    m["oa_id"] = m["oa_id"].map(G.short_id)
+    if "gtra_decision_from" not in m.columns:
+        m["gtra_decision_from"] = "v1"
+    cols = [c for c in m.columns if c != "oa_id" and (c.startswith("gtra_") or c.endswith(("_class", "_review", "_conf", "_prev")))]
+    later = m[m["gtra_decision_from"].ne("v1")].set_index("oa_id")
+    hit = out["oa_id"].isin(later.index)
+    for c in cols:
+        if c not in out.columns:
+            out[c] = np.nan
+        out[c] = out[c].astype(object)
+        out.loc[hit, c] = out.loc[hit, "oa_id"].map(later[c]).values
+    out.loc[~hit & out["gtra_status"].ne("inherited_version"), "gtra_decision_from"] = \
+        out.loc[~hit & out["gtra_status"].ne("inherited_version"), "gtra_decision_from"].fillna("v1")
+    inh = out["gtra_status"].eq("inherited_version")
+    if inh.any() and "version_group" in out.columns:
+        src = out[~inh & out["gtra_class"].notna() & out["version_group"].fillna("").ne("")] \
+            .drop_duplicates("version_group").set_index("version_group")
+        k = inh & out["version_group"].isin(src.index)
+        gcols = [c for c in cols if c.startswith("gtra_") and c != "gtra_status" and c in src.columns]
+        out.loc[k, gcols] = src.loc[out.loc[k, "version_group"], gcols].values
+        out.loc[k, "gtra_decision_from"] = "inherited_" + out.loc[k, "gtra_decision_from"].astype(str)
+    out["gtra_include"] = out["gtra_include"].map(lambda x: bool(x) if pd.notna(x) else False)
+    print(f"final: {int(hit.sum()):,} records updated from later runs")
+    return RK.add_record_kind(out)
+
+
+def check_final(df: pd.DataFrame, screen_dir) -> pd.DataFrame:
+    """Proof that a table carries the latest decisions: where each decision comes from, and
+    whether any record still shows an OLDER decision than codes_v1abs / pass2 say."""
+    from pathlib import Path
+    sd = Path(screen_dir)
+    d = df.copy()
+    d["oa_id"] = d["oa_id"].map(G.short_id)
+    src = d["gtra_decision_from"].fillna("v1 (no tag)") if "gtra_decision_from" in d.columns else pd.Series("v1 (no tag)", index=d.index)
+    print("decision source:\n" + src.value_counts().to_string())
+    print("\nlayers:\n" + d["gtra_layer"].value_counts(dropna=False).to_string())
+    problems = []
+    for name, f in [("v1abs (03c)", sd / "rescreen_new_abstracts.parquet"), ("pass2 (03b)", sd / "pass2" / "pass2_decisions.parquet")]:
+        if not f.exists():
+            print(f"\n{name}: file not found, skipped")
+            continue
+        new = pd.read_parquet(f, columns=["oa_id", "gtra_class"])
+        new["oa_id"] = new["oa_id"].map(G.short_id)
+        if name.startswith("v1abs") and (sd / "pass2" / "pass2_decisions.parquet").exists():   # pass2 overrides v1abs
+            p2 = set(pd.read_parquet(sd / "pass2" / "pass2_decisions.parquet", columns=["oa_id"])["oa_id"].map(G.short_id))
+            new = new[~new["oa_id"].isin(p2)]
+        j = new.merge(d[["oa_id", "gtra_class"]], on="oa_id", how="left", suffixes=("_expected", "_in_table"))
+        bad = j[j["gtra_class_expected"] != j["gtra_class_in_table"]]
+        print(f"\n{name}: {len(j):,} decisions expected, {len(bad):,} NOT in this table")
+        problems.append(bad.assign(run=name))
+    out = pd.concat(problems) if problems else pd.DataFrame()
+    print("\nOK: this table uses the latest decisions" if out.empty else "\n!! this table is NOT up to date")
+    return out

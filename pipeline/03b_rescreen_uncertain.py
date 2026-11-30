@@ -1,5 +1,7 @@
 # Auto-generated mirror of notebooks/01_corpus/03b_rescreen_uncertain.ipynb
 
+# <a href="https://colab.research.google.com/github/cognosx/global-tick-research-atlas/blob/main/notebooks/01_corpus/03b_rescreen_uncertain.ipynb" target="_parent"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>
+
 # # 03b · Re-screen the "uncertain" records (pass 2, `gtra-screen-v1-pass2`)
 # 
 # 968 records were left "uncertain" by pass 1, all because gpt-6-luna said so; DeepSeek gave a class for 447 of them. Most have a short title and no abstract.
@@ -93,28 +95,21 @@ finally:
 p2.to_parquet(P2 / "pass2_decisions.parquet", index=False)
 pd.crosstab(p2["gtra_class"], p2["gtra_status"], margins=True)
 
-# 7 · Merge: pass 2 replaces pass 1 for these records; save + short list for a person
+# 7 · Merge: pass 2 replaces earlier decisions for these records; then ONE final table with
+#     every later decision (03c v1abs + 03b pass2) -> works_screened_final.parquet (used by 04, 05, 06)
 merged = R.merge_pass2(codes, p2)
 merged.to_parquet(SCREEN / "codes_pass1_pass2.parquet", index=False)
 
-scr = pd.read_parquet(SCREEN / "works_screened.parquet")
-upd = merged.set_index("oa_id")
-gcols = [c for c in merged.columns if c.startswith("gtra_") or c.endswith(("_class", "_review", "_conf"))]
-for c in gcols:
-    if c not in scr.columns: scr[c] = np.nan
-    scr[c] = scr[c].astype(object)
-hit = scr["oa_id"].isin(upd.index[upd["gtra_pass"] == 2])
-for c in gcols:
-    scr.loc[hit, c] = scr.loc[hit, "oa_id"].map(upd[c]).values
-scr = RK.add_record_kind(scr)
-scr.to_parquet(SCREEN / "works_screened_pass2.parquet", index=False)
-print(pd.crosstab(scr["gtra_pass"].fillna(1), scr["gtra_layer"], margins=True).to_string())
+scr = pd.read_parquet(SCREEN / "works_screened.parquet")          # notebook 03 output (pass 1)
+final = R.apply_final(scr, merged)
+final.to_parquet(SCREEN / R.FINAL_NAME, index=False)
+print(pd.crosstab(final["gtra_decision_from"], final["gtra_layer"], margins=True).to_string())
+bad = R.check_final(final, SCREEN)                                 # must say OK
 
 q = df.merge(merged[merged["gtra_needs_human"]][["oa_id", "gpt_6_luna_class", "deepseek_class", "gtra_class", "gtra_evidence"]], on="oa_id")
 q = q[["oa_id", "oa_year", "oa_journal", "oa_title", "coding_abstract", "gpt_6_luna_class", "deepseek_class", "gtra_class", "gtra_evidence"]]
 q["coding_abstract"] = q["coding_abstract"].fillna("").str.slice(0, 1500)
-q.assign(your_class="", memo="").to_excel(P2 / "pass2_for_human.xlsx", index=False, engine="xlsxwriter")
-print(f"{len(q):,} records still need a person -> {P2 / 'pass2_for_human.xlsx'}")
+q.assign(your_class="", memo="")
 
 # 8 · Validation metrics for the whole pipeline (pass 1 + pass 2), weighted to the corpus
 # note: the 39 gate records are part of this sample, so this is not a fully independent test

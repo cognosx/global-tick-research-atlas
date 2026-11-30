@@ -57,3 +57,26 @@ def test_attach_extra_abstracts():
                           "abstract_from": ["crossref"]})
     d2 = R.attach_extra_abstracts(d, extra).set_index("oa_id")
     assert d2.loc["W1", "coding_abstract_from"] == "crossref" and d2.loc["W1", "screen_input"] == "title_abstract"
+
+
+def test_apply_final_and_check(tmp_path):
+    import pandas as pd
+    from gtra import rescreen as R
+    scr = pd.DataFrame({"oa_id": ["W1", "W2", "W3", "W4"], "oa_title": ["a", "b", "c", "d"], "oa_type": "article", "oa_doi": "", "oa_journal": "",
+                        "gtra_class": ["uncertain", "not_tick", "tick_organism", "not_tick"],
+                        "gtra_layer": ["uncertain", "excluded", "core", "excluded"],
+                        "gtra_include": [False, False, True, False],
+                        "gtra_status": ["agree", "agree", "agree", "inherited_version"],
+                        "version_group": ["", "g1", "", "g1"]})
+    merged = scr.drop(columns=["oa_title", "oa_type", "version_group"]).iloc[:3].copy()
+    merged["gtra_decision_from"] = ["pass2", "v1abs", "v1"]
+    merged.loc[0, ["gtra_class", "gtra_layer", "gtra_include"]] = ["tick_control", "core", True]
+    merged.loc[1, ["gtra_class", "gtra_layer", "gtra_include"]] = ["pathogen_in_tick", "core", True]
+    f = R.apply_final(scr, merged)
+    assert list(f["gtra_class"]) == ["tick_control", "pathogen_in_tick", "tick_organism", "pathogen_in_tick"]
+    assert f.loc[3, "gtra_decision_from"] == "inherited_v1abs"
+    (tmp_path / "pass2").mkdir()
+    merged.iloc[[1]][["oa_id", "gtra_class"]].to_parquet(tmp_path / "rescreen_new_abstracts.parquet")
+    merged.iloc[[0]][["oa_id", "gtra_class"]].to_parquet(tmp_path / "pass2" / "pass2_decisions.parquet")
+    assert R.check_final(f, tmp_path).empty
+    assert len(R.check_final(scr, tmp_path)) == 2

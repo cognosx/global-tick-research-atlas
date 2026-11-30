@@ -55,3 +55,8 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Facets: tick_taxa, pathogens, hosts (12 groups), diseases, study_countries (where the work was done), control_tools (14 classes), methods (controlled list), plus tick–pathogen–host–country relations with verbatim evidence.
 - Three layers compared on 300 included studies (stratified by class × abstract present): dictionary/regex, PubTator3, LLM (`gpt-6-luna`, `gtra-entities-pilot-v1`).
 - Rule: per facet, use the cheapest layer with precision ≥ 0.90 and recall ≥ 0.80; otherwise LLM or dictionary + LLM union. Runs only after v1.0 is frozen. Notebook 06.
+
+## 2026-11-30 · One final decisions table
+- Pass 1 had been frozen before the PubMed fill, so 10,542 records were screened on the title only; 03c re-screened them with their abstract (+618 included).
+- Bug fixed: 03b wrote pass-2 decisions onto the pass-1 table, dropping the 03c decisions. Now 03b cell 7 writes `works_screened_final.parquet` with every later decision (`gtra_decision_from` = v1 / v1abs / pass2 / inherited_*), and `R.check_final()` proves a table is up to date. Notebooks 04, 05 and 06 read the final table.
+- Validation records coded on the title only that now have an abstract are re-checked from the abstract (05, `validation_recheck_with_abstract.xlsx`) before final metrics.
