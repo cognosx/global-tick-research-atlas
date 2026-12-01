@@ -91,7 +91,7 @@ HOSTS = {  # group: regex (English + common Romance/German words)
     "wild_mammals": r"\bdeer\b|\bwildlife\b|\bwild (animals|mammals|ungulates)\b|\bhedgehogs?\b|\bfox(es)?\b|\bhares?\b|\brabbits?\b|\bbats?\b|\bopossums?\b|\braccoons?\b|\bjackals?\b|\bantelopes?\b|\bgiraffes?\b|\blions?\b",
     "birds": r"\bbirds?\b|\bavian\b|\bpasserines?\b|\bseabirds?\b|\bpoultry\b|\bchickens?\b|\bmigratory birds\b",
     "reptiles": r"\breptiles?\b|\blizards?\b|\btortoises?\b|\bturtles?\b|\bsnakes?\b|\bvaranus\b|\biguanas?\b",
-    "humans": r"\bhumans?\b|\bpatients?\b|\bpeople\b|\bpersons?\b|\bchildren\b|\bforestry workers\b|\bhikers\b|\bresidents\b",
+    "humans": r"\bpatients?\b|\bhuman (cases?|sera|serum|samples?|blood|subjects|volunteers|participants|population)\b|\bparticipants\b|\brespondents\b|\bchildren\b|\bforestry workers\b|\bhikers\b|\bfarmers\b|\bhunters\b|\bbitten (people|persons)\b",
 }
 CONTROL = {  # class: regex of actives / keywords
     "pyrethroid": r"pyrethroids?|deltamethrin|cypermethrin|flumethrin|permethrin|cyhalothrin|cyfluthrin|fenvalerate|etofenprox",
@@ -183,6 +183,11 @@ def dict_extract(title: str, abstract: str) -> dict[str, list[str]]:
                 out[f].add(k)
     rx, names = _country_rx()
     for m in rx.finditer(text):
+        before, after = text[max(0, m.start() - 12):m.start()], text[m.end():m.end() + 14]
+        if re.search(r"(New|Papua New)\s$", before) and m.group(1) in ("Jersey", "Mexico", "Guinea", "Caledonia"):
+            continue
+        if re.match(r"\s+(cows?|cattle|heifers?|breed|white rabbits?|pigs?|Food and Drug|Department of Agriculture)\b", after, re.I):
+            continue
         out["study_countries"].add(names[m.group(1)])
     return {f: sorted(v) for f, v in out.items()}
 
@@ -223,14 +228,17 @@ TICK_TAXID_ROOTS = None   # filled by normalization when NCBI lineage is availab
 def pubtator_facets(ann_json: str) -> dict[str, list[str]]:
     """Map PubTator annotations to facets (species split by genus lists; diseases by dictionary)."""
     out = {f: set() for f in FACETS if f != "methods"}
+    out["_abbrev"] = set()
     for a in json.loads(ann_json or "[]"):
         t, txt = G.S(a.get("type")), G.S(a.get("text"))
         if t == "Species":
             g = txt.split()[0].capitalize() if txt else ""
-            if g in TICK_GENERA or g.rstrip(".") in [x[0] for x in TICK_GENERA]:
+            if g in TICK_GENERA:
                 out["tick_taxa"].add(txt)
             elif g in PATHOGEN_GENERA or any(rx.search(txt) for rx in _RX["pathogens_virus"].values()):
                 out["pathogens"].add(txt)
+            elif re.fullmatch(r"[A-Z]\.", g):
+                out["_abbrev"].add(txt)                            # resolved per record in run_layers
             else:
                 for grp, rx in _RX["hosts"].items():
                     if rx.search(txt):
@@ -324,18 +332,64 @@ def ncbi_taxid(names, api_key=None) -> pd.DataFrame:
     return L.cached("ncbi_taxonomy", list(dict.fromkeys(G.S(n) for n in names)), lambda ks: _ncbi_taxid(ks, api_key), "name")
 
 
+_BIOCONTROL = re.compile(r"^(metarhizium|beauveria|isaria|cordyceps|lecanicillium|verticillium|paecilomyces|purpureocillium|"
+                         r"steinernema|heterorhabditis|bacillus thuringiensis|trichoderma)\b", re.I)
+_SYNONYM_GENUS = {"Boophilus": "Rhipicephalus"}
+_DROP_TAIL = re.compile(r"\b(sensu lato|lato sensu|sensu stricto|s\.\s*l\.?|s\.\s*s\.?|l\.\s*s\.?|complex|group|"
+                        r"species|spp?\.?|genotypes?|agents?|isolates?|strains?|infections?|dna|rna|\d+s)\b.*$", re.I)
+
+
 def norm_item(facet: str, x: str) -> str:
-    x = re.sub(r"\s*\((larvae|nymphs?|adults?|females?|males?|eggs?)[^)]*\)", "", G.S(x), flags=re.I).strip()
-    x = re.sub(r"\s+", " ", x)
+    x = G.S(x).strip()
     if facet in ("tick_taxa", "pathogens"):
-        x = re.sub(r"^candidatus\s+", "Candidatus ", x, flags=re.I)
-        x = re.sub(r"\b(sensu lato|s\.\s*l\.|sensu stricto|s\.\s*s\.|spp?\.?)$", "", x, flags=re.I).strip()
-        parts = x.split()
-        if parts:
-            parts[0] = parts[0].capitalize()
-            x = " ".join([parts[0]] + [p.lower() for p in parts[1:]])
-        return x
+        x = re.sub(r"\s*\([^)]*\)", " ", x)                     # subgenus, life stage, notes in brackets
+        x = re.sub(r"^(novel|new|a|an|the)\s+", "", x, flags=re.I)
+        cand = bool(re.match(r"candidatus\s+", x, re.I))
+        x = re.sub(r"^candidatus\s+", "", x, flags=re.I)
+        x = _DROP_TAIL.sub("", x).strip(" .,;-")
+        parts = [p for p in x.split() if p]
+        if not parts:
+            return ""
+        if re.fullmatch(r"[A-Za-z]{2,}", parts[0]) and (len(parts) == 1 or re.fullmatch(r"[a-z][a-z-]{2,}", parts[1].lower())):
+            g = parts[0].capitalize()
+            g = _SYNONYM_GENUS.get(g, g) if facet == "tick_taxa" else g
+            out = g if len(parts) == 1 else f"{g} {parts[1].lower()}"     # binomial; subspecies dropped
+            return ("Candidatus " + out) if cand else out
+        x = " ".join(parts)
+        if facet == "pathogens":                                   # virus names: map to the dictionary form
+            for k, rx in _RX["pathogens_virus"].items():
+                if rx.search(x):
+                    return k
+        return x[:1].upper() + x[1:]
+    if facet == "diseases":
+        for k, rx in _RX["diseases"].items():
+            if rx.search(x):
+                return k.lower()
+        if re.fullmatch(r"lyme disease", x, re.I):
+            return "lyme borreliosis"
     return x.lower() if facet != "study_countries" else x.upper()
+
+
+def expand_abbrev(items, known_genera) -> list[str]:
+    """'R. microplus' -> 'Rhipicephalus microplus' when one known genus starts with that letter."""
+    out = []
+    for it in items:
+        m = re.match(r"^([A-Z])\.\s?([a-z][a-z-]+)(.*)$", G.S(it).strip())
+        if m:
+            g = [k for k in known_genera if k[0] == m.group(1)]
+            if len(set(g)) == 1:
+                it = f"{g[0]} {m.group(2)}{m.group(3)}"
+        out.append(it)
+    return out
+
+
+def tidy(facet: str, items) -> list[str]:
+    """Normalize, drop empties, and drop a bare genus when a species of that genus is also listed."""
+    xs = {norm_item(facet, i) for i in items if G.S(i).strip()} - {""}
+    if facet in ("tick_taxa", "pathogens"):
+        species_genera = {x.split()[0] for x in xs if len(x.split()) >= 2}
+        xs = {x for x in xs if not (len(x.split()) == 1 and x in species_genera)}
+    return sorted(xs)
 
 
 # --------------------------------------------------------------------------- pilot
@@ -362,14 +416,32 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None) -> pd.DataFram
         d = dict_extract(r.oa_title, r.abstract)
         p = pubtator_facets(getattr(r, "pt_annotations", None)) if G.S(getattr(r, "pt_annotations", "")) else None
         lo = (llm or {}).get(G.short_id(r.oa_id))
+        lo = {k: list(v) for k, v in lo.items() if isinstance(v, list)} if lo is not None else None
+        # genera named in full anywhere in this record, per facet, to expand "R. microplus"
+        text = f"{G.S(r.oa_title)} {G.S(r.abstract)}"
+        known = {"tick_taxa": [g for g in TICK_GENERA if re.search(rf"\b{g}\b", text)],
+                 "pathogens": [g for g in PATHOGEN_GENERA if re.search(rf"\b{g}\b", text)]}
+        if p is not None:
+            for ab in p.pop("_abbrev", []):
+                for f in ("tick_taxa", "pathogens"):
+                    e = expand_abbrev([ab], known[f])[0]
+                    if e != ab:
+                        p[f].append(e)
+        if lo is not None:                                       # entomopathogenic fungi etc. are control tools
+            bio = [x for x in lo.get("pathogens", []) if _BIOCONTROL.match(G.S(x))]
+            lo["pathogens"] = [x for x in lo.get("pathogens", []) if x not in bio]
+            if bio and "biocontrol" not in lo.get("control_tools", []):
+                lo["control_tools"] = lo.get("control_tools", []) + ["biocontrol"]
         for f in FACETS:
             layers = {"dict": d.get(f, []), "pubtator": (p or {}).get(f, []) if p is not None else None,
                       "llm": (lo or {}).get(f, []) if lo is not None else None}
             for lay, items in layers.items():
                 if items is None:
                     continue
+                if f in known:
+                    items = expand_abbrev(items, known[f])
                 rows.append({"record_no": r.record_no, "oa_id": r.oa_id, "facet": f, "layer": lay,
-                             "items": sorted({norm_item(f, x) for x in items if x})})
+                             "items": tidy(f, items)})
     return pd.DataFrame(rows)
 
 

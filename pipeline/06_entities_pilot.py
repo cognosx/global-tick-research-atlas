@@ -66,6 +66,10 @@ print(f"{len(d):,} included records | studies {d['count_as_study'].sum():,} | wi
 p = OUT_E / "pilot_sample.parquet"
 sample = pd.read_parquet(p) if p.exists() else E.draw_pilot(d, n=300)
 sample.to_parquet(p, index=False)
+gone = ~sample["oa_id"].isin(d.loc[d["count_as_study"].fillna(False).astype(bool), "oa_id"])
+if gone.any():                                   # decisions changed after the draw (03c / pass 2 / your decisions)
+    print(f"{gone.sum()} pilot records are no longer included studies -> left out:", sample.loc[gone, "oa_id"].tolist())
+    sample = sample[~gone].copy()
 print(sample["_stratum"].value_counts().to_string())
 
 # 5 · PubTator3 annotations for records with a PMID (cached in lookups/)
@@ -81,10 +85,10 @@ llm = LL.extract(sample, E.ENTITY_PROMPT, E.llm_message, E.llm_validate, E.ENTIT
 print({k: len(v) for k, v in llm.items()})
 json.dump(llm, open(OUT_E / "llm_extractions.json", "w"), ensure_ascii=False)
 
-# 7 · Build the layers table and the coding sheet (to code: entities_pilot_sheet.xlsx)
+# 7 · Build the layers table and the coding sheet (to code: entities_pilot_sheet_v2.xlsx)
 layers = E.run_layers(sample, llm["gpt_6_luna"])
 layers.to_parquet(OUT_E / "pilot_layers.parquet", index=False)
-sheet = OUT_E / "entities_pilot_sheet.xlsx"
+sheet = OUT_E / "entities_pilot_sheet_v2.xlsx"
 if not sheet.exists():                       # never overwrite your coding
     E.write_pilot_sheet(sample, layers, sheet)
 print(sheet)
@@ -96,11 +100,11 @@ rel.to_csv(OUT_E / "pilot_relations.csv", index=False)
 rel.head(20)
 
 # 8 · Score (after coding). only_edited=True while you are still coding.
-res = E.score_pilot(OUT_E / "entities_pilot_sheet.xlsx", layers, only_edited=True)
+res = E.score_pilot(OUT_E / "entities_pilot_sheet_v2.xlsx", layers, only_edited=True)
 res.to_csv(OUT_E / "pilot_scores.csv", index=False)
 
 # 9 · Optional: NCBI Taxonomy IDs for tick names in your gold list (cached)
-c = pd.read_excel(OUT_E / "entities_pilot_sheet.xlsx", sheet_name="coding").fillna("")
+c = pd.read_excel(OUT_E / "entities_pilot_sheet_v2.xlsx", sheet_name="coding").fillna("")
 names = sorted({x.strip() for s in c.loc[c["facet"] == "tick_taxa"].iloc[:, 6] for x in str(s).split(";") if x.strip()})
 tax = E.ncbi_taxid(names, api_key=KEYS.get("NCBI_API_KEY"))
 tax[tax["taxid"].str.startswith("ambiguous") | (tax["taxid"] == "")]

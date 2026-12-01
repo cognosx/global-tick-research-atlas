@@ -65,3 +65,8 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Re-check of validation records coded on the title only (84): 12 include/exclude labels changed after reading the abstract. Final weighted metrics: sensitivity 0.989, specificity 0.991, precision 0.988 (15 errors in 598). The re-check was not blind (model label visible); the blind second reviewer is the control.
 - The 75 records still split after pass 2 were coded by hand: 37 include/exclude decisions changed, almost all model includes that are not tick research (newsletters, children's books, agrochemical synthesis for mites). `apply_human()` writes them into the final table (`gtra_decision_from = human`).
 - Because pass 2 over-included on hard records, a blind 60-record spot-check of the other pass-2 decisions (03b cell 7c/7d) is required before v1.0.
+
+## 2026-11-30 · Entity pilot: normalization v2 before coding
+- First run (29 Nov, on the pass-1 table): most layer disagreement was naming, not extraction — subgenus/life stage in brackets, trinomials, "s.l.", bare genus next to its species, PubTator abbreviations ("R. microplus") left unexpanded, and pathogens abbreviated with a tick-genus initial filed as ticks.
+- v2: binomial names, Boophilus → Rhipicephalus, abbreviations expanded per record, bare genus dropped when a species is listed, LLM disease names mapped to the dictionary, entomopathogenic fungi moved to control_tools/biocontrol, dictionary countries skip breeds ("Jersey cows"), "New Jersey/Mexico" and product names, "humans" only from study words. PubTator–LLM agreement on tick names: Jaccard 0.48 → 0.89. LLM answers reused (no new calls).
+- Pilot records no longer included after the final decisions are dropped; coding sheet is `entities_pilot_sheet_v2.xlsx`.

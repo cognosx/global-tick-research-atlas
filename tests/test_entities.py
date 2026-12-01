@@ -44,3 +44,16 @@ def test_pilot_sheet_roundtrip(tmp_path):
     res = E.score_pilot(p, layers)
     row = res[(res.facet == "tick_taxa") & (res.layer == "llm")].iloc[0]
     assert row.precision == 1.0
+
+
+def test_normalization_v2():
+    assert E.norm_item("tick_taxa", "Rhipicephalus (Boophilus) microplus (7-day-old unfed larvae)") == "Rhipicephalus microplus"
+    assert E.norm_item("tick_taxa", "Boophilus microplus") == "Rhipicephalus microplus"
+    assert E.norm_item("tick_taxa", "Rhipicephalus sanguineus lato sensu") == "Rhipicephalus sanguineus"
+    assert E.norm_item("tick_taxa", "Hyalomma marginatum marginatum") == "Hyalomma marginatum"
+    assert E.norm_item("pathogens", "Candidatus rickettsia mendelii") == "Candidatus Rickettsia mendelii"
+    assert E.norm_item("diseases", "Lyme disease") == "lyme borreliosis"
+    assert E.tidy("tick_taxa", ["Ixodes", "Ixodes ricinus"]) == ["Ixodes ricinus"]
+    assert E.expand_abbrev(["R. microplus"], ["Rhipicephalus"]) == ["Rhipicephalus microplus"]
+    d = E.dict_extract("Ticks on Jersey cows in New Jersey", "New Zealand white rabbits were used.")
+    assert d["study_countries"] == []
