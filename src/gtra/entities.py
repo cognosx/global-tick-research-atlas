@@ -551,8 +551,11 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
                 for it in x.items:
                     items.setdefault(it, []).append(x.layer)
             cand = "; ".join(f"{it} [{','.join(sorted(v))}]" for it, v in sorted(items.items()))
+            gold = "; ".join(sorted(items))
+            if f == "tick_level":                     # one value: start from the finest level any layer found
+                gold = min(items, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if items else "none"
             ws.append([int(r.record_no), r.oa_id, f, G.S(r.oa_title) if k == 0 else "",
-                       G.S(r.abstract)[:3500] if k == 0 else "", cand, "; ".join(sorted(items)), "",
+                       G.S(r.abstract)[:3500] if k == 0 else "", cand, gold, "",
                        (detail or {}).get((r.record_no, f), "")])
             if r.record_no % 2 == 0:
                 for c in ws[ws.max_row]:

@@ -29,6 +29,7 @@ import pandas as pd
 from . import screen_llm as G
 
 TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
+LEXICON_VERSION = "2026-11-30b"      # bump when build rules change; the saved lexicon is rebuilt
 
 ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "tick_taxa": [6935],                                           # Ixodida
@@ -37,7 +38,7 @@ ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "hosts": [40674, 8782, 8504, 8459, 1294634, 8292],             # mammals, birds, reptiles, amphibians
 }
 HOST_ANCHORS = [  # nearest ancestor wins
-    ("Homo sapiens", "humans"), ("Canis lupus familiaris", "dogs"), ("Felis catus", "cats"),
+    ("Homo", "humans"), ("Canis lupus familiaris", "dogs"), ("Felis catus", "cats"),
     ("Bos", "cattle"), ("Bubalus", "cattle"), ("Ovis", "small_ruminants"), ("Capra", "small_ruminants"),
     ("Equidae", "horses"), ("Sus", "pigs"), ("Camelidae", "camels"), ("Rodentia", "rodents"),
     ("Aves", "birds"), ("Lepidosauria", "reptiles"), ("Testudines", "reptiles"), ("Crocodylia", "reptiles"),
@@ -64,10 +65,10 @@ STOP_COMMON = {"turkey", "guinea", "jersey", "java", "chad", "niger", "georgia",
 # term (regex, case-insensitive) | facet | level | resolves to (NCBI name or label) | candidates | country rule
 CURATED = [
     # group words -> unspecified / family
-    (r"ticks?|zecken?|carrapatos?|garrapatas?|tiques?|kleszcz[ea]?|kleszczy|teken?|zecche|zecca|"
+    (r"ticks?|zecken?|carrapatos?|garrapatas?|tiques?|kleszcz[ea]?|kleszczy|teek|zecche|zecca|"
      r"клещ[а-я]*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt[a-z]*|klíšť[a-z]*|kullancs[a-z]*|fästing[a-z]*|flått[a-z]*",
      "tick_taxa", "unspecified", "Ixodida", "", ""),
-    (r"マダニ|ダニ|蜱虫?|硬蜱|진드기", "tick_taxa", "unspecified", "Ixodida", "", ""),
+    (r"マダニ|蜱虫?|硬蜱|참진드기", "tick_taxa", "unspecified", "Ixodida", "", ""),
     (r"hard ticks?|ixodids?|ixodid ticks?|schildzecken|carrapatos duros|garrapatas duras|tiques dures|zecche dure",
      "tick_taxa", "family", "Ixodidae", "", ""),
     (r"soft ticks?|argasids?|argasid ticks?|lederzecken|carrapatos moles|garrapatas blandas|tiques molles|zecche molli",
@@ -339,6 +340,9 @@ class Resolver:
                                                 and not written[:1].isupper()
                                                 and not (n >= 2 and c["facet"] != "hosts"))]
                 ok = [c for c in ok if not (c["cls"] == "acronym" and written != c["name"])]
+                ok = [c for c in ok if not (c["facet"] == "hosts" and n == 1 and c["cls"] != "common name"
+                                            and c["cls"] != "genbank common name"
+                                            and (c["rank"] in ("genus", "subgenus") or written.isupper()))]
                 if ok:
                     hit = (n, a, b, written, ok)
                     break
@@ -374,6 +378,15 @@ class Resolver:
             taken.append((m.start(), m.end()))
         for m in out:
             self._apply_rules(m, txt, year, countries)
+            w0 = re.split(r"[\s.]", m["as_written"].strip())[0]
+            if m["facet"] == "tick_taxa" and m["name"].startswith(("Alectorobius ", "Pavlovskyella ", "Subparmatus ")) \
+                    and (w0 == "Ornithodoros" or w0 == "O"):
+                m["note"] = f"NCBI files it as {m['name']}; kept as Ornithodoros (most tick checklists)"
+                m["name"] = "Ornithodoros " + m["name"].split()[1]
+            if m["method"].endswith("ambiguous") and not m["name"] and m["candidates"]:
+                gen = {c.split()[0] for c in m["candidates"].split(";") if c}
+                if len(gen) == 1:
+                    m["name"], m["level"] = gen.pop(), "genus"
         return sorted(out, key=lambda m: m["start"])
 
 
@@ -420,8 +433,11 @@ def summarize(mentions: list[dict]) -> dict:
     return {k: (sorted(v) if isinstance(v, set) else v) for k, v in out.items()}
 
 
-def load_or_build(lex_path: str | Path, dump_dir: str | Path) -> pd.DataFrame:
-    p = Path(lex_path)
+def load_or_build(lex_dir: str | Path, dump_dir: str | Path) -> pd.DataFrame:
+    """Lexicon saved as <lex_dir>/taxa_lexicon_<LEXICON_VERSION>.parquet; rebuilt when the version changes."""
+    p = Path(lex_dir)
+    p = p / f"taxa_lexicon_{LEXICON_VERSION}.parquet" if p.suffix != ".parquet" else \
+        p.with_name(f"{p.stem}_{LEXICON_VERSION}.parquet")
     if p.exists():
         return pd.read_parquet(p)
     return build_lexicon(download_taxdump(dump_dir), p)

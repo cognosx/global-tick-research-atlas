@@ -55,3 +55,18 @@ def test_pathogens_hosts_and_unspecified():
     assert "Crimean-Congo hemorrhagic fever virus" in s["pathogens"] and "Borreliella burgdorferi s.l." in s["pathogens"]
     assert s["hosts"] == ["birds", "dogs"]
     assert T.summarize(res("Rhipicephalus microplus in rhipicephalus microplus"))["tick_taxa"] == ["Rhipicephalus microplus"]
+
+
+def test_review_fixes(tmp_path):
+    lex = pd.concat([LEX, pd.DataFrame([
+        ("arizona", "Arizona", 2, "hosts", "scientific name", "genus", "genus", "Arizona", "Arizona", "Arizona", "reptiles"),
+        ("ornithodoros guaporensis", "Ornithodoros guaporensis", 3, "tick_taxa", "synonym", "species", "species", "Alectorobius guaporensis", "Alectorobius guaporensis", "Alectorobius", ""),
+    ], columns=LEX.columns)])
+    ms = T.Resolver(lex).resolve("Ticks in Arizona", "Ornithodoros guaporensis; deer ticks", 2010, ["DEU"])
+    names = {m["as_written"]: m["name"] for m in ms}
+    assert "Arizona" not in names
+    assert names["Ornithodoros guaporensis"] == "Ornithodoros guaporensis"
+    assert names["deer ticks"] == "Ixodes"
+    p = tmp_path / "lex"
+    lex.to_parquet(tmp_path / f"lex_{T.LEXICON_VERSION}.parquet")
+    assert len(T.load_or_build(tmp_path / "lex.parquet", tmp_path)) == len(lex)

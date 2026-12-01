@@ -85,8 +85,7 @@ sample = sample.drop(columns=["pt_annotations"], errors="ignore").merge(pt, on="
 print(f"PubTator3: {sample['pt_annotations'].notna().sum()} / {(pm != '').sum()} PMIDs annotated")
 
 # 5b · Taxon lexicon from NCBI Taxonomy (built once, ~1 min; saved on Drive) + resolver
-LEX = PRE / "lexicon" / "taxa_lexicon.parquet"
-lex = TX.load_or_build(LEX, "/content/ncbi_taxdump")
+lex = TX.load_or_build(PRE / "lexicon", "/content/ncbi_taxdump")      # rebuilt when TX.LEXICON_VERSION changes
 resolver = TX.Resolver(lex)
 print(f"{len(lex):,} names | by facet:", lex["facet"].value_counts().to_dict())
 for t in ["Boophilus microplus on cattle", "Deer ticks and hard ticks", "Hy. dromedarii on camels", "carrapato-do-boi"]:
