@@ -422,8 +422,8 @@ _MARKERS = [  # canonical, regex
     ("16S rRNA", r"\b16S(\s?rRNA|\s?rDNA)?\b"), ("12S rRNA", r"\b12S(\s?rRNA|\s?rDNA)?\b"),
     ("18S rRNA", r"\b18S(\s?rRNA|\s?rDNA)?\b"), ("28S rRNA", r"\b28S(\s?rRNA)?\b"),
     ("COI", r"\bCOI\b|\bCO1\b|\bcox1\b|\bCOX1\b|cytochrome (c )?oxidase (subunit )?(I|1)\b"),
-    ("ITS2", r"\bITS-?2\b"), ("ITS1", r"\bITS-?1\b"), ("gltA", r"\bgltA\b"), ("ompA", r"\bompA\b"),
-    ("ompB", r"\bompB\b"), ("sca4", r"\bsca4\b"), ("htrA/17-kDa", r"\bhtrA\b|17[- ]kDa"), ("groEL", r"\bgroEL\b"),
+    ("ITS2", r"\bITS-?2\b"), ("ITS1", r"\bITS-?1\b"), ("gltA", r"\bgltA\b|citrate \(?si\)?-?\s?synthase"), ("ompA", r"\br?ompA\b"),
+    ("ompB", r"\br?ompB\b"), ("sca4", r"\bsca4\b"), ("htrA/17-kDa", r"\bhtrA\b|17[- ]kDa"), ("groEL", r"\bgroEL\b"),
     ("msp", r"\bmsp[1-5][a-z]?\b"), ("flaB", r"\bflaB?\b"), ("ospA", r"\bospA\b"), ("ospC", r"\bospC\b"),
     ("glpQ", r"\bglpQ\b"), ("IGS", r"\bIGS\b|5S-23S"), ("IS1111", r"\bIS1111\b"), ("p44/msp2", r"\bp44\b"),
     ("ankA", r"\bankA\b"), ("rpoB", r"\brpoB\b"), ("cytb", r"\bcyt ?b\b|cytochrome b\b"),
@@ -707,6 +707,46 @@ def _dict_level(d: dict, text: str) -> str:
     return "unspecified" if re.search(r"\bticks?\b|\bzecken?\b|carrapat|garrapat|\btiques?\b", text, re.I) else "none"
 
 
+
+_GROUP_PATH = re.compile(r"^(viruses?|bacteria|bacterium|spirochetes?|microorganisms?|pathogens?|protozoa|parasites?|"
+                         r"microbes?|endosymbionts?|symbionts?|rickettsiae|piroplasms?|hemoparasites?|haemoparasites?)$", re.I)
+
+
+def clean_llm_name(x: str, facet: str = "tick_taxa") -> str:
+    """Tidy an LLM name before resolving: subgenus in brackets, capitals/hyphens, and misspelt genus
+    ("Heamaphysalis", "Amlyomma", "ORNITHODOROS-DENMARKI", "Hya. (Hya.) dromedarii")."""
+    x = G.S(x).strip()
+    x = re.sub(r"\s*\([A-Z][a-z]{0,12}\.?\)\s*", " ", x)                 # (Boophilus), (Hya.), (B.)
+    x = re.sub(r"\s+(spp?\.?|s\.\s?l\.|sensu lato)$", "", x)
+    if re.fullmatch(r"[A-Z]{3,}[- ][A-Z]{3,}", x):                  # ORNITHODOROS-DENMARKI (not acronyms like TBEV)
+        x = x.replace("-", " ").lower().capitalize()
+    parts = x.split()
+    pool = TICK_GENERA + ["Boophilus"] if facet in ("tick_taxa", "likely_vector") else PATHOGEN_GENERA
+    if len(parts) == 1 and len(parts[0]) >= 12 and parts[0][:1].isupper():    # "Boophilusdecoloratus"
+        try:
+            from rapidfuzz import fuzz
+            best = max(((fuzz.ratio(parts[0][:len(g)].lower(), g.lower()), g) for g in pool), default=(0, ""))
+            if best[0] >= 85 and len(parts[0]) - len(best[1]) >= 4:
+                g = best[1]
+                parts = [g, parts[0][len(g):].lower()]
+                if len(parts[1]) > 8 and parts[1][: len(parts[1]) // 2] == parts[1][len(parts[1]) // 2:]:
+                    parts[1] = parts[1][: len(parts[1]) // 2]              # "evertsievertsi" -> "evertsi"
+        except ImportError:
+            pass
+    if parts and len(parts[0]) >= 5 and parts[0][:1].isupper() and not parts[0].endswith("."):
+        try:
+            from rapidfuzz import process, fuzz
+            if parts[0] not in pool:
+                hit = process.extractOne(parts[0], pool, scorer=fuzz.ratio, score_cutoff=85)
+                if hit:
+                    parts[0] = hit[0]
+        except ImportError:
+            pass
+    if len(parts) >= 2 and parts[1].endswith("rixinus"):
+        parts[1] = "ricinus"
+    return " ".join(parts)
+
+
 def _kw_text(r) -> str:
     return "; ".join(x for x in [G.S(getattr(r, "kw_author", "")), G.S(getattr(r, "kw_mesh", ""))] if x).replace("|", "; ").replace("*", "")
 
@@ -773,6 +813,9 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                     res = []
                     tf = {"pathogens": "pathogens", "other_organisms": "other_organisms"}.get(f, "tick_taxa")
                     for x in lo.get(f, []):
+                        if tf == "pathogens" and _GROUP_PATH.match(G.S(x).strip()):
+                            continue
+                        x = clean_llm_name(x, tf)
                         mm = [m for m in resolver.resolve(x, "", year, cc) if m["facet"] == tf]
                         named = [m["name"] for m in mm if m["name"] and m["level"] in ("species", "complex", "genus")]
                         if named:
@@ -799,6 +842,8 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                     items = expand_abbrev(items, known[f])
                 if f in ("tick_level",):
                     its = sorted({G.S(x).strip().lower() for x in items if G.S(x).strip()})
+                elif f == "tick_stage" and len(set(items) - {"not_stated"}) > 0:
+                    its = sorted(set(items) - {"not_stated"})
                 elif f == "molecular_targets":
                     its = sorted({norm_marker(x) for x in items if G.S(x).strip()})
                 elif lay in ("lexicon", "keywords") or f in ("study_period", "study_countries"):
@@ -836,7 +881,10 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         year = int(row.oa_year) if pd.notna(getattr(row, "oa_year", None)) else None
         for n in llm_names:                         # LLM names as written -> same resolver, merged with the text
             n, en = (n if isinstance(n, tuple) else (n, ""))
-            ms = [m for m in (resolver.resolve(n, "", year, countries) if resolver else []) if m["facet"] == facet]
+            if facet == "pathogens" and (_GROUP_PATH.match(n.strip()) or _GROUP_PATH.match(G.S(en).strip())):
+                continue
+            nc = clean_llm_name(n, facet)
+            ms = [m for m in (resolver.resolve(nc, "", year, countries) if resolver else []) if m["facet"] == facet]
             if not ms and en and en != n and resolver:
                 ms = [m for m in resolver.resolve(en, "", year, countries) if m["facet"] == facet]
             named = [m for m in ms if m["name"] and m["level"] in ("species", "complex", "genus")]
@@ -879,9 +927,11 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
             "level": min(tick_levels, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if tick_levels else "none",
             "taxa": taxa("tick_taxa", [(t["as_written"], t.get("en", "")) for t in det.get("tick_mentions", [])] or lo.get("tick_taxa", [])),
             "groups_mentioned": sorted({m["name"] for m in mentions if m["facet"] == "tick_taxa" and m["level"] in ("family", "unspecified") and m["name"]}),
-            "stages": sorted(set(lo.get("tick_stage", [])) | set(dict_obj.get("tick_stage", []))),
+            "stages": (lambda st: sorted(st - {"not_stated"}) if st - {"not_stated"} else ["not_stated"] if st else [])(
+                set(lo.get("tick_stage", [])) or set(dict_obj.get("tick_stage", []))),
             "material": det.get("tick_material", []) or [{"category": c} for c in dict_obj.get("tick_material", [])],
-            "likely_vector": [dict(v, status="inferred, not stated") for v in det.get("likely_vector", [])]},
+            "likely_vector": [dict(v, genus=G.S(v.get("name")).split()[0] if G.S(v.get("name")) else "",
+                                   status="inferred, not stated") for v in det.get("likely_vector", [])]},
         "pathogens": taxa("pathogens", [(p["as_written"], p.get("en", "")) for p in det.get("pathogens", [])] or lo.get("pathogens", [])),
         "other_organisms": taxa("other_organisms", [(x["as_written"], x.get("en", "")) for x in det.get("other_organisms", [])
                                                      if x.get("kind") != "plant_source"] or lo.get("other_organisms", [])) + [
@@ -896,7 +946,7 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         "habitat": sorted(set(lo.get("habitat", [])) or set(dict_obj.get("habitat", []))),
         "control": {"tools": sorted(set(lo.get("control_tools", [])) | set(dict_obj.get("control_tools", []))),
                     "actives": det.get("actives", []), "outcomes": det.get("control_outcome", [])},
-        "molecular": {"targets": sorted(set(lo.get("molecular_targets", [])) | set(dict_obj.get("molecular_targets", []))),
+        "molecular": {"targets": sorted({norm_marker(x) for x in set(lo.get("molecular_targets", [])) | set(dict_obj.get("molecular_targets", []))}),
                       "techniques": sorted(set(lo.get("lab_techniques", [])) or set(dict_obj.get("lab_techniques", [])))},
         "methods": lo.get("methods", []),
         "one_health": sorted(set(lo.get("one_health", [])) or set(dict_obj.get("one_health", []))),

@@ -85,3 +85,9 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Every free-text item keeps the original and an English form (`as_written`, `en`); names that fail in the original are resolved through the English form.
 - Main dataset: one JSON column `gtra_entities` (schema gtra-entities-1: names as written + resolved, taxid, level, method, sources text/keywords/llm, candidates, notes) + flat `ent_*` columns. `public_json()` removes every verbatim span (evidence, relation evidence, outcome values, period text) for Zenodo; the private JSONL stays on Drive.
 - Coding sheet v3 has a "checked (x)" column; scoring uses only rows checked, changed or commented, so coding can be done in parts.
+
+## 2026-12-01 · Pilot v3 run reviewed
+- 299/299 extracted (lexicon 2026-12-01, prompt v3). Inputs: 132 records with author keywords or MeSH; 71 with neither abstract nor keywords (title only).
+- Agreement with the LLM (Jaccard): tick names lexicon 0.93, dict 0.86, PubTator 0.85; pathogens lexicon 0.89; other organisms 0.92; countries dict 0.80, keywords 0.83; control tools 0.93; molecular targets 0.89. Word lists over-fire on tick_stage (0.21) and tick_material (0.31): background words ("adults", "proteins", "genes").
+- LLM likely_vector: 18 records, all with a stated reason; JSON now also stores the guessed genus. Not in the flat columns.
+- Post-processing fixes (no new LLM calls): misspelt/glued/bracketed tick names resolved (Heamaphysalis, Amlyomma, I. rixinus, Hya. (Hya.) dromedarii, R. (B.) microplus, Boophilusdecoloratus, ORNITHODOROS-DENMARKI); acronyms kept (TBEV, SFTSV); pathogen group words dropped (viruses, bacteria, spirochetes); markers normalized (citrate synthase → gltA, rompA → ompA); "not_stated" dropped when a stage is given. Not-in-lexicon names fell from ~45 to ~25, mostly non-tick-borne bacteria found in tick microbiomes (Bacillus, Staphylococcus…) and "-like" organisms, kept as written.

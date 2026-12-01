@@ -414,7 +414,7 @@ class Resolver:
             i += n
         # 3) abbreviations "I. ricinus", prefer genera named in full in this record
         named = {m["genus"] or m["name"].split()[0] for m in out if m["name"]}
-        for m in re.finditer(r"(?<![\w.])([A-Z][a-z]?)\.\s?([a-z][a-z-]{2,})\b", txt):
+        for m in re.finditer(r"(?<![\w.])([A-Z][a-z]{0,2})\.\s?(?:\([A-Z][a-z]{0,3}\.?\)\s?)?([a-z][a-z-]{2,})\b", txt):
             if not free(m.start(), m.end()):
                 continue
             c = [x for x in self.by_epithet.get(m.group(2), []) if x["name"].startswith(m.group(1))]

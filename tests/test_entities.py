@@ -82,3 +82,13 @@ def test_v3_validate_json_and_checked_scoring(tmp_path):
     assert f["ent_tick_material"] == "eggs" and f["ent_countries"] == "BRA" and f["ent_study_start"] == 2018
     d3 = E.dict_extract_v3("Eggs", "collected from 2015 to 2017 on farms; 16S rRNA by real-time PCR", {"hosts": ["cattle"]})
     assert d3["study_period"] == ["2015-2017"] and "16S rRNA" in d3["molecular_targets"] and "qpcr" in d3["lab_techniques"]
+
+
+def test_clean_llm_name():
+    assert E.clean_llm_name("Heamaphysalis sulcata") == "Haemaphysalis sulcata"
+    assert E.clean_llm_name("Hya. (Hya.) dromedarii") == "Hya. dromedarii"
+    assert E.clean_llm_name("R. (B.) microplus") == "R. microplus"
+    assert E.clean_llm_name("ORNITHODOROS-DENMARKI") == "Ornithodoros denmarki"
+    assert E.clean_llm_name("TBEV", "pathogens") == "TBEV"
+    assert E.clean_llm_name("Boophilusdecoloratus") == "Boophilus decoloratus"
+    assert E.clean_llm_name("Rhipicephalusevertsievertsi") == "Rhipicephalus evertsi"
