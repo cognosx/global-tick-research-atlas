@@ -111,6 +111,34 @@ q = q[["oa_id", "oa_year", "oa_journal", "oa_title", "coding_abstract", "gpt_6_l
 q["coding_abstract"] = q["coding_abstract"].fillna("").str.slice(0, 1500)
 q.assign(your_class="", memo="")
 
+# 7b · Apply YOUR decisions (pass2/pass2_for_human.xlsx, column your_class) to the final table.
+#      Re-run this cell whenever you edit the sheet. Run cell 7 first in a new session.
+final = pd.read_parquet(SCREEN / R.FINAL_NAME)
+final = R.apply_human(final, P2 / R.HUMAN_FILE)
+final.to_parquet(SCREEN / R.FINAL_NAME, index=False)
+print(final["gtra_layer"].value_counts().to_string())
+bad = R.check_final(final, SCREEN)                                 # must say OK
+
+# 7c · Blind spot-check of the pass-2 decisions nobody looked at (60 records, model class hidden).
+#      Fill your_class in pass2_spotcheck.xlsx, then run 7d.
+SPOT = P2 / "pass2_spotcheck.xlsx"
+if not SPOT.exists():
+    s = R.draw_pass2_check(final, n=60).merge(df[["oa_id", "coding_abstract"]], on="oa_id", how="left")
+    with pd.ExcelWriter(SPOT) as xw:
+        s.assign(your_class="", memo="")[["oa_id", "oa_year", "oa_title", "coding_abstract", "your_class", "memo"]].to_excel(xw, sheet_name="coding", index=False)
+        s[["oa_id", "gtra_class", "gtra_layer"]].to_excel(xw, sheet_name="key_do_not_open", index=False)
+print(SPOT)
+
+# 7d · Score the spot-check (after coding)
+from gtra.screen_llm import TICK_CLASSES
+c = pd.read_excel(SPOT, sheet_name="coding").merge(pd.read_excel(SPOT, sheet_name="key_do_not_open"), on="oa_id")
+c = c[c["your_class"].notna()]
+c["you_in"], c["model_in"] = c["your_class"].isin(TICK_CLASSES), c["gtra_class"].isin(TICK_CLASSES)
+print(f"{len(c)} coded | include/exclude agreement {(c['you_in'] == c['model_in']).mean():.2f} | "
+      f"precision of pass-2 includes {c.loc[c['model_in'], 'you_in'].mean():.2f} | "
+      f"pass-2 excludes that you include {c.loc[~c['model_in'], 'you_in'].mean():.2f}")
+pd.crosstab(c["gtra_class"], c["your_class"])
+
 # 8 · Validation metrics for the whole pipeline (pass 1 + pass 2), weighted to the corpus
 # note: the 39 gate records are part of this sample, so this is not a fully independent test
 m = V.load_validation(SCREEN / "gtra_validation_coding.xlsx", merged)

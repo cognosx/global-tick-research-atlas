@@ -260,6 +260,8 @@ def check_final(df: pd.DataFrame, screen_dir) -> pd.DataFrame:
     print("decision source:\n" + src.value_counts().to_string())
     print("\nlayers:\n" + d["gtra_layer"].value_counts(dropna=False).to_string())
     problems = []
+    hf = sd / "pass2" / HUMAN_FILE
+    human = read_human(hf) if hf.exists() else pd.DataFrame(columns=["oa_id", "gtra_class"])
     for name, f in [("v1abs (03c)", sd / "rescreen_new_abstracts.parquet"), ("pass2 (03b)", sd / "pass2" / "pass2_decisions.parquet")]:
         if not f.exists():
             print(f"\n{name}: file not found, skipped")
@@ -269,10 +271,72 @@ def check_final(df: pd.DataFrame, screen_dir) -> pd.DataFrame:
         if name.startswith("v1abs") and (sd / "pass2" / "pass2_decisions.parquet").exists():   # pass2 overrides v1abs
             p2 = set(pd.read_parquet(sd / "pass2" / "pass2_decisions.parquet", columns=["oa_id"])["oa_id"].map(G.short_id))
             new = new[~new["oa_id"].isin(p2)]
+        new = new[~new["oa_id"].isin(set(human["oa_id"]))]                                   # your decisions win
         j = new.merge(d[["oa_id", "gtra_class"]], on="oa_id", how="left", suffixes=("_expected", "_in_table"))
         bad = j[j["gtra_class_expected"] != j["gtra_class_in_table"]]
         print(f"\n{name}: {len(j):,} decisions expected, {len(bad):,} NOT in this table")
         problems.append(bad.assign(run=name))
+    if len(human):
+        j = human.merge(d[["oa_id", "gtra_class"]], on="oa_id", how="left", suffixes=("_expected", "_in_table"))
+        bad = j[j["gtra_class_expected"] != j["gtra_class_in_table"]]
+        print(f"\nyour decisions ({HUMAN_FILE}): {len(j):,} expected, {len(bad):,} NOT in this table")
+        problems.append(bad.assign(run="human"))
     out = pd.concat(problems) if problems else pd.DataFrame()
     print("\nOK: this table uses the latest decisions" if out.empty else "\n!! this table is NOT up to date")
     return out
+
+
+# --------------------------------------------------------------------------- your decisions
+HUMAN_FILE = "pass2_for_human.xlsx"
+
+
+def read_human(path) -> pd.DataFrame:
+    """Rows of pass2_for_human.xlsx where you filled your_class (checked against the class list)."""
+    h = pd.read_excel(path)
+    h = h[h["your_class"].notna() & h["your_class"].astype(str).str.strip().ne("")].copy()
+    h["oa_id"] = h["oa_id"].map(G.short_id)
+    h["gtra_class"] = h["your_class"].astype(str).str.strip()
+    bad = set(h["gtra_class"]) - set(G.CLASSES)
+    if bad:
+        raise ValueError(f"unknown class names in {path}: {bad}")
+    return h[["oa_id", "gtra_class"] + (["memo"] if "memo" in h.columns else [])]
+
+
+def apply_human(final: pd.DataFrame, path) -> pd.DataFrame:
+    """Your decisions on the records the models could not settle replace the model decision
+    (gtra_decision_from = "human"); preprints that inherit from them follow."""
+    from . import record_kind as RK
+    h = read_human(path).set_index("oa_id")
+    out = final.copy()
+    hit = out["oa_id"].isin(h.index)
+    out["gtra_class_model"] = out.get("gtra_class_model", pd.Series(np.nan, index=out.index)).astype(object)
+    out.loc[hit, "gtra_class_model"] = out.loc[hit, "gtra_class"]
+    out.loc[hit, "gtra_class"] = out.loc[hit, "oa_id"].map(h["gtra_class"]).values
+    rev = out.loc[hit, "gtra_review"].fillna(False).astype(bool)
+    out.loc[hit, "gtra_layer"] = [G.layer_of(c, r) for c, r in zip(out.loc[hit, "gtra_class"], rev)]
+    out.loc[hit, "gtra_include"] = out.loc[hit, "gtra_layer"].isin(["core", "review"])
+    out.loc[hit, "gtra_decision_from"] = "human"
+    if "gtra_needs_human" in out.columns:
+        out.loc[hit, "gtra_needs_human"] = False
+    if "version_group" in out.columns:
+        vg = out["version_group"].fillna("")
+        src = out[hit & vg.ne("")].drop_duplicates("version_group").set_index("version_group")
+        k = out["gtra_status"].eq("inherited_version") & vg.isin(src.index) & ~hit
+        for c in [] if not k.any() else ["gtra_class", "gtra_layer", "gtra_include"]:
+            out.loc[k, c] = out.loc[k, "version_group"].map(src[c]).values
+        out.loc[k, "gtra_decision_from"] = "inherited_human"
+    changed = (out.loc[hit, "gtra_class"] != out.loc[hit, "gtra_class_model"]).sum()
+    flips = (out.loc[hit, "gtra_layer"].isin(["core", "review"]) !=
+             out.loc[hit, "gtra_class_model"].map(lambda c: G.layer_of(c, False) in ("core", "review"))).sum()
+    print(f"your decisions: {int(hit.sum())} applied | class changed {changed} | include/exclude changed {flips}")
+    return RK.add_record_kind(out)
+
+
+def draw_pass2_check(final: pd.DataFrame, n: int = 60, seed: int = 20261130) -> pd.DataFrame:
+    """Blind spot-check of pass-2 decisions nobody looked at: half included, half not.
+    The sheet shows title + abstract only; the model's class stays in a hidden column."""
+    d = final[final["gtra_decision_from"].eq("pass2")].copy()
+    inc = d["gtra_include"].fillna(False).astype(bool)
+    k = min(n // 2, inc.sum())
+    s = pd.concat([d[inc].sample(k, random_state=seed), d[~inc].sample(min(n - k, (~inc).sum()), random_state=seed)])
+    return s.sample(frac=1, random_state=seed)

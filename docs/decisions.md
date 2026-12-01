@@ -60,3 +60,8 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Pass 1 had been frozen before the PubMed fill, so 10,542 records were screened on the title only; 03c re-screened them with their abstract (+618 included).
 - Bug fixed: 03b wrote pass-2 decisions onto the pass-1 table, dropping the 03c decisions. Now 03b cell 7 writes `works_screened_final.parquet` with every later decision (`gtra_decision_from` = v1 / v1abs / pass2 / inherited_*), and `R.check_final()` proves a table is up to date. Notebooks 04, 05 and 06 read the final table.
 - Validation records coded on the title only that now have an abstract are re-checked from the abstract (05, `validation_recheck_with_abstract.xlsx`) before final metrics.
+
+## 2026-11-30 · Human decisions on the hard pass-2 records
+- Re-check of validation records coded on the title only (84): 12 include/exclude labels changed after reading the abstract. Final weighted metrics: sensitivity 0.989, specificity 0.991, precision 0.988 (15 errors in 598). The re-check was not blind (model label visible); the blind second reviewer is the control.
+- The 75 records still split after pass 2 were coded by hand: 37 include/exclude decisions changed, almost all model includes that are not tick research (newsletters, children's books, agrochemical synthesis for mites). `apply_human()` writes them into the final table (`gtra_decision_from = human`).
+- Because pass 2 over-included on hard records, a blind 60-record spot-check of the other pass-2 decisions (03b cell 7c/7d) is required before v1.0.
