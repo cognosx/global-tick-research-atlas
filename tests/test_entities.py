@@ -41,7 +41,7 @@ def test_pilot_sheet_roundtrip(tmp_path):
     layers, _ = E.run_layers(s, llm)
     p = tmp_path / "sheet.xlsx"
     E.write_pilot_sheet(s, layers, p)
-    res = E.score_pilot(p, layers)
+    res = E.score_pilot(p, layers, only_edited=False)
     row = res[(res.facet == "tick_taxa") & (res.layer == "llm")].iloc[0]
     assert row.precision == 1.0
 
@@ -57,3 +57,28 @@ def test_normalization_v2():
     assert E.expand_abbrev(["R. microplus"], ["Rhipicephalus"]) == ["Rhipicephalus microplus"]
     d = E.dict_extract("Ticks on Jersey cows in New Jersey", "New Zealand white rabbits were used.")
     assert d["study_countries"] == []
+
+
+def test_v3_validate_json_and_checked_scoring(tmp_path):
+    raw = {"tick_mentions": [{"as_written": "carrapato-do-boi", "en": "cattle tick", "level": "species"}],
+           "tick_stage": ["eggs", "bogus"], "tick_material": [{"category": "eggs", "as_written": "ovos", "en": "eggs"}],
+           "pathogens": [{"as_written": "Babesia bovis", "en": "Babesia bovis"}],
+           "other_organisms": [{"as_written": "Metarhizium anisopliae", "en": "Metarhizium anisopliae", "kind": "biocontrol_fungus"}],
+           "study_period": {"start": "2018", "end": None, "as_written": "em 2018"}, "habitat": ["farm livestock premises"],
+           "control_outcome": [{"outcome": "efficacy_reported", "tool_or_active": "M. anisopliae", "value_as_written": "80%"}],
+           "molecular_targets": ["16S", "cox1"], "lab_techniques": ["qPCR"], "one_health": ["animal"],
+           "study_countries": ["BRA"], "evidence": "ovos", "relations": [{"tick": "R. microplus", "evidence": "x"}]}
+    o = E.llm_validate_v3(raw)
+    assert o["tick_stage"] == ["eggs"] and o["tick_material"] == ["eggs"] and o["study_period"] == ["2018"]
+    assert o["habitat"] == ["farm_livestock_premises"] and o["molecular_targets"] == ["16S rRNA", "COI"]
+    assert o["lab_techniques"] == ["qpcr"] and o["pathogens"] == ["Babesia bovis"]
+    row = pd.Series({"oa_id": "W1", "oa_title": "Fungos e ovos", "abstract": "", "oa_year": 2019, "oa_language": "pt"})
+    row = next(pd.DataFrame([row]).itertuples())
+    j = E.record_json(row, o, [], [], {"tick_stage": [], "habitat": []}, "test")
+    assert j["ticks"]["material"][0]["as_written"] == "ovos" and j["study_period"]["start"] == 2018
+    pj = E.public_json(j)
+    assert "evidence" not in pj and "evidence" not in pj["relations"][0] and "as_written" not in pj["study_period"]
+    f = E.flat_columns(j)
+    assert f["ent_tick_material"] == "eggs" and f["ent_countries"] == "BRA" and f["ent_study_start"] == 2018
+    d3 = E.dict_extract_v3("Eggs", "collected from 2015 to 2017 on farms; 16S rRNA by real-time PCR", {"hosts": ["cattle"]})
+    assert d3["study_period"] == ["2015-2017"] and "16S rRNA" in d3["molecular_targets"] and "qpcr" in d3["lab_techniques"]

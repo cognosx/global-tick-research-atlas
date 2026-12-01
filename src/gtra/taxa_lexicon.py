@@ -29,14 +29,25 @@ import pandas as pd
 from . import screen_llm as G
 
 TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
-LEXICON_VERSION = "2026-11-30b"      # bump when build rules change; the saved lexicon is rebuilt
+LEXICON_VERSION = "2026-12-01"      # bump when build rules change; the saved lexicon is rebuilt
 
 ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "tick_taxa": [6935],                                           # Ixodida
     "pathogens": [138, 64895, 766, 5863, 1980415, 11050, 1980418, 137992, 35323, 10911,
                   776, 262, 773, 75741, 59195, 2132, 637, 278038, 6276],
     "hosts": [40674, 8782, 8504, 8459, 1294634, 8292],             # mammals, birds, reptiles, amphibians
+    # other arthropods and biocontrol organisms (ticks inside Acari stay in tick_taxa: assigned first)
+    "other_organisms": [6933, 7509, 85819, 7147, 30078, 70999, 6893, 6855, 5529, 5581, 45234, 291363, 150366,
+                        34507, 37861],
 }
+OTHER_ANCHORS = [  # nearest ancestor wins -> kind
+    (7157, "mosquito"), (7198, "sand_fly"), (41819, "biting_midge"), (7190, "black_fly"), (81710, "ked_louse_fly"),
+    (7392, "tsetse_fly"), (7147, "other_fly"), (7509, "flea"), (85819, "louse"), (30078, "true_bug"),
+    (70999, "true_bug"), (6893, "spider"), (6855, "scorpion"), (6933, "mite"),
+    (5529, "biocontrol_fungus"), (5581, "biocontrol_fungus"), (45234, "biocontrol_fungus"),
+    (291363, "biocontrol_fungus"), (150366, "biocontrol_fungus"), (34507, "biocontrol_nematode"),
+    (37861, "biocontrol_nematode")]
+OTHER_KINDS = sorted({k for _, k in OTHER_ANCHORS})
 HOST_ANCHORS = [  # nearest ancestor wins
     ("Homo", "humans"), ("Canis lupus familiaris", "dogs"), ("Felis catus", "cats"),
     ("Bos", "cattle"), ("Bubalus", "cattle"), ("Ovis", "small_ruminants"), ("Capra", "small_ruminants"),
@@ -116,6 +127,23 @@ CURATED = [
      "AUS=Ixodes holocyclus;USA,CAN=Dermacentor andersoni"),
     (r"wood ticks?", "tick_taxa", "unspecified", "", "Dermacentor variabilis;Dermacentor andersoni;Ixodes ricinus",
      "USA,CAN=Dermacentor variabilis"),
+    # other arthropods: group words in several languages ("kind:" = no single taxon, only the kind)
+    (r"mites?|acariens?|milben?|ácaros?|acari mites|acarids?", "other_organisms", "unspecified", "kind:mite", "", ""),
+    (r"chiggers?|trombiculids?|harvest mites?", "other_organisms", "unspecified", "kind:mite", "", ""),
+    (r"fleas?|puces?|flöhe|pulgas?|pulci", "other_organisms", "unspecified", "kind:flea", "", ""),
+    (r"lice|louse|poux|läuse|piojos?|piolhos?|pidocchi", "other_organisms", "unspecified", "kind:louse", "", ""),
+    (r"mosquito(e)?s?|moustiques?|stechmücken|zanzare|pernilongos?", "other_organisms", "unspecified", "kind:mosquito", "", ""),
+    (r"sand ?fl(y|ies)|phlebotomines?|phlébotomes?|flebotom[ií]neos?", "other_organisms", "unspecified", "kind:sand_fly", "", ""),
+    (r"(biting )?midges?|culicoides", "other_organisms", "unspecified", "kind:biting_midge", "", ""),
+    (r"black ?fl(y|ies)|simuliids?", "other_organisms", "unspecified", "kind:black_fly", "", ""),
+    (r"tsetse( fl(y|ies))?", "other_organisms", "unspecified", "kind:tsetse_fly", "", ""),
+    (r"keds?|louse ?fl(y|ies)|hippoboscids?", "other_organisms", "unspecified", "kind:ked_louse_fly", "", ""),
+    (r"(stable|horse|house|blow|bot|horn) ?fl(y|ies)|flies|mouches|fliegen|moscas", "other_organisms", "unspecified", "kind:other_fly", "", ""),
+    (r"bed ?bugs?|kissing bugs?|triatomines?|barbeiros?|vinchucas?", "other_organisms", "unspecified", "kind:true_bug", "", ""),
+    (r"spiders?|araignées?|aranhas?|arañas?", "other_organisms", "unspecified", "kind:spider", "", ""),
+    (r"scorpions?|escorpi[oõ]n?es?|skorpione?", "other_organisms", "unspecified", "kind:scorpion", "", ""),
+    (r"entomopathogenic (fungi|fungus)|fungos entomopatogênicos|hongos entomopatógenos", "other_organisms", "unspecified", "kind:biocontrol_fungus", "", ""),
+    (r"entomopathogenic nematodes?", "other_organisms", "unspecified", "kind:biocontrol_nematode", "", ""),
     # pathogens: group words and old names NCBI lacks
     (r"piroplasms?|piroplasmids?", "pathogens", "unspecified", "Piroplasmida", "", ""),
     (r"(spotted fever group |sfg )?rickettsiae|rickettsial agents?", "pathogens", "genus", "Rickettsia", "", ""),
@@ -218,7 +246,23 @@ def build_lexicon(dump_dir: str | Path, out: str | Path | None = None) -> pd.Dat
     common = n["cls"].isin(["common name", "genbank common name"])
     n = n[~(common & n["key"].isin(STOP_COMMON))]
     n = n[~(n["cls"].eq("acronym") & ~n["name"].str.fullmatch(r"[A-Z][A-Za-z]{2,7}"))]
-    n["host_group"] = [host_group(t) if f == "hosts" else "" for t, f in zip(n["taxid"], n["facet"])]
+    oanch = dict(OTHER_ANCHORS)
+
+    def other_kind(t):
+        while t in parent and t != 1:
+            if t in oanch:
+                return oanch[t]
+            t = parent[t]
+        return ""
+
+    n["host_group"] = [host_group(t) if f == "hosts" else (other_kind(t) if f == "other_organisms" else "")
+                       for t, f in zip(n["taxid"], n["facet"])]
+    n = n[~(n["facet"].eq("other_organisms") & n["key"].eq("acari"))]      # "Acari" usually means ticks here
+    one_w = n["key"].str.count(" ").eq(0)
+    bio = n["host_group"].str.startswith("biocontrol")
+    n = n[~(n["facet"].eq("other_organisms") & one_w & ~bio &
+            (n["cls"].isin(["common name", "genbank common name"]) | n["rank"].isin(["genus", "subgenus"])))]
+    n["genus"] = [_genus_of(t, parent, rank, sci) for t in n["taxid"]]
     # display: virus species keep their familiar "... virus" name (CCHFV -> Crimean-Congo hemorrhagic fever virus)
     vir = n[n["facet"].eq("pathogens") & n["name"].str.lower().str.endswith("virus") & ~n["cls"].eq("acronym")]
     vir = vir.sort_values("cls", key=lambda c: c.map({"scientific name": 0, "synonym": 1, "equivalent name": 2}).fillna(3))
@@ -226,7 +270,9 @@ def build_lexicon(dump_dir: str | Path, out: str | Path | None = None) -> pd.Dat
     n["display"] = n["accepted"]
     is_vir = n["facet"].eq("pathogens") & n["taxid"].isin(vdisp.index) & ~n["accepted"].str.lower().str.endswith("virus")
     n.loc[is_vir, "display"] = n.loc[is_vir, "taxid"].map(vdisp)
-    n["genus"] = [_genus_of(t, parent, rank, sci) for t in n["taxid"]]
+    n["display"] = n["display"].str.replace(r"[\[\]]", "", regex=True)               # "[Borrelia] lusitaniae"
+    lowgrp = n["display"].str.match(r"^[a-z]") & n["genus"].ne("")                   # "spotted fever group"
+    n.loc[lowgrp, "display"] = n.loc[lowgrp, "genus"] + " (" + n.loc[lowgrp, "display"] + ")"
     out_df = n[["key", "name", "taxid", "facet", "cls", "rank", "level", "accepted", "display", "genus", "host_group"]] \
         .drop_duplicates(["key", "taxid"]).reset_index(drop=True)
     print(out_df.groupby(["facet", "cls"]).size().unstack(fill_value=0).to_string(), file=sys.stderr)
@@ -292,7 +338,8 @@ class Resolver:
         return {"facet": facet, "as_written": written, "start": start, "name": name or e.get("display", e.get("accepted", "")),
                 "taxid": int(e["taxid"]) if e.get("taxid") is not None else None, "rank": e.get("rank", ""),
                 "level": level or e.get("level", ""), "method": method, "candidates": cands,
-                "genus": e.get("genus", ""), "host_group": e.get("host_group", ""), "note": note}
+                "genus": e.get("genus", ""), "host_group": e.get("host_group", "") if facet == "hosts" else "",
+                "kind": e.get("host_group", "") if facet == "other_organisms" else "", "note": note}
 
     # -- main
     def resolve(self, title: str, abstract: str = "", year=None, countries=None) -> list[dict]:
@@ -315,8 +362,13 @@ class Resolver:
                     name, level, method = pick, "complex" if pick.endswith(("s.l.", "complex")) else "species", "vernacular_context"
                 elif not to:
                     method = "vernacular_ambiguous"
+            kind = ""
+            if name.startswith("kind:"):
+                kind, name = name[5:], ""
             e = self._entry(name, facet) if name else None
             mm = self._mention(facet, m.group(0), m.start(), e, name=name, level=level, method=method, cands=cand)
+            if kind:
+                mm["kind"] = kind
             if e is not None and name and not name.endswith(("s.l.", "complex")):
                 mm["name"] = e["display"]
             out.append(mm)
@@ -340,7 +392,9 @@ class Resolver:
                                                 and not written[:1].isupper()
                                                 and not (n >= 2 and c["facet"] != "hosts"))]
                 ok = [c for c in ok if not (c["cls"] == "acronym" and written != c["name"])]
-                ok = [c for c in ok if not (c["facet"] == "hosts" and n == 1 and c["cls"] != "common name"
+                ok = [c for c in ok if not (c["facet"] in ("hosts", "other_organisms") and n == 1
+                                            and not c["host_group"].startswith("biocontrol")
+                                            and c["cls"] != "common name"
                                             and c["cls"] != "genbank common name"
                                             and (c["rank"] in ("genus", "subgenus") or written.isupper()))]
                 if ok:
@@ -411,7 +465,8 @@ LEVEL_ORDER = ["species", "complex", "genus", "family", "unspecified"]
 
 def summarize(mentions: list[dict]) -> dict:
     """Record-level facets from mentions: names per facet, finest tick level, host groups."""
-    out = {"tick_taxa": set(), "pathogens": set(), "hosts": set(), "host_taxa": set(), "tick_level": "none"}
+    out = {"tick_taxa": set(), "pathogens": set(), "hosts": set(), "host_taxa": set(), "tick_level": "none",
+           "other_organisms": set(), "other_kinds": set()}
     levels = []
     for m in mentions:
         if m["facet"] == "tick_taxa":
@@ -420,6 +475,11 @@ def summarize(mentions: list[dict]) -> dict:
                 out["tick_taxa"].add(m["name"])
         elif m["facet"] == "pathogens" and m["name"] and m["level"] in ("species", "complex", "genus"):
             out["pathogens"].add(m["name"])
+        elif m["facet"] == "other_organisms":
+            if m["kind"]:
+                out["other_kinds"].add(m["kind"])
+            if m["name"] and m["level"] in ("species", "complex", "genus"):
+                out["other_organisms"].add(m["name"])
         elif m["facet"] == "hosts":
             if m["host_group"]:
                 out["hosts"].add(m["host_group"])
@@ -427,7 +487,7 @@ def summarize(mentions: list[dict]) -> dict:
                 out["host_taxa"].add(m["name"])
     if levels:
         out["tick_level"] = min(levels, key=lambda x: LEVEL_ORDER.index(x) if x in LEVEL_ORDER else 9)
-    for f in ("tick_taxa", "pathogens"):          # bare genus dropped when one of its species is named
+    for f in ("tick_taxa", "pathogens", "other_organisms"):   # bare genus dropped when one of its species is named
         sp_gen = {x.split()[0] for x in out[f] if len(x.split()) > 1}
         out[f] = {x for x in out[f] if not (len(x.split()) == 1 and x in sp_gen)}
     return {k: (sorted(v) if isinstance(v, set) else v) for k, v in out.items()}

@@ -656,3 +656,81 @@ def raw_fields(raw_dir: str | Path, fields=("type_crossref",)) -> pd.DataFrame:
                     row[k] = w.get(k)
                 rows.append(row)
     return pd.DataFrame(rows).drop_duplicates("oa_id")
+
+
+# =========================================================================== #
+# KEYWORDS: PubMed MeSH + author keywords; Europe PMC for DOIs without PMID   #
+# =========================================================================== #
+def _pubmed_terms(pmids: list[str], api_key=None) -> pd.DataFrame:
+    """MeSH headings (indexer-assigned; '*' = major topic), author keywords, chemicals/substances."""
+    sess = _session()
+    url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+    rows = []
+    for k, ch in enumerate(_chunks(pmids, 200)):
+        data = {"db": "pubmed", "id": ",".join(ch), "retmode": "xml", "tool": "gtra", "email": EMAIL}
+        if api_key:
+            data["api_key"] = api_key
+        txt = None
+        for a in range(5):
+            try:
+                r = sess.post(url, data=data, timeout=90)
+                if r.status_code == 429:
+                    time.sleep(2 + 2 * a)
+                    continue
+                r.raise_for_status()
+                txt = r.content
+                break
+            except Exception:
+                time.sleep(1 + a)
+        if not txt:
+            _fail(ch)
+            continue
+        for art in ET.fromstring(txt).iter("PubmedArticle"):
+            pid = S(art.findtext(".//MedlineCitation/PMID"))
+            mesh = []
+            for mh in art.iter("MeshHeading"):
+                dn = mh.find("DescriptorName")
+                if dn is None:
+                    continue
+                major = dn.get("MajorTopicYN") == "Y" or any(q.get("MajorTopicYN") == "Y" for q in mh.iter("QualifierName"))
+                mesh.append(("*" if major else "") + S(dn.text))
+            kws = [" ".join("".join(kw.itertext()).split()) for kw in art.iter("Keyword")]
+            chem = [S(c.findtext("NameOfSubstance")) for c in art.iter("Chemical")]
+            rows.append({"pmid": pid, "pm_mesh": "|".join(m for m in mesh if m.strip("*")),
+                         "pm_keywords": "|".join(k for k in kws if k), "pm_chemicals": "|".join(c for c in chem if c)})
+        time.sleep(0.11 if api_key else 0.35)
+        if k % 25 == 0:
+            print(f"  [pubmed terms] {min((k + 1) * 200, len(pmids)):,}/{len(pmids):,}", file=sys.stderr)
+    return pd.DataFrame(rows, columns=["pmid", "pm_mesh", "pm_keywords", "pm_chemicals"])
+
+
+def pubmed_terms(pmids, api_key=None) -> pd.DataFrame:
+    return cached("pubmed_terms", [norm_pmid(p) for p in pmids], lambda ks: _pubmed_terms(ks, api_key), "pmid")
+
+
+def _europepmc_terms(dois: list[str]) -> pd.DataFrame:
+    sess = _session()
+    rows = []
+    for k, ch in enumerate(_chunks(dois, 10)):
+        q = "DOI:(" + " OR ".join(f'"{d}"' for d in ch) + ")"
+        j = _get_json(sess, "https://www.ebi.ac.uk/europepmc/webservices/rest/searchPOST", method="POST",
+                      form={"query": q, "resultType": "core", "format": "json", "pageSize": 100})
+        if j is None:
+            _fail(ch)
+            time.sleep(5)
+        for r in ((j or {}).get("resultList", {}) or {}).get("result", []) if isinstance(j, dict) else []:
+            kw = (r.get("keywordList") or {}).get("keyword", []) or []
+            mh = [("*" if m.get("majorTopic_YN") == "Y" else "") + S(m.get("descriptorName"))
+                  for m in ((r.get("meshHeadingList") or {}).get("meshHeading", []) or [])]
+            rows.append({"doi": norm_doi(r.get("doi")), "ep_keywords": "|".join(S(x) for x in kw if S(x)),
+                         "ep_mesh": "|".join(m for m in mh if m.strip("*"))})
+        time.sleep(0.3)
+        if k % 200 == 0:
+            print(f"  [europepmc terms] {min((k + 1) * 10, len(dois)):,}/{len(dois):,}", file=sys.stderr)
+    out = pd.DataFrame(rows, columns=["doi", "ep_keywords", "ep_mesh"])
+    return out.assign(_l=out["ep_keywords"].str.len() + out["ep_mesh"].str.len()).sort_values("_l") \
+        .drop_duplicates("doi", keep="last").drop(columns="_l")
+
+
+def europepmc_terms(dois) -> pd.DataFrame:
+    return cached("europepmc_terms", [norm_doi(d) for d in dois], _europepmc_terms, "doi")

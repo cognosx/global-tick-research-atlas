@@ -30,8 +30,11 @@ import pandas as pd
 from . import lookups as L
 from . import screen_llm as G
 
-FACETS = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
-          "control_tools", "methods"]
+FACETS = ["tick_taxa", "tick_level", "tick_stage", "tick_material", "likely_vector", "pathogens", "other_organisms",
+          "other_kinds", "hosts", "diseases", "study_countries", "study_period", "habitat", "control_tools",
+          "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health"]
+FACETS_V2 = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
+             "control_tools", "methods"]
 ENTITY_VERSION = "gtra-entities-pilot-v1"
 ENTITY_VERSION_V2 = "gtra-entities-pilot-v2"
 TICK_LEVELS = ["species", "complex", "genus", "family", "unspecified", "none"]
@@ -356,6 +359,243 @@ def llm_validate_v2(o: dict) -> dict | None:
     return out
 
 
+# =========================================================================== v3 facets
+ENTITY_VERSION_V3 = "gtra-entities-pilot-v3"
+TICK_STAGES = ["eggs", "larvae", "nymphs", "adults", "engorged_females", "males", "not_stated"]
+TICK_MATERIAL = ["whole_tick", "eggs", "saliva_salivary_glands", "midgut", "hemolymph", "ovary_reproductive",
+                 "cement", "proteins_peptides", "genes_genome_transcriptome", "microbiome", "cell_lines",
+                 "extracts_toxins", "other"]
+HABITATS = ["forest", "grassland_pasture", "farm_livestock_premises", "urban_periurban", "peri_domestic_household",
+            "wildlife_protected_area", "wetland_riparian", "desert_arid", "mountain", "laboratory",
+            "clinical_setting", "other"]
+CONTROL_OUTCOMES = ["efficacy_reported", "not_effective", "resistance_detected", "susceptible_no_resistance",
+                    "repellency_reported", "vaccine_protection", "non_target_toxicity", "residues", "other"]
+LAB_TECHNIQUES = ["conventional_pcr", "qpcr", "nested_pcr", "lamp", "reverse_line_blot", "sanger_sequencing",
+                  "ngs_metabarcoding", "metagenomics", "whole_genome_sequencing", "rnaseq_transcriptomics",
+                  "proteomics", "maldi_tof", "elisa", "ifa", "western_blot", "culture_isolation", "microscopy",
+                  "other"]
+ONE_HEALTH = ["human", "animal", "environment"]
+
+_STAGE_RX = {
+    "eggs": r"\beggs?\b|\bovos?\b|\bhuevos?\b|\bœufs?\b|\beier\b|egg mass|oviposition",
+    "larvae": r"\blarva[el]?\b|\blarvas\b|\blarven\b|\blarves\b",
+    "nymphs": r"\bnymph(s|al)?\b|\bninfas?\b|\bnymphes?\b|\bnymphen\b",
+    "adults": r"\badults?\b|\badultos?\b|\badultes?\b",
+    "engorged_females": r"engorged females?|f[êe]meas ingurgitadas|tele[óo]ginas?|hembras (repletas|ingurgitadas)|femelles gorgées",
+}
+_MATERIAL_RX = {
+    "eggs": _STAGE_RX["eggs"],
+    "saliva_salivary_glands": r"\bsaliva\b|salivary glands?|sialome|gl[âa]ndulas salivares|gl[áa]ndulas salivales|glandes salivaires",
+    "midgut": r"\bmidgut\b|\bgut\b|intestin(e|o|al)",
+    "hemolymph": r"ha?emolymph|h[ée]molymphe|hemolinfa",
+    "ovary_reproductive": r"\bovar(y|ies|ian)\b|ov[áa]rio|reproductive (tract|organs|system)|spermatophore",
+    "cement": r"\bcement\b",
+    "proteins_peptides": r"\bproteins?\b|\bpeptides?\b|\bantigens?\b|\bevasins?\b|\bserpins?\b|\blipocalins?\b|\bdefensins?\b|\bbm86\b|\bbm95\b|subolesin|akirin|\bferritin\b|vitellogenin",
+    "genes_genome_transcriptome": r"\bgenome\b|transcriptom|proteom|gene expression|rna-?seq|mitogenome|mitochondrial genome|\bgenes?\b",
+    "microbiome": r"microbiom|microbiota|bacterial communit|\b(endo)?symbionts?\b",
+    "cell_lines": r"cell lines?|\bISE6\b|\bIDE8\b|\bBME26\b|IRE/CTVM|\bISE18\b",
+    "extracts_toxins": r"tick extracts?|tick toxins?|holocyclotoxin|paralysis toxin",
+}
+_HABITAT_RX = {
+    "forest": r"\bforests?\b|woodlands?|florestas?|bosques?|for[êe]ts?|\bw[äa]lder?\b",
+    "grassland_pasture": r"pastures?|grasslands?|meadows?|savann?ah?s?|pastagens?|pastizal(es)?|prairies?|rangelands?",
+    "farm_livestock_premises": r"\bfarms?\b|ranch(es)?|dairy|feedlots?|\bbarns?\b|kraals?|fazendas?|livestock (holdings|premises)",
+    "urban_periurban": r"\burban\b|peri-?urban|\bcit(y|ies)\b|urban parks?|gardens?",
+    "peri_domestic_household": r"households?|\bhouses?\b|dwellings?|peri-?domestic|kennels?",
+    "wildlife_protected_area": r"national parks?|nature reserves?|game reserves?|protected areas?|wildlife (parks?|sanctuar)",
+    "wetland_riparian": r"wetlands?|riparian|\bmarsh(es)?\b|swamps?",
+    "desert_arid": r"\bdeserts?\b|\barid\b|semi-?arid",
+    "mountain": r"mountains?|montane|highlands?|altitud",
+    "laboratory": r"laboratory (colony|colonies|conditions|reared|strain)|under laboratory|in vitro",
+    "clinical_setting": r"hospitals?|\bclinics?\b|emergency department|outpatient",
+}
+_OUTCOME_RX = {
+    "resistance_detected": r"resistan(ce|t)\b(?!.{0,15}\b(not|no)\b)",
+    "efficacy_reported": r"efficac(y|ious)|\bmortality\b|\beffective\b|% (control|reduction|inhibition)",
+    "repellency_reported": r"repellen(cy|t)",
+    "vaccine_protection": r"vaccin\w*.{0,60}protect|protect\w*.{0,60}vaccin",
+    "susceptible_no_resistance": r"\bsusceptib(le|ility)\b",
+    "non_target_toxicity": r"non-?target|ecotoxic",
+    "residues": r"\bresidues?\b",
+}
+_MARKERS = [  # canonical, regex
+    ("16S rRNA", r"\b16S(\s?rRNA|\s?rDNA)?\b"), ("12S rRNA", r"\b12S(\s?rRNA|\s?rDNA)?\b"),
+    ("18S rRNA", r"\b18S(\s?rRNA|\s?rDNA)?\b"), ("28S rRNA", r"\b28S(\s?rRNA)?\b"),
+    ("COI", r"\bCOI\b|\bCO1\b|\bcox1\b|\bCOX1\b|cytochrome (c )?oxidase (subunit )?(I|1)\b"),
+    ("ITS2", r"\bITS-?2\b"), ("ITS1", r"\bITS-?1\b"), ("gltA", r"\bgltA\b"), ("ompA", r"\bompA\b"),
+    ("ompB", r"\bompB\b"), ("sca4", r"\bsca4\b"), ("htrA/17-kDa", r"\bhtrA\b|17[- ]kDa"), ("groEL", r"\bgroEL\b"),
+    ("msp", r"\bmsp[1-5][a-z]?\b"), ("flaB", r"\bflaB?\b"), ("ospA", r"\bospA\b"), ("ospC", r"\bospC\b"),
+    ("glpQ", r"\bglpQ\b"), ("IGS", r"\bIGS\b|5S-23S"), ("IS1111", r"\bIS1111\b"), ("p44/msp2", r"\bp44\b"),
+    ("ankA", r"\bankA\b"), ("rpoB", r"\brpoB\b"), ("cytb", r"\bcyt ?b\b|cytochrome b\b"),
+]
+_TECH_RX = {
+    "qpcr": r"\bqPCR\b|real-?time PCR|quantitative PCR|RT-qPCR", "nested_pcr": r"nested PCR|semi-?nested",
+    "conventional_pcr": r"\bPCR\b", "lamp": r"\bLAMP\b|loop-mediated", "reverse_line_blot": r"reverse line blot|\bRLB\b",
+    "sanger_sequencing": r"\bsequenc(ed|ing)\b|Sanger", "ngs_metabarcoding": r"metabarcod|amplicon sequencing|next-?generation sequencing|\bNGS\b|high-throughput sequencing",
+    "metagenomics": r"metagenom", "whole_genome_sequencing": r"whole[- ]genome sequenc", "rnaseq_transcriptomics": r"RNA-?seq|transcriptom",
+    "proteomics": r"proteom|mass spectrometry", "maldi_tof": r"MALDI", "elisa": r"\bELISA\b", "ifa": r"\bIFA\b|\bIFAT\b|immunofluorescen",
+    "western_blot": r"western blot|immunoblot", "culture_isolation": r"\bisolat(ed|ion)\b|\bcultur(ed|e)\b", "microscopy": r"microscop|blood smears?",
+}
+_RX3 = {k: {kk: re.compile(vv, re.I) for kk, vv in d.items()} for k, d in
+        [("tick_stage", _STAGE_RX), ("tick_material", _MATERIAL_RX), ("habitat", _HABITAT_RX),
+         ("control_outcome", _OUTCOME_RX), ("lab_techniques", _TECH_RX)]}
+_MARKER_RX = [(k, re.compile(v, re.I if not re.search(r"[A-Z]{2}", k) else 0)) for k, v in _MARKERS]
+_PERIOD_RX = re.compile(r"\b((?:19|20)\d\d)\s*(?:-|–|—|to|and|until|a|à|y|e|bis)\s*((?:19|20)\d\d)\b")
+
+
+def norm_marker(x: str) -> str:
+    for k, rx in _MARKER_RX:
+        if rx.search(G.S(x)):
+            return k
+    return G.S(x).strip()
+
+
+def dict_extract_v3(title: str, abstract: str, d: dict | None = None) -> dict[str, list[str]]:
+    """Cheap layer for the v3 facets (plus one_health derived from the other facets)."""
+    text = f"{G.S(title)}. {G.S(abstract)}"
+    out = {}
+    for f in ("tick_stage", "tick_material", "habitat", "control_outcome", "lab_techniques"):
+        out[f] = sorted(k for k, rx in _RX3[f].items() if rx.search(text))
+    if "conventional_pcr" in out["lab_techniques"] and {"qpcr", "nested_pcr"} & set(out["lab_techniques"]) \
+            and not re.search(r"conventional PCR|\bPCR\b(?! *-)", re.sub(r"(real-?time|nested|quantitative) PCR", "", text, flags=re.I)):
+        out["lab_techniques"].remove("conventional_pcr")
+    out["molecular_targets"] = sorted({k for k, rx in _MARKER_RX if rx.search(text)})
+    out["study_period"] = sorted({f"{a}-{b}" for a, b in _PERIOD_RX.findall(text) if a <= b and int(b) - int(a) <= 40})
+    d = d or {}
+    oh = set()
+    if "humans" in d.get("hosts", []) or re.search(r"\bpatients?\b|human cases?|seroprevalence in (humans|people)", text, re.I):
+        oh.add("human")
+    if set(d.get("hosts", [])) - {"humans"}:
+        oh.add("animal")
+    if re.search(r"vegetation|flagging|dragging|climate|temperature|humidity|habitat|landscape|environment(al)?\b", text, re.I) \
+            or set(out["habitat"]) - {"laboratory", "clinical_setting"}:
+        oh.add("environment")
+    out["one_health"] = sorted(oh)
+    return out
+
+
+ENTITY_PROMPT_V3 = f"""You extract structured facts from tick research records for an atlas used by biologists,
+public-health agencies, funders and science-of-science researchers. Each record gives a TITLE, maybe an ABSTRACT,
+and maybe KEYWORDS (by the authors) and MeSH (by PubMed indexers). Texts can be in any language.
+Report only what is stated about THIS study. Copy names AS WRITTEN (original language) and give an English
+version in "en" (same text if already English; Latin names stay Latin). Never invent a species.
+
+Return for each record:
+- tick_mentions: every way the studied ticks are named: [{{"as_written","en","level"}}], level one of
+  species | complex | genus | family | unspecified ("ticks").
+- tick_stage: life stages studied, from: {", ".join(TICK_STAGES)}.
+- tick_material: what part or product of the tick is studied: [{{"category","as_written","en"}}], category from:
+  {", ".join(TICK_MATERIAL)} (e.g. ticks' eggs -> eggs; salivary gland transcriptome -> saliva_salivary_glands AND
+  genes_genome_transcriptome; Bm86 -> proteins_peptides with as_written "Bm86").
+- likely_vector: ONLY if no tick species or genus is named: [{{"name","reason"}}] the genus/species the context most
+  plausibly means. Otherwise []. This is a guess, stored apart.
+- pathogens: microorganisms detected, studied or tested: [{{"as_written","en"}}]. Not biocontrol agents, not background.
+- other_organisms: organisms studied that are NOT ticks, pathogens or vertebrate hosts: [{{"as_written","en","kind"}}],
+  kind from: mite, flea, louse, mosquito, sand_fly, biting_midge, black_fly, tsetse_fly, ked_louse_fly, other_fly,
+  true_bug, spider, scorpion, other_arthropod, biocontrol_fungus, biocontrol_nematode, biocontrol_other,
+  plant_source (plant used for an extract or essential oil), other.
+- hosts_written: hosts sampled or studied: [{{"as_written","en"}}]; hosts: groups from: {", ".join(HOSTS)}.
+- diseases: diseases studied: [{{"as_written","en"}}].
+- study_countries: ISO 3166 alpha-3 codes WHERE the study was done or samples came from (not affiliations).
+- study_places: finer places: [{{"as_written","en"}}].
+- study_period: {{"start": year or null, "end": year or null, "as_written": "..."}} = when samples/data were collected
+  (not the publication year). {{}} if not stated.
+- habitat: settings where ticks/hosts/samples came from, from: {", ".join(HABITATS)}.
+- control_tools: classes from: {", ".join(CONTROL)}; actives: [{{"as_written","en"}}] active ingredients or agents.
+- control_outcome: [{{"outcome","tool_or_active","value_as_written"}}], outcome from: {", ".join(CONTROL_OUTCOMES)}.
+- molecular_targets: genes/markers used, as written (e.g. "16S rRNA", "COI", "gltA", "ompA", "msp4").
+- lab_techniques: from: {", ".join(LAB_TECHNIQUES)}.
+- methods: from: {", ".join(METHODS)}.
+- one_health: sectors the study covers, from: human, animal, environment.
+- relations: one object per tick-pathogen-host-place combination reported, names as written:
+  {{"tick","pathogen","host","country","evidence"}} ("" for unknown parts; evidence = verbatim span).
+- evidence: one verbatim span (max 30 words) supporting the most important fact.
+
+Return ONLY a JSON array, one object per record, same order, with keys:
+i, tick_mentions, tick_stage, tick_material, likely_vector, pathogens, other_organisms, hosts_written, hosts, diseases,
+study_countries, study_places, study_period, habitat, control_tools, actives, control_outcome, molecular_targets,
+lab_techniques, methods, one_health, relations, evidence"""
+
+
+def llm_message_v3(batch: list[dict]) -> str:
+    parts = []
+    for i, r in enumerate(batch, 1):
+        ab = G.S(r.get("abstract")) or G.S(r.get("oa_abstract")) or "[no abstract]"
+        kw = G.S(r.get("kw_author"))
+        mesh = G.S(r.get("kw_mesh"))
+        parts.append(f"{i}. TITLE: {G.S(r.get('oa_title'))[:500]}\nABSTRACT: {ab[:4000]}"
+                     + (f"\nKEYWORDS: {kw[:600]}" if kw else "") + (f"\nMeSH: {mesh[:800]}" if mesh else ""))
+    return "Extract from each record:\n\n" + "\n\n".join(parts)
+
+
+def _objs(x, keys) -> list[dict]:
+    out = []
+    for v in (x if isinstance(x, list) else []):
+        if isinstance(v, str) and v.strip():
+            v = {keys[0]: v}
+        if isinstance(v, dict):
+            o = {k: G.S(v.get(k)).strip() for k in keys}
+            if any(o.values()):
+                out.append(o)
+    return out[:30]
+
+
+def _ctl(x, allowed) -> list[str]:
+    return sorted({v for v in (G.S(i).strip().lower().replace(" ", "_") for i in (x if isinstance(x, list) else [x] if x else []))
+                   if v in allowed})
+
+
+def llm_validate_v3(o: dict) -> dict | None:
+    if not isinstance(o, dict):
+        return None
+    out = llm_validate({k: (v if k == "relations" or not (isinstance(v, list) and v and isinstance(v[0], dict)) else
+                            [G.S(i.get("en") or i.get("as_written")) for i in v if isinstance(i, dict)])
+                        for k, v in o.items()})
+    if out is None:
+        return None
+    tm = _objs(o.get("tick_mentions"), ["as_written", "en", "level"])
+    for t in tm:
+        t["level"] = t["level"].lower() if t["level"].lower() in TICK_LEVELS else "unspecified"
+    lv = _objs(o.get("likely_vector"), ["name", "reason"])
+    mat = _objs(o.get("tick_material"), ["category", "as_written", "en"])
+    for m in mat:
+        m["category"] = m["category"].lower().replace(" ", "_")
+    mat = [m for m in mat if m["category"] in TICK_MATERIAL]
+    oth = _objs(o.get("other_organisms"), ["as_written", "en", "kind"])
+    per = o.get("study_period") if isinstance(o.get("study_period"), dict) else {}
+    def yr(v):
+        m = re.search(r"(1[89]|20)\d\d", G.S(v))
+        return int(m.group(0)) if m else None
+    per = {"start": yr(per.get("start")), "end": yr(per.get("end")), "as_written": G.S(per.get("as_written"))[:120]}
+    if per["start"] and not per["end"]:
+        per["end"] = per["start"]
+    co = _objs(o.get("control_outcome"), ["outcome", "tool_or_active", "value_as_written"])
+    for c in co:
+        c["outcome"] = c["outcome"].lower().replace(" ", "_")
+    co = [c for c in co if c["outcome"] in CONTROL_OUTCOMES]
+    detail = {
+        "tick_mentions": tm, "likely_vector": lv, "tick_material": mat, "other_organisms": oth,
+        "hosts_written": _objs(o.get("hosts_written"), ["as_written", "en"]),
+        "diseases": _objs(o.get("diseases"), ["as_written", "en"]),
+        "study_places": _objs(o.get("study_places"), ["as_written", "en"]),
+        "actives": _objs(o.get("actives"), ["as_written", "en"]), "study_period": per, "control_outcome": co,
+        "pathogens": _objs(o.get("pathogens"), ["as_written", "en"])}
+    out.update(
+        tick_taxa=[t["as_written"] for t in tm],
+        pathogens=[p["en"] or p["as_written"] for p in detail["pathogens"]],
+        tick_level=[min((t["level"] for t in tm), key=TICK_LEVELS.index)] if tm else ["none"],
+        tick_stage=_ctl(o.get("tick_stage"), TICK_STAGES), tick_material=sorted({m["category"] for m in mat}),
+        likely_vector=[v["name"] for v in lv], other_organisms=[x["as_written"] for x in oth],
+        other_kinds=sorted({x["kind"].lower() for x in oth if x["kind"]}),
+        diseases=[x["en"] or x["as_written"] for x in detail["diseases"]],
+        study_period=[f"{per['start']}-{per['end']}" if per["start"] != per["end"] else str(per["start"])] if per["start"] else [],
+        habitat=_ctl(o.get("habitat"), HABITATS), control_outcome=sorted({c["outcome"] for c in co}),
+        molecular_targets=sorted({norm_marker(x) for x in _lst(o.get("molecular_targets"))}),
+        lab_techniques=_ctl(o.get("lab_techniques"), LAB_TECHNIQUES), one_health=_ctl(o.get("one_health"), ONE_HEALTH),
+        detail=detail)
+    return out
+
+
 # --------------------------------------------------------------------------- normalization
 def _ncbi_taxid(names: list[str], api_key=None) -> pd.DataFrame:
     sess = L._session()
@@ -467,14 +707,22 @@ def _dict_level(d: dict, text: str) -> str:
     return "unspecified" if re.search(r"\bticks?\b|\bzecken?\b|carrapat|garrapat|\btiques?\b", text, re.I) else "none"
 
 
-def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None) -> tuple[pd.DataFrame, dict]:
-    """Long table: record x facet x layer -> normalized items; plus {(record_no, facet): how-named text}."""
+def _kw_text(r) -> str:
+    return "; ".join(x for x in [G.S(getattr(r, "kw_author", "")), G.S(getattr(r, "kw_mesh", ""))] if x).replace("|", "; ").replace("*", "")
+
+
+def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None, facets=None) -> tuple[pd.DataFrame, dict]:
+    """Long table: record x facet x layer -> normalized items; plus {(record_no, facet): how-named text}.
+    Layers: dict (word lists), pubtator, lexicon (resolver on title+abstract), keywords (resolver + word lists on
+    author keywords and MeSH), llm (names as written, resolved with the same resolver)."""
     from . import taxa_lexicon as T
+    facets = facets or FACETS
     rows, detail = [], {}
     for r in sample.itertuples():
         text = f"{G.S(r.oa_title)} {G.S(r.abstract)}"
         d = dict_extract(r.oa_title, r.abstract)
         d["tick_level"] = [_dict_level(d, text)]
+        d.update(dict_extract_v3(r.oa_title, r.abstract, d))
         p = pubtator_facets(getattr(r, "pt_annotations", None)) if G.S(getattr(r, "pt_annotations", "")) else None
         lo = (llm or {}).get(G.short_id(r.oa_id))
         lo = {k: list(v) for k, v in lo.items() if isinstance(v, list)} if lo is not None else None
@@ -489,52 +737,208 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None)
         if lo is not None:
             bio = [x for x in lo.get("pathogens", []) if _BIOCONTROL.match(G.S(x))]
             lo["pathogens"] = [x for x in lo.get("pathogens", []) if x not in bio]
-            if bio and "biocontrol" not in lo.get("control_tools", []):
-                lo["control_tools"] = lo.get("control_tools", []) + ["biocontrol"]
-        lex = None
+            if bio:
+                lo["other_organisms"] = lo.get("other_organisms", []) + bio
+                if "biocontrol" not in lo.get("control_tools", []):
+                    lo["control_tools"] = lo.get("control_tools", []) + ["biocontrol"]
+        lex = kwl = None
+        kwt = _kw_text(r)
         if resolver is not None:
             cc = (lo or {}).get("study_countries") or d.get("study_countries") or []
             year = int(r.oa_year) if pd.notna(getattr(r, "oa_year", None)) else None
             ms = resolver.resolve(r.oa_title, r.abstract, year, cc)
             sm = T.summarize(ms)
             lex = {"tick_taxa": sm["tick_taxa"], "pathogens": sm["pathogens"], "hosts": sm["hosts"],
-                   "tick_level": [sm["tick_level"]]}
-            for f in ("tick_taxa", "pathogens", "hosts"):
-                det = [f"{m['as_written']} -> {m['name'] or '?'} ({m['level']}, {m['method']})"
+                   "tick_level": [sm["tick_level"]], "other_organisms": sm["other_organisms"],
+                   "other_kinds": sm["other_kinds"]}
+            for f in ("tick_taxa", "pathogens", "hosts", "other_organisms"):
+                det = [f"{m['as_written']} -> {m['name'] or m.get('kind') or '?'} ({m['level']}, {m['method']})"
                        + (f" [or: {m['candidates']}]" if m['method'].endswith('ambiguous') else "")
                        for m in ms if m["facet"] == f]
                 if det:
                     detail[(r.record_no, f)] = "; ".join(dict.fromkeys(det))[:1500]
+            if kwt:
+                km = resolver.resolve(kwt, "", year, cc)
+                ks = T.summarize(km)
+                kd = dict_extract("", kwt)
+                for f in ("tick_taxa", "pathogens", "other_organisms"):   # MeSH genus already covered by a species in the text
+                    sp_gen = {x.split()[0] for x in sm[f] if len(x.split()) > 1}
+                    ks[f] = [x for x in ks[f] if not (len(x.split()) == 1 and x in sp_gen)]
+                kwl = {"tick_taxa": ks["tick_taxa"], "pathogens": ks["pathogens"], "hosts": ks["hosts"],
+                       "other_organisms": ks["other_organisms"], "other_kinds": ks["other_kinds"],
+                       "study_countries": kd["study_countries"], "diseases": kd["diseases"],
+                       "control_tools": kd["control_tools"]}
             if lo is not None:                       # LLM names as written -> same resolver
-                for f in ("tick_taxa", "pathogens", "likely_vector"):
+                for f in ("tick_taxa", "pathogens", "likely_vector", "other_organisms"):
                     res = []
+                    tf = {"pathogens": "pathogens", "other_organisms": "other_organisms"}.get(f, "tick_taxa")
                     for x in lo.get(f, []):
-                        mm = [m for m in resolver.resolve(x, "", year, cc)
-                              if m["facet"] == ("pathogens" if f == "pathogens" else "tick_taxa")]
+                        mm = [m for m in resolver.resolve(x, "", year, cc) if m["facet"] == tf]
                         named = [m["name"] for m in mm if m["name"] and m["level"] in ("species", "complex", "genus")]
                         if named:
                             res += named
                         elif not mm and not re.search(r"\bticks?\b|\bmites?\b|acari", x, re.I):
                             res.append(x)                 # unknown to the lexicon: keep as written
-                        # group words ("ticks", "Ixodid ticks") go to tick_level, not to the names
                     lo[f] = res
                 hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve(x, "", year, cc)
                       if m["facet"] == "hosts" and m["host_group"]]
                 lo["hosts"] = sorted(set(lo.get("hosts", [])) | set(hw))
-        for f in FACETS:
-            layers = {"dict": d.get(f, []) if f != "likely_vector" else None,
-                      "pubtator": (p or {}).get(f, []) if p is not None and f not in ("tick_level", "likely_vector") else None,
+        no_dict = {"likely_vector", "other_organisms", "other_kinds", "methods"}
+        for f in facets:
+            layers = {"dict": d.get(f, []) if f not in no_dict and (f in d or f in ("tick_taxa", "pathogens", "hosts",
+                                                                                     "diseases", "study_countries", "control_tools"))
+                      else None,
+                      "pubtator": (p or {}).get(f, []) if p is not None and f in ("tick_taxa", "pathogens", "hosts", "diseases", "control_tools") else None,
                       "lexicon": lex.get(f, []) if lex is not None and f in lex else None,
-                      "llm": (lo or {}).get(f, []) if lo is not None and (f in lo or f not in ("tick_level", "likely_vector")) else None}
+                      "keywords": kwl.get(f, []) if kwl is not None and f in kwl else None,
+                      "llm": (lo or {}).get(f, []) if lo is not None and (f in lo or f in FACETS_V2) else None}
             for lay, items in layers.items():
                 if items is None:
                     continue
-                if f in known and lay != "lexicon":
+                if f in known and lay not in ("lexicon", "keywords"):
                     items = expand_abbrev(items, known[f])
-                its = sorted({G.S(x).strip().lower() for x in items if G.S(x).strip()}) if f == "tick_level" else \
-                    (sorted({x for x in items if x}) if lay == "lexicon" else tidy(f if f != "likely_vector" else "tick_taxa", items))
+                if f in ("tick_level",):
+                    its = sorted({G.S(x).strip().lower() for x in items if G.S(x).strip()})
+                elif f == "molecular_targets":
+                    its = sorted({norm_marker(x) for x in items if G.S(x).strip()})
+                elif lay in ("lexicon", "keywords") or f in ("study_period", "study_countries"):
+                    its = sorted({G.S(x) for x in items if G.S(x)})
+                else:
+                    its = tidy({"likely_vector": "tick_taxa", "other_organisms": "pathogens"}.get(f, f), items)
                 rows.append({"record_no": r.record_no, "oa_id": r.oa_id, "facet": f, "layer": lay, "items": its})
     return pd.DataFrame(rows), detail
+
+
+# --------------------------------------------------------------------------- JSON for the main dataset
+def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: list[dict] | None,
+                dict_obj: dict, lexicon_version: str = "", resolver=None, countries=None) -> dict:
+    """Everything known about one record, with names as written + resolved, level, method and source.
+    PRIVATE version (keeps verbatim evidence spans). Use public_json() for anything shared."""
+    lo = llm_obj or {}
+    det = lo.get("detail", {})
+
+    def taxa(facet, llm_names):
+        out = {}
+        for src, ms in (("text", mentions), ("keywords", kw_mentions or [])):
+            for m in ms:
+                if m["facet"] != facet or m["level"] in ("family", "unspecified") and not m.get("kind"):
+                    continue                        # group words set the level, they are not taxa
+                if not m["name"] and not m.get("kind") and not m["method"].endswith("ambiguous"):
+                    continue
+                key = m["name"] or (m.get("kind") and f"[{m['kind']}]") or f"? {m['as_written']}"
+                e = out.setdefault(key, {"name": m["name"], "taxid": m["taxid"], "level": m["level"],
+                                         "kind": m.get("kind", ""), "host_group": m.get("host_group", ""),
+                                         "as_written": [], "methods": [], "sources": [], "candidates": m["candidates"],
+                                         "note": m.get("note", "")})
+                e["as_written"] = sorted(set(e["as_written"]) | {m["as_written"]})
+                e["methods"] = sorted(set(e["methods"]) | {m["method"]})
+                e["sources"] = sorted(set(e["sources"]) | {src})
+        year = int(row.oa_year) if pd.notna(getattr(row, "oa_year", None)) else None
+        for n in llm_names:                         # LLM names as written -> same resolver, merged with the text
+            n, en = (n if isinstance(n, tuple) else (n, ""))
+            ms = [m for m in (resolver.resolve(n, "", year, countries) if resolver else []) if m["facet"] == facet]
+            if not ms and en and en != n and resolver:
+                ms = [m for m in resolver.resolve(en, "", year, countries) if m["facet"] == facet]
+            named = [m for m in ms if m["name"] and m["level"] in ("species", "complex", "genus")]
+            if not named and (ms or re.search(r"\bticks?\b|\bmites?\b|acari", n, re.I)):
+                continue                            # group word: informs the level, not a taxon
+            for m in named or [None]:
+                key = m["name"] if m else n
+                e = out.setdefault(key, {"name": key, "taxid": m["taxid"] if m else None, "level": m["level"] if m else "",
+                                         "kind": (m or {}).get("kind", ""), "host_group": (m or {}).get("host_group", ""),
+                                         "as_written": [], "methods": [], "sources": [], "candidates": "",
+                                         "note": "" if m else "not in lexicon (kept as written by the LLM)"})
+                if not m and en and en != n:
+                    e["name"], e["note"] = en, f"not in lexicon; English from the LLM (written: {n})"
+                e["as_written"] = sorted(set(e["as_written"]) | {n})
+                e["sources"] = sorted(set(e["sources"]) | {"llm"})
+        vals = list(out.values())
+        sp = {}                                   # a bare genus folds into its species (any source)
+        for e in vals:
+            if e["name"] and len(e["name"].split()) > 1:
+                sp.setdefault(e["name"].split()[0], []).append(e)
+        keep = []
+        for e in vals:
+            g = e["name"]
+            if g and len(g.split()) == 1 and g in sp:
+                for t in sp[g]:
+                    t["sources"] = sorted(set(t["sources"]) | set(e["sources"]))
+                    t["as_written"] = sorted(set(t["as_written"]) | set(e["as_written"]))
+                continue
+            keep.append(e)
+        return keep
+
+    tick_levels = [m["level"] for m in list(mentions) + list(kw_mentions or []) if m["facet"] == "tick_taxa"] \
+        + lo.get("tick_level", [])
+    j = {
+        "schema": "gtra-entities-1", "extractor": ENTITY_VERSION_V3, "lexicon": lexicon_version,
+        "language": G.S(getattr(row, "oa_language", "")),
+        "inputs": {"title": bool(G.S(row.oa_title)), "abstract": len(G.S(row.abstract)) >= 100,
+                   "author_keywords": bool(G.S(getattr(row, "kw_author", ""))), "mesh": bool(G.S(getattr(row, "kw_mesh", "")))},
+        "ticks": {
+            "level": min(tick_levels, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if tick_levels else "none",
+            "taxa": taxa("tick_taxa", [(t["as_written"], t.get("en", "")) for t in det.get("tick_mentions", [])] or lo.get("tick_taxa", [])),
+            "groups_mentioned": sorted({m["name"] for m in mentions if m["facet"] == "tick_taxa" and m["level"] in ("family", "unspecified") and m["name"]}),
+            "stages": sorted(set(lo.get("tick_stage", [])) | set(dict_obj.get("tick_stage", []))),
+            "material": det.get("tick_material", []) or [{"category": c} for c in dict_obj.get("tick_material", [])],
+            "likely_vector": [dict(v, status="inferred, not stated") for v in det.get("likely_vector", [])]},
+        "pathogens": taxa("pathogens", [(p["as_written"], p.get("en", "")) for p in det.get("pathogens", [])] or lo.get("pathogens", [])),
+        "other_organisms": taxa("other_organisms", [(x["as_written"], x.get("en", "")) for x in det.get("other_organisms", [])
+                                                     if x.get("kind") != "plant_source"] or lo.get("other_organisms", [])) + [
+            {"name": x.get("en") or x["as_written"], "kind": x.get("kind", ""), "as_written": [x["as_written"]],
+             "sources": ["llm"]} for x in det.get("other_organisms", []) if x.get("kind") == "plant_source"],
+        "hosts": {"groups": sorted(set(lo.get("hosts", [])) | {m["host_group"] for m in mentions if m["facet"] == "hosts" and m["host_group"]}),
+                  "taxa": taxa("hosts", []), "as_written": det.get("hosts_written", [])},
+        "diseases": det.get("diseases", []) or [{"en": x} for x in dict_obj.get("diseases", [])],
+        "geography": {"countries": sorted(set(lo.get("study_countries", [])) or set(dict_obj.get("study_countries", []))),
+                      "places": det.get("study_places", [])},
+        "study_period": det.get("study_period") or {},
+        "habitat": sorted(set(lo.get("habitat", [])) or set(dict_obj.get("habitat", []))),
+        "control": {"tools": sorted(set(lo.get("control_tools", [])) | set(dict_obj.get("control_tools", []))),
+                    "actives": det.get("actives", []), "outcomes": det.get("control_outcome", [])},
+        "molecular": {"targets": sorted(set(lo.get("molecular_targets", [])) | set(dict_obj.get("molecular_targets", []))),
+                      "techniques": sorted(set(lo.get("lab_techniques", [])) or set(dict_obj.get("lab_techniques", [])))},
+        "methods": lo.get("methods", []),
+        "one_health": sorted(set(lo.get("one_health", [])) or set(dict_obj.get("one_health", []))),
+        "relations": lo.get("relations", []),
+        "evidence": lo.get("evidence", ""),
+    }
+    return j
+
+
+def public_json(j: dict) -> dict:
+    """Shareable version: no verbatim text spans from abstracts (evidence, relation evidence, value_as_written)."""
+    import copy
+    k = copy.deepcopy(j)
+    k.pop("evidence", None)
+    for r in k.get("relations", []):
+        r.pop("evidence", None)
+    for o in k.get("control", {}).get("outcomes", []):
+        o.pop("value_as_written", None)
+    k.get("study_period", {}).pop("as_written", None)
+    return k
+
+
+def flat_columns(j: dict) -> dict:
+    """A few flat columns for filtering, next to the JSON column."""
+    jn = lambda xs: "|".join(sorted({x for x in xs if x}))
+    sp = j.get("study_period") or {}
+    return {
+        "ent_tick_level": j["ticks"]["level"],
+        "ent_tick_taxa": jn(t["name"] for t in j["ticks"]["taxa"] if t["name"]),
+        "ent_tick_stages": jn(j["ticks"]["stages"]),
+        "ent_tick_material": jn(m.get("category", "") for m in j["ticks"]["material"]),
+        "ent_pathogens": jn(t["name"] for t in j["pathogens"] if t["name"]),
+        "ent_other_kinds": jn(t.get("kind", "") for t in j["other_organisms"]),
+        "ent_host_groups": jn(j["hosts"]["groups"]),
+        "ent_countries": jn(j["geography"]["countries"]),
+        "ent_study_start": sp.get("start"), "ent_study_end": sp.get("end"),
+        "ent_habitat": jn(j["habitat"]),
+        "ent_control_tools": jn(j["control"]["tools"]),
+        "ent_control_outcomes": jn(o.get("outcome", "") for o in j["control"]["outcomes"]),
+        "ent_molecular_targets": jn(j["molecular"]["targets"]),
+        "ent_one_health": jn(j["one_health"]),
+    }
 
 
 def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: dict | None = None) -> None:
@@ -546,7 +950,7 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
     ws = wb.active
     ws.title = "coding"
     ws.append(["record_no", "oa_id", "facet", "title", "abstract", "candidates (layer tags)", "gold  (edit me; ';' separated)", "memo",
-               "how it is named in the text (lexicon)"])
+               "how it is named in the text (lexicon)", "checked (x)"])
     grey = PatternFill("solid", fgColor="F2F2F2")
     for r in sample.itertuples():
         sub = layers[layers["record_no"] == r.record_no]
@@ -560,12 +964,13 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
             if f == "tick_level":                     # one value: start from the finest level any layer found
                 gold = min(items, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if items else "none"
             ws.append([int(r.record_no), r.oa_id, f, G.S(r.oa_title) if k == 0 else "",
-                       G.S(r.abstract)[:3500] if k == 0 else "", cand, gold, "",
-                       (detail or {}).get((r.record_no, f), "")])
+                       (G.S(r.abstract)[:3500] + (f"\n\nKEYWORDS / MeSH: {_kw_text(r)[:800]}" if _kw_text(r) else ""))
+                       if k == 0 else "", cand, gold, "",
+                       (detail or {}).get((r.record_no, f), ""), ""])
             if r.record_no % 2 == 0:
                 for c in ws[ws.max_row]:
                     c.fill = grey
-    for i, w in enumerate([8, 13, 15, 40, 80, 45, 45, 25, 60], 1):
+    for i, w in enumerate([8, 13, 15, 40, 80, 45, 45, 25, 60, 9], 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
@@ -579,24 +984,36 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
         key.append([int(r["record_no"]), r["oa_id"], r["_stratum"], float(r["_weight"])])
     key.sheet_state = "hidden"
     leg = wb.create_sheet("lists")
-    leg.append(["hosts (groups)", "control_tools (classes)", "methods", "tick_level (finest stated)"])
-    for row in range(max(len(HOSTS), len(CONTROL), len(METHODS))):
-        leg.append([list(HOSTS)[row] if row < len(HOSTS) else "", list(CONTROL)[row] if row < len(CONTROL) else "",
-                    METHODS[row] if row < len(METHODS) else "", TICK_LEVELS[row] if row < len(TICK_LEVELS) else ""])
+    from .taxa_lexicon import OTHER_KINDS
+    lists = {"hosts (groups)": list(HOSTS), "control_tools": list(CONTROL), "methods": METHODS,
+             "tick_level": TICK_LEVELS, "tick_stage": TICK_STAGES, "tick_material": TICK_MATERIAL,
+             "other_kinds": OTHER_KINDS + ["other_arthropod", "biocontrol_other", "plant_source", "other"],
+             "habitat": HABITATS, "control_outcome": CONTROL_OUTCOMES, "lab_techniques": LAB_TECHNIQUES,
+             "one_health": ONE_HEALTH}
+    leg.append(list(lists))
+    for row in range(max(len(v) for v in lists.values())):
+        leg.append([v[row] if row < len(v) else "" for v in lists.values()])
     leg.append([])
     leg.append(["likely_vector = a GUESS from context, only when the text names no tick; keep it only if you agree"])
     wb.save(path)
 
 
-def score_pilot(path, layers: pd.DataFrame, only_edited: bool = False) -> pd.DataFrame:
+def score_pilot(path, layers: pd.DataFrame, only_edited: bool = True) -> pd.DataFrame:
     """Precision / recall / F1 per facet and layer against your gold lists (micro-averaged over items).
-    only_edited=True: score only records where you touched at least one gold cell (memo or change)."""
+    only_edited=True (default): score only rows you checked: an 'x' in "checked", a changed gold cell, or a memo.
+    Code in parts; untouched rows never count."""
     c = pd.read_excel(path, sheet_name="coding").fillna("")
     c["gold_set"] = c.iloc[:, 6].map(lambda s: {x.strip() for x in str(s).split(";") if x.strip()})
     if only_edited:
         cand = c.iloc[:, 5].map(lambda s: {re.sub(r"\s*\[[^\]]*\]$", "", x).strip() for x in str(s).split(";") if x.strip()})
-        touched = c.loc[(c["gold_set"] != cand) | c.iloc[:, 7].astype(str).ne(""), "record_no"].unique()
-        c = c[c["record_no"].isin(touched)]
+        chk = c.iloc[:, 9].astype(str).str.strip().ne("") if c.shape[1] > 9 else False
+        keep = (c["gold_set"] != cand) | c.iloc[:, 7].astype(str).str.strip().ne("") | chk
+        lvl = c["facet"].eq("tick_level")              # tick_level gold is pre-filled with the finest candidate
+        pre = cand.map(lambda xs: min(xs, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if xs else "none")
+        keep = keep & ~lvl | lvl & (chk | c.iloc[:, 7].astype(str).str.strip().ne("") |
+                                     c.iloc[:, 6].astype(str).str.strip().ne(pre))
+        c = c[keep]
+        print(f"scoring {len(c)} checked rows in {c['record_no'].nunique()} records")
     rows = []
     for (f, lay), g in layers.groupby(["facet", "layer"]):
         m = g.merge(c[["record_no", "facet", "gold_set"]], on=["record_no", "facet"])
