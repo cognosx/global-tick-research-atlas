@@ -38,7 +38,7 @@ def test_pilot_sheet_roundtrip(tmp_path):
     s = E.draw_pilot(scr, n=12)
     assert len(s) == 12 and s["_weight"].gt(0).all()
     llm = {r: {"tick_taxa": ["Ixodes ricinus"], "hosts": ["cattle"], "methods": ["field_collection"]} for r in s["oa_id"]}
-    layers = E.run_layers(s, llm)
+    layers, _ = E.run_layers(s, llm)
     p = tmp_path / "sheet.xlsx"
     E.write_pilot_sheet(s, layers, p)
     res = E.score_pilot(p, layers)

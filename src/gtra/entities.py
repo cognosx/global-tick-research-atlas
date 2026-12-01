@@ -30,8 +30,11 @@ import pandas as pd
 from . import lookups as L
 from . import screen_llm as G
 
-FACETS = ["tick_taxa", "pathogens", "hosts", "diseases", "study_countries", "control_tools", "methods"]
+FACETS = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
+          "control_tools", "methods"]
 ENTITY_VERSION = "gtra-entities-pilot-v1"
+ENTITY_VERSION_V2 = "gtra-entities-pilot-v2"
+TICK_LEVELS = ["species", "complex", "genus", "family", "unspecified", "none"]
 
 # --------------------------------------------------------------------------- dictionaries
 TICK_GENERA = ["Ixodes", "Amblyomma", "Rhipicephalus", "Boophilus", "Dermacentor", "Haemaphysalis", "Hyalomma",
@@ -90,6 +93,7 @@ HOSTS = {  # group: regex (English + common Romance/German words)
     "rodents": r"\brodents?\b|\bmice\b|\bmouse\b|\brats?\b|\bvoles?\b|\bsquirrels?\b|\bchipmunks?\b|\bperomyscus\b|\bapodemus\b|\bmyodes\b",
     "wild_mammals": r"\bdeer\b|\bwildlife\b|\bwild (animals|mammals|ungulates)\b|\bhedgehogs?\b|\bfox(es)?\b|\bhares?\b|\brabbits?\b|\bbats?\b|\bopossums?\b|\braccoons?\b|\bjackals?\b|\bantelopes?\b|\bgiraffes?\b|\blions?\b",
     "birds": r"\bbirds?\b|\bavian\b|\bpasserines?\b|\bseabirds?\b|\bpoultry\b|\bchickens?\b|\bmigratory birds\b",
+    "amphibians": r"\bamphibians?\b|\bfrogs?\b|\btoads?\b",
     "reptiles": r"\breptiles?\b|\blizards?\b|\btortoises?\b|\bturtles?\b|\bsnakes?\b|\bvaranus\b|\biguanas?\b",
     "humans": r"\bpatients?\b|\bhuman (cases?|sera|serum|samples?|blood|subjects|volunteers|participants|population)\b|\bparticipants\b|\brespondents\b|\bchildren\b|\bforestry workers\b|\bhikers\b|\bfarmers\b|\bhunters\b|\bbitten (people|persons)\b",
 }
@@ -307,6 +311,51 @@ def llm_validate(o: dict) -> dict | None:
     return out
 
 
+ENTITY_PROMPT_V2 = f"""You extract structured facts from tick research records (title + abstract, any language) for an
+atlas used by biologists, public-health agencies, funders and science-of-science researchers.
+Report what the text states about THIS study. Copy names AS WRITTEN; do not translate, correct or update them.
+
+For each record return:
+- tick_mentions: every way the studied ticks are named, as written, each with the level the text gives:
+  species | complex (e.g. "s.l.", "complex", "group") | genus | family (e.g. "hard ticks", "ixodids") | unspecified (just "ticks").
+  e.g. [{{"as_written":"cattle tick","level":"species"}}, {{"as_written":"Ixodidae","level":"family"}}]
+- likely_vector: ONLY if no tick species or genus is named: the tick genus or species the context most
+  plausibly means (pathogen + host + place), with a short reason. Otherwise []. This is a guess and is stored apart.
+- pathogens: microorganisms detected, studied or tested, as written (not background mentions). Not biocontrol agents.
+- hosts_written: hosts sampled or studied, as written (e.g. "Nelore cattle", "Apodemus flavicollis", "dogs").
+- hosts: host GROUPS from: {", ".join(HOSTS)}.
+- diseases: diseases studied, as written.
+- study_countries: ISO 3166 alpha-3 codes of the countries WHERE the study was done or samples came from (not author affiliations).
+- study_places: finer places if stated, as written.
+- control_tools: classes from: {", ".join(CONTROL)}; plus the active ingredients or agents named, in "actives".
+- methods: from: {", ".join(METHODS)}.
+- relations: one object per tick-pathogen-host-place combination the text reports, names as written:
+  {{"tick":"...","pathogen":"...","host":"...","country":"ISO3","evidence":"verbatim span"}}. "" for an unknown part.
+- evidence: one verbatim span (max 30 words) supporting the most important fact.
+
+Return ONLY a JSON array, one object per record, same order, with keys:
+i, tick_mentions, likely_vector, pathogens, hosts_written, hosts, diseases, study_countries, study_places, control_tools, actives, methods, relations, evidence"""
+
+
+def llm_validate_v2(o: dict) -> dict | None:
+    out = llm_validate(o)
+    if out is None:
+        return None
+    tm = o.get("tick_mentions") if isinstance(o.get("tick_mentions"), list) else []
+    tm = [{"as_written": G.S(t.get("as_written")).strip(), "level": G.S(t.get("level")).strip().lower()}
+          for t in tm if isinstance(t, dict) and G.S(t.get("as_written")).strip()][:30]
+    for t in tm:
+        t["level"] = t["level"] if t["level"] in TICK_LEVELS else "unspecified"
+    lv = o.get("likely_vector") if isinstance(o.get("likely_vector"), list) else []
+    lv = [{"name": G.S(v.get("name")).strip(), "reason": G.S(v.get("reason"))[:200]} for v in lv
+          if isinstance(v, dict) and G.S(v.get("name")).strip()][:5]
+    out.update(tick_mentions=tm, tick_taxa=[t["as_written"] for t in tm],
+               tick_level=[min((t["level"] for t in tm), key=TICK_LEVELS.index)] if tm else ["none"],
+               likely_vector=[v["name"] for v in lv], likely_vector_reason=[v["reason"] for v in lv],
+               hosts_written=_lst(o.get("hosts_written")))
+    return out
+
+
 # --------------------------------------------------------------------------- normalization
 def _ncbi_taxid(names: list[str], api_key=None) -> pd.DataFrame:
     sess = L._session()
@@ -409,16 +458,26 @@ def draw_pilot(scr: pd.DataFrame, n: int = 300, seed: int = 20261129) -> pd.Data
     return s.reset_index(drop=True)
 
 
-def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None) -> pd.DataFrame:
-    """Long table: record x facet x layer -> normalized items."""
-    rows = []
+def _dict_level(d: dict, text: str) -> str:
+    names = d.get("tick_taxa", [])
+    if any(len(x.split()) >= 2 for x in names):
+        return "species"
+    if names:
+        return "genus"
+    return "unspecified" if re.search(r"\bticks?\b|\bzecken?\b|carrapat|garrapat|\btiques?\b", text, re.I) else "none"
+
+
+def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None) -> tuple[pd.DataFrame, dict]:
+    """Long table: record x facet x layer -> normalized items; plus {(record_no, facet): how-named text}."""
+    from . import taxa_lexicon as T
+    rows, detail = [], {}
     for r in sample.itertuples():
+        text = f"{G.S(r.oa_title)} {G.S(r.abstract)}"
         d = dict_extract(r.oa_title, r.abstract)
+        d["tick_level"] = [_dict_level(d, text)]
         p = pubtator_facets(getattr(r, "pt_annotations", None)) if G.S(getattr(r, "pt_annotations", "")) else None
         lo = (llm or {}).get(G.short_id(r.oa_id))
         lo = {k: list(v) for k, v in lo.items() if isinstance(v, list)} if lo is not None else None
-        # genera named in full anywhere in this record, per facet, to expand "R. microplus"
-        text = f"{G.S(r.oa_title)} {G.S(r.abstract)}"
         known = {"tick_taxa": [g for g in TICK_GENERA if re.search(rf"\b{g}\b", text)],
                  "pathogens": [g for g in PATHOGEN_GENERA if re.search(rf"\b{g}\b", text)]}
         if p is not None:
@@ -427,25 +486,53 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None) -> pd.DataFram
                     e = expand_abbrev([ab], known[f])[0]
                     if e != ab:
                         p[f].append(e)
-        if lo is not None:                                       # entomopathogenic fungi etc. are control tools
+        if lo is not None:
             bio = [x for x in lo.get("pathogens", []) if _BIOCONTROL.match(G.S(x))]
             lo["pathogens"] = [x for x in lo.get("pathogens", []) if x not in bio]
             if bio and "biocontrol" not in lo.get("control_tools", []):
                 lo["control_tools"] = lo.get("control_tools", []) + ["biocontrol"]
+        lex = None
+        if resolver is not None:
+            cc = (lo or {}).get("study_countries") or d.get("study_countries") or []
+            year = int(r.oa_year) if pd.notna(getattr(r, "oa_year", None)) else None
+            ms = resolver.resolve(r.oa_title, r.abstract, year, cc)
+            sm = T.summarize(ms)
+            lex = {"tick_taxa": sm["tick_taxa"], "pathogens": sm["pathogens"], "hosts": sm["hosts"],
+                   "tick_level": [sm["tick_level"]]}
+            for f in ("tick_taxa", "pathogens", "hosts"):
+                det = [f"{m['as_written']} -> {m['name'] or '?'} ({m['level']}, {m['method']})"
+                       + (f" [or: {m['candidates']}]" if m['method'].endswith('ambiguous') else "")
+                       for m in ms if m["facet"] == f]
+                if det:
+                    detail[(r.record_no, f)] = "; ".join(dict.fromkeys(det))[:1500]
+            if lo is not None:                       # LLM names as written -> same resolver
+                for f in ("tick_taxa", "pathogens", "likely_vector"):
+                    res = []
+                    for x in lo.get(f, []):
+                        mm = [m for m in resolver.resolve(x, "", year, cc)
+                              if m["facet"] == ("pathogens" if f == "pathogens" else "tick_taxa") and m["name"]]
+                        res += [m["name"] for m in mm if m["level"] in ("species", "complex", "genus")] or [x]
+                    lo[f] = res
+                hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve(x, "", year, cc)
+                      if m["facet"] == "hosts" and m["host_group"]]
+                lo["hosts"] = sorted(set(lo.get("hosts", [])) | set(hw))
         for f in FACETS:
-            layers = {"dict": d.get(f, []), "pubtator": (p or {}).get(f, []) if p is not None else None,
-                      "llm": (lo or {}).get(f, []) if lo is not None else None}
+            layers = {"dict": d.get(f, []) if f != "likely_vector" else None,
+                      "pubtator": (p or {}).get(f, []) if p is not None and f not in ("tick_level", "likely_vector") else None,
+                      "lexicon": lex.get(f, []) if lex is not None and f in lex else None,
+                      "llm": (lo or {}).get(f, []) if lo is not None and (f in lo or f not in ("tick_level", "likely_vector")) else None}
             for lay, items in layers.items():
                 if items is None:
                     continue
-                if f in known:
+                if f in known and lay != "lexicon":
                     items = expand_abbrev(items, known[f])
-                rows.append({"record_no": r.record_no, "oa_id": r.oa_id, "facet": f, "layer": lay,
-                             "items": tidy(f, items)})
-    return pd.DataFrame(rows)
+                its = sorted({G.S(x).strip().lower() for x in items if G.S(x).strip()}) if f == "tick_level" else \
+                    (sorted({x for x in items if x}) if lay == "lexicon" else tidy(f if f != "likely_vector" else "tick_taxa", items))
+                rows.append({"record_no": r.record_no, "oa_id": r.oa_id, "facet": f, "layer": lay, "items": its})
+    return pd.DataFrame(rows), detail
 
 
-def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path) -> None:
+def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: dict | None = None) -> None:
     """One row per record x facet. 'candidates' = union of all layers (tagged); 'gold' starts as
     that union: delete wrong items, add missing ones (separate with ';')."""
     from openpyxl import Workbook
@@ -453,7 +540,8 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "coding"
-    ws.append(["record_no", "oa_id", "facet", "title", "abstract", "candidates (layer tags)", "gold  (edit me; ';' separated)", "memo"])
+    ws.append(["record_no", "oa_id", "facet", "title", "abstract", "candidates (layer tags)", "gold  (edit me; ';' separated)", "memo",
+               "how it is named in the text (lexicon)"])
     grey = PatternFill("solid", fgColor="F2F2F2")
     for r in sample.itertuples():
         sub = layers[layers["record_no"] == r.record_no]
@@ -464,11 +552,12 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path) -> None:
                     items.setdefault(it, []).append(x.layer)
             cand = "; ".join(f"{it} [{','.join(sorted(v))}]" for it, v in sorted(items.items()))
             ws.append([int(r.record_no), r.oa_id, f, G.S(r.oa_title) if k == 0 else "",
-                       G.S(r.abstract)[:3500] if k == 0 else "", cand, "; ".join(sorted(items)), ""])
+                       G.S(r.abstract)[:3500] if k == 0 else "", cand, "; ".join(sorted(items)), "",
+                       (detail or {}).get((r.record_no, f), "")])
             if r.record_no % 2 == 0:
                 for c in ws[ws.max_row]:
                     c.fill = grey
-    for i, w in enumerate([8, 13, 15, 40, 80, 45, 45, 25], 1):
+    for i, w in enumerate([8, 13, 15, 40, 80, 45, 45, 25, 60], 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
@@ -482,10 +571,12 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path) -> None:
         key.append([int(r["record_no"]), r["oa_id"], r["_stratum"], float(r["_weight"])])
     key.sheet_state = "hidden"
     leg = wb.create_sheet("lists")
-    leg.append(["hosts (groups)", "control_tools (classes)", "methods"])
+    leg.append(["hosts (groups)", "control_tools (classes)", "methods", "tick_level (finest stated)"])
     for row in range(max(len(HOSTS), len(CONTROL), len(METHODS))):
         leg.append([list(HOSTS)[row] if row < len(HOSTS) else "", list(CONTROL)[row] if row < len(CONTROL) else "",
-                    METHODS[row] if row < len(METHODS) else ""])
+                    METHODS[row] if row < len(METHODS) else "", TICK_LEVELS[row] if row < len(TICK_LEVELS) else ""])
+    leg.append([])
+    leg.append(["likely_vector = a GUESS from context, only when the text names no tick; keep it only if you agree"])
     wb.save(path)
 
 
@@ -503,10 +594,11 @@ def score_pilot(path, layers: pd.DataFrame, only_edited: bool = False) -> pd.Dat
         m = g.merge(c[["record_no", "facet", "gold_set"]], on=["record_no", "facet"])
         if m.empty:
             continue
-        norm = lambda s: {norm_item(f, x) for x in s}
-        tp = sum(len(set(a) & norm(b)) for a, b in zip(m["items"], m["gold_set"]))
-        fp = sum(len(set(a) - norm(b)) for a, b in zip(m["items"], m["gold_set"]))
-        fn = sum(len(norm(b) - set(a)) for a, b in zip(m["items"], m["gold_set"]))
+        nf = "tick_taxa" if f == "likely_vector" else f
+        norm = lambda s: {norm_item(nf, x) for x in s} - {""}
+        tp = sum(len(norm(a) & norm(b)) for a, b in zip(m["items"], m["gold_set"]))
+        fp = sum(len(norm(a) - norm(b)) for a, b in zip(m["items"], m["gold_set"]))
+        fn = sum(len(norm(b) - norm(a)) for a, b in zip(m["items"], m["gold_set"]))
         p = tp / (tp + fp) if tp + fp else np.nan
         r = tp / (tp + fn) if tp + fn else np.nan
         rows.append({"facet": f, "layer": lay, "records": m["record_no"].nunique(), "gold_items": tp + fn,

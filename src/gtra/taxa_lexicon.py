@@ -1,0 +1,427 @@
+"""
+GTRA v1.1 · Taxon lexicon and mention resolver (ticks, tick-borne pathogens, hosts).
+
+What it does, for each taxon mention in a title/abstract:
+    as written  ->  resolved name (NCBI taxid), level, how it was resolved, other candidates
+
+Levels   species | complex (s.l., species group, split taxa) | genus | family | unspecified ("ticks")
+Methods  scientific | synonym | common_name | acronym | abbreviation | group_word |
+         vernacular_context (resolved with the study country) | vernacular_ambiguous | rule (date/place)
+
+Sources
+  1. NCBI Taxonomy dump (scientific names, synonyms, common names, acronyms) for
+     ticks (Ixodida), tick-borne pathogen groups and vertebrate hosts.   build_lexicon()
+  2. CURATED below: group words and common names in several languages, ambiguous common
+     names with country rules, and taxonomic splits that depend on year or place.
+
+Nothing here infers a tick that the text does not name: a record that only says "ticks"
+gets level "unspecified". Inferred vectors are a separate, flagged field (see entities).
+"""
+from __future__ import annotations
+
+import re
+import sys
+import tarfile
+from pathlib import Path
+
+import pandas as pd
+
+from . import screen_llm as G
+
+TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
+
+ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
+    "tick_taxa": [6935],                                           # Ixodida
+    "pathogens": [138, 64895, 766, 5863, 1980415, 11050, 1980418, 137992, 35323, 10911,
+                  776, 262, 773, 75741, 59195, 2132, 637, 278038, 6276],
+    "hosts": [40674, 8782, 8504, 8459, 1294634, 8292],             # mammals, birds, reptiles, amphibians
+}
+HOST_ANCHORS = [  # nearest ancestor wins
+    ("Homo sapiens", "humans"), ("Canis lupus familiaris", "dogs"), ("Felis catus", "cats"),
+    ("Bos", "cattle"), ("Bubalus", "cattle"), ("Ovis", "small_ruminants"), ("Capra", "small_ruminants"),
+    ("Equidae", "horses"), ("Sus", "pigs"), ("Camelidae", "camels"), ("Rodentia", "rodents"),
+    ("Aves", "birds"), ("Lepidosauria", "reptiles"), ("Testudines", "reptiles"), ("Crocodylia", "reptiles"),
+    ("Amphibia", "amphibians"), ("Mammalia", "wild_mammals")]
+KEEP_CLASSES = {"scientific name", "synonym", "equivalent name", "genbank common name", "common name", "acronym"}
+RANK_LEVEL = {"species": "species", "subspecies": "species", "varietas": "species", "forma": "species",
+              "species group": "complex", "species subgroup": "complex",
+              "genus": "genus", "subgenus": "genus",
+              "tribe": "family", "subfamily": "family", "family": "family", "superfamily": "family",
+              "suborder": "unspecified", "order": "unspecified"}
+_JUNK = re.compile(r"\d|uncultured|unclassified|unidentified|endosymbiont|environmental|\bsp\.|\bspp\.|bacterium\b|"
+                   r"\bclone\b|\bisolate\b|\bstrain\b|\bcf\.|\baff\.|\bnr\.|<|'", re.I)
+HOST_WORDS = {"cattle", "cow", "cows", "bovine", "dog", "dogs", "cat", "cats", "goat", "goats", "sheep", "horse",
+              "horses", "donkey", "donkeys", "pig", "pigs", "swine", "camel", "camels", "dromedary", "deer", "fox",
+              "foxes", "hare", "hares", "rabbit", "rabbits", "rat", "rats", "mouse", "mice", "hedgehog",
+              "hedgehogs", "boar", "buffalo", "human", "humans", "chicken", "chickens", "lizard", "lizards",
+              "tortoise", "tortoises", "moose", "elk", "wolf", "jackal", "opossum", "raccoon", "squirrel",
+              "squirrels", "chipmunk", "vole", "voles", "shrew", "shrews", "badger", "zebu", "yak", "llama",
+              "alpaca", "ox"}
+STOP_COMMON = {"turkey", "guinea", "jersey", "java", "chad", "niger", "georgia", "seal", "crane", "swift", "kite",
+               "jay", "rail", "robin", "martin", "mole", "ticks", "tick", "bobwhite", "ruff", "dunlin", "knot"}
+
+# ----------------------------------------------------------------------------------------- curated
+# term (regex, case-insensitive) | facet | level | resolves to (NCBI name or label) | candidates | country rule
+CURATED = [
+    # group words -> unspecified / family
+    (r"ticks?|zecken?|carrapatos?|garrapatas?|tiques?|kleszcz[ea]?|kleszczy|teken?|zecche|zecca|"
+     r"клещ[а-я]*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt[a-z]*|klíšť[a-z]*|kullancs[a-z]*|fästing[a-z]*|flått[a-z]*",
+     "tick_taxa", "unspecified", "Ixodida", "", ""),
+    (r"マダニ|ダニ|蜱虫?|硬蜱|진드기", "tick_taxa", "unspecified", "Ixodida", "", ""),
+    (r"hard ticks?|ixodids?|ixodid ticks?|schildzecken|carrapatos duros|garrapatas duras|tiques dures|zecche dure",
+     "tick_taxa", "family", "Ixodidae", "", ""),
+    (r"soft ticks?|argasids?|argasid ticks?|lederzecken|carrapatos moles|garrapatas blandas|tiques molles|zecche molli",
+     "tick_taxa", "family", "Argasidae", "", ""),
+    # common names, unambiguous
+    (r"brown dog ticks?|kennel ticks?|carrapato[- ]vermelho[- ]do[- ]c[ãa]o|garrapata (café|marr[oó]n) del perro|"
+     r"braune hundezecken?|tiques? brunes? du chien", "tick_taxa", "complex", "Rhipicephalus sanguineus s.l.", "", ""),
+    (r"american dog ticks?", "tick_taxa", "species", "Dermacentor variabilis", "", ""),
+    (r"rocky mountain wood ticks?", "tick_taxa", "species", "Dermacentor andersoni", "", ""),
+    (r"(western )?black-?legged ticks?", "tick_taxa", "species", "Ixodes scapularis", "",
+     "western=Ixodes pacificus"),
+    (r"lone star ticks?", "tick_taxa", "species", "Amblyomma americanum", "", ""),
+    (r"gulf coast ticks?", "tick_taxa", "species", "Amblyomma maculatum", "", ""),
+    (r"(winter|moose) ticks?", "tick_taxa", "species", "Dermacentor albipictus", "", ""),
+    (r"(asian )?long-?horned ticks?|bush ticks?", "tick_taxa", "species", "Haemaphysalis longicornis", "", ""),
+    (r"castor[- ]bean ticks?|gemeiner holzbock|holzbock", "tick_taxa", "species", "Ixodes ricinus", "", ""),
+    (r"taiga ticks?", "tick_taxa", "species", "Ixodes persulcatus", "", ""),
+    (r"ornate (cow|dog) ticks?|meadow ticks?|auwaldzecken?|marsh ticks?", "tick_taxa", "species", "Dermacentor reticulatus", "", ""),
+    (r"brown ear ticks?", "tick_taxa", "species", "Rhipicephalus appendiculatus", "", ""),
+    (r"tropical bont ticks?", "tick_taxa", "species", "Amblyomma variegatum", "", ""),
+    (r"south african bont ticks?", "tick_taxa", "species", "Amblyomma hebraeum", "", ""),
+    (r"bont ticks?", "tick_taxa", "genus", "Amblyomma", "Amblyomma variegatum;Amblyomma hebraeum", ""),
+    (r"bont-?legged ticks?", "tick_taxa", "genus", "Hyalomma", "", ""),
+    (r"red-?legged ticks?", "tick_taxa", "species", "Rhipicephalus evertsi", "", ""),
+    (r"blue ticks?", "tick_taxa", "species", "Rhipicephalus decoloratus", "", ""),
+    (r"(asiatic blue|southern cattle|tropical cattle) ticks?|carrapato[- ]do[- ]boi|garrapata (com[uú]n )?del ganado",
+     "tick_taxa", "species", "Rhipicephalus microplus", "", ""),
+    (r"camel ticks?", "tick_taxa", "species", "Hyalomma dromedarii", "", ""),
+    (r"(fowl|poultry|chicken) ticks?", "tick_taxa", "species", "Argas persicus", "", ""),
+    (r"pigeon ticks?", "tick_taxa", "species", "Argas reflexus", "", ""),
+    (r"spinose ear ticks?", "tick_taxa", "species", "Otobius megnini", "", ""),
+    (r"relapsing fever ticks?|tampans?", "tick_taxa", "genus", "Ornithodoros", "", ""),
+    (r"carrapato[- ]estrela", "tick_taxa", "complex", "Amblyomma cajennense complex", "Amblyomma sculptum", ""),
+    # common names, ambiguous -> resolved with the study country, otherwise kept ambiguous
+    (r"dog ticks?|tiques? du chien|hundezecken?|garrapatas? del perro|carrapatos? de c[ãa]es",
+     "tick_taxa", "unspecified", "", "Rhipicephalus sanguineus s.l.;Dermacentor variabilis;Haemaphysalis elliptica;Ixodes canisuga",
+     "USA,CAN=Dermacentor variabilis;ZAF=Haemaphysalis elliptica;*=Rhipicephalus sanguineus s.l."),
+    (r"deer ticks?", "tick_taxa", "unspecified", "", "Ixodes scapularis;Ixodes ricinus",
+     "USA,CAN=Ixodes scapularis"),
+    (r"cattle ticks?|cow ticks?", "tick_taxa", "unspecified", "", "Rhipicephalus microplus;Rhipicephalus annulatus;Rhipicephalus australis",
+     "AUS,NCL=Rhipicephalus australis;BRA,ARG,URY,PRY,COL,MEX,IND,CHN,THA,VNM,PHL,IDN,MYS,ZAF,MOZ,TZA,KEN,UGA,BEN,CIV,CMR,MDG=Rhipicephalus microplus"),
+    (r"sheep ticks?", "tick_taxa", "unspecified", "", "Ixodes ricinus;Melophagus ovinus",
+     "GBR,IRL=Ixodes ricinus"),
+    (r"paralysis ticks?", "tick_taxa", "unspecified", "", "Ixodes holocyclus;Dermacentor andersoni;Dermacentor variabilis",
+     "AUS=Ixodes holocyclus;USA,CAN=Dermacentor andersoni"),
+    (r"wood ticks?", "tick_taxa", "unspecified", "", "Dermacentor variabilis;Dermacentor andersoni;Ixodes ricinus",
+     "USA,CAN=Dermacentor variabilis"),
+    # pathogens: group words and old names NCBI lacks
+    (r"piroplasms?|piroplasmids?", "pathogens", "unspecified", "Piroplasmida", "", ""),
+    (r"(spotted fever group |sfg )?rickettsiae|rickettsial agents?", "pathogens", "genus", "Rickettsia", "", ""),
+    (r"anaplasmataceae", "pathogens", "family", "Anaplasmataceae", "", ""),
+    (r"tick-borne pathogens?|tbps?|tick-borne agents?|tick-borne microorganisms?", "pathogens", "unspecified", "", "", ""),
+    (r"borrelia burgdorferi (sensu lato|s\.\s?l\.)|lyme (disease )?borreliae|lyme borrelia|borrelia burgdorferi complex",
+     "pathogens", "complex", "Borreliella burgdorferi s.l.", "", ""),
+    (r"borrelia burgdorferi( sensu stricto| s\.\s?s\.)?", "pathogens", "species", "Borreliella burgdorferi", "", ""),
+    (r"hge agent|human granulocytic ehrlichiosis agent|ehrlichia equi|ehrlichia phagocytophila",
+     "pathogens", "species", "Anaplasma phagocytophilum", "", ""),
+    (r"cowdria ruminantium", "pathogens", "species", "Ehrlichia ruminantium", "", ""),
+    (r"african swine fever virus|asfv", "pathogens", "species", "African swine fever virus", "", ""),
+]
+_CUR = [(re.compile(rf"(?<![\w-])(?:{t})(?![\w-])", re.I), f, lev, to, cand, rule) for t, f, lev, to, cand, rule in CURATED]
+
+# taxonomic rules that depend on year, place or wording: (accepted name, condition, new name, level, note)
+RULES = [
+    ("Rhipicephalus sanguineus", lambda txt, yr, cc: not re.search(r"sensu stricto|\bs\.\s?s\.", txt, re.I),
+     "Rhipicephalus sanguineus s.l.", "complex", "s.l. unless the text says sensu stricto (R. linnaei split 2020)"),
+    ("Amblyomma cajennense", lambda txt, yr, cc: (yr or 9999) < 2015 or re.search(r"sensu lato|\bs\.\s?l\.|complex", txt, re.I),
+     "Amblyomma cajennense complex", "complex", "split in 2014 into A. cajennense s.s., A. sculptum, A. mixtum and others"),
+    ("Rhipicephalus microplus", lambda txt, yr, cc: bool({"AUS", "NCL"} & set(cc or [])),
+     "Rhipicephalus australis", "species", "Australian R. microplus is R. australis (reinstated 2012)"),
+    ("Borreliella burgdorferi", lambda txt, yr, cc: bool(re.search(r"sensu lato|\bs\.\s?l\.", txt, re.I)),
+     "Borreliella burgdorferi s.l.", "complex", "Lyme borreliae as a group"),
+]
+
+
+# ----------------------------------------------------------------------------------------- build
+def _tokens(s: str) -> list[str]:
+    return re.findall(r"[^\W_](?:[\w'’-]*[^\W_])?", s)
+
+
+def _key(s: str) -> str:
+    return " ".join(t.lower() for t in _tokens(s))
+
+
+def download_taxdump(dest: str | Path) -> Path:
+    import urllib.request
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    tgz = dest / "taxdump.tar.gz"
+    if not (dest / "names.dmp").exists():
+        print("downloading NCBI taxdump (~80 MB)", file=sys.stderr)
+        urllib.request.urlretrieve(TAXDUMP_URL, tgz)
+        with tarfile.open(tgz) as t:
+            for m in ("names.dmp", "nodes.dmp"):
+                t.extract(m, dest)
+    return dest
+
+
+def build_lexicon(dump_dir: str | Path, out: str | Path | None = None) -> pd.DataFrame:
+    """One row per (name, taxid): key, name, taxid, facet, name_class, rank, level, accepted, host_group."""
+    d = Path(dump_dir)
+    nodes = pd.read_csv(d / "nodes.dmp", sep="\t", header=None, usecols=[0, 2, 4], names=["taxid", "parent", "rank"],
+                        dtype={0: "int32", 2: "int32", 4: str}, quoting=3, keep_default_na=False)
+    names = pd.read_csv(d / "names.dmp", sep="\t", header=None, usecols=[0, 2, 6], names=["taxid", "name", "cls"],
+                        dtype={0: "int32", 2: str, 6: str}, quoting=3, keep_default_na=False)
+    parent = dict(zip(nodes["taxid"], nodes["parent"]))
+    rank = dict(zip(nodes["taxid"], nodes["rank"]))
+    children = nodes.groupby("parent")["taxid"].apply(list).to_dict()
+    sci = names[names["cls"] == "scientific name"].drop_duplicates("taxid").set_index("taxid")["name"].to_dict()
+
+    facet_of = {}
+    for facet, roots in ROOTS.items():
+        stack = list(roots)
+        while stack:
+            t = stack.pop()
+            if t in facet_of:
+                continue
+            facet_of[t] = facet
+            stack.extend(children.get(t, []))
+    anchors = {}
+    for n, grp in HOST_ANCHORS:
+        for t in names.loc[(names["name"] == n) & (names["cls"] == "scientific name"), "taxid"]:
+            if facet_of.get(t) == "hosts":
+                anchors[t] = grp
+
+    def host_group(t):
+        while t in parent and t != 1:
+            if t in anchors:
+                return anchors[t]
+            t = parent[t]
+        return ""
+
+    n = names[names["taxid"].isin(facet_of.keys()) & names["cls"].isin(KEEP_CLASSES)].copy()
+    n["rank"] = n["taxid"].map(rank)
+    n["facet"] = n["taxid"].map(facet_of)
+    # named viruses sit as "no rank" under their species (Tick-borne encephalitis virus -> Orthoflavivirus encephalitidis)
+    virus_name = n["rank"].eq("no rank") & n["facet"].eq("pathogens") & \
+        n["taxid"].map(lambda t: rank.get(parent.get(t)) == "species") & ~n["name"].str.contains(r"[()\[\]/]")
+    n["level"] = n["rank"].map(RANK_LEVEL).where(~virus_name, "species")
+    n = n[n["level"].notna()]
+    n = n[~n["name"].str.contains(_JUNK)]
+    n["accepted"] = n["taxid"].map(sci)
+    n["key"] = n["name"].map(_key)
+    common = n["cls"].isin(["common name", "genbank common name"])
+    one = n["key"].str.count(" ").eq(0)
+    n = n[~(common & one & n["facet"].eq("hosts") & ~n["key"].isin(HOST_WORDS))]     # single host words: whitelist only
+    common = n["cls"].isin(["common name", "genbank common name"])
+    n = n[~(common & n["key"].isin(STOP_COMMON))]
+    n = n[~(n["cls"].eq("acronym") & ~n["name"].str.fullmatch(r"[A-Z][A-Za-z]{2,7}"))]
+    n["host_group"] = [host_group(t) if f == "hosts" else "" for t, f in zip(n["taxid"], n["facet"])]
+    # display: virus species keep their familiar "... virus" name (CCHFV -> Crimean-Congo hemorrhagic fever virus)
+    vir = n[n["facet"].eq("pathogens") & n["name"].str.lower().str.endswith("virus") & ~n["cls"].eq("acronym")]
+    vir = vir.sort_values("cls", key=lambda c: c.map({"scientific name": 0, "synonym": 1, "equivalent name": 2}).fillna(3))
+    vdisp = vir.drop_duplicates("taxid").set_index("taxid")["name"]
+    n["display"] = n["accepted"]
+    is_vir = n["facet"].eq("pathogens") & n["taxid"].isin(vdisp.index) & ~n["accepted"].str.lower().str.endswith("virus")
+    n.loc[is_vir, "display"] = n.loc[is_vir, "taxid"].map(vdisp)
+    n["genus"] = [_genus_of(t, parent, rank, sci) for t in n["taxid"]]
+    out_df = n[["key", "name", "taxid", "facet", "cls", "rank", "level", "accepted", "display", "genus", "host_group"]] \
+        .drop_duplicates(["key", "taxid"]).reset_index(drop=True)
+    print(out_df.groupby(["facet", "cls"]).size().unstack(fill_value=0).to_string(), file=sys.stderr)
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        out_df.to_parquet(out, index=False)
+    return out_df
+
+
+def _genus_of(t, parent, rank, sci):
+    while t in parent and t != 1:
+        if rank.get(t) == "genus":
+            return sci.get(t, "")
+        t = parent[t]
+    return ""
+
+
+# ----------------------------------------------------------------------------------------- resolve
+class Resolver:
+    """resolve(title, abstract, year, countries) -> list of mention dicts."""
+
+    def __init__(self, lex: pd.DataFrame):
+        self.lex = lex
+        self.by_key: dict[str, list[dict]] = {}
+        for r in lex.to_dict("records"):
+            self.by_key.setdefault(r["key"], []).append(r)
+        self.maxn = min(8, int(lex["key"].str.count(" ").max()) + 1)
+        if "display" not in lex.columns:
+            lex = lex.assign(display=lex["accepted"])
+            self.lex = lex
+        self.sci_by_name = {r["name"]: r for r in lex[lex["cls"] == "scientific name"].to_dict("records")}
+        self.disp_by_name = {r["display"]: r for r in lex.to_dict("records")}
+        sp = lex[(lex["level"] == "species") & lex["cls"].isin(["scientific name", "synonym"])]
+        self.by_epithet: dict[str, list[dict]] = {}
+        for r in sp.to_dict("records"):
+            parts = r["name"].split()
+            if len(parts) == 2 and parts[0][:1].isupper() and r["rank"] == "species":
+                self.by_epithet.setdefault(parts[1].lower(), []).append(r)
+
+    # -- helpers
+    def _entry(self, name: str, facet: str) -> dict | None:
+        base = re.sub(r"\s+(s\.l\.|complex)$", "", name)
+        r = self.sci_by_name.get(base) or self.disp_by_name.get(base)
+        if r is None:
+            hits = [h for h in self.by_key.get(_key(base), []) if h["facet"] == facet]
+            r = hits[0] if hits else None
+        return r
+
+    def _apply_rules(self, m: dict, txt: str, year, countries) -> dict:
+        for acc, cond, new, lev, note in RULES:
+            if m["name"] == acc and cond(txt, year, countries):
+                m.update(name=new, level=lev, method=m["method"] + "+rule", note=note)
+        return m
+
+    def _mention(self, facet, written, start, entry=None, name="", level="", method="", cands="", note=""):
+        e = dict(entry or {})
+        if e and facet in ("tick_taxa", "pathogens") and not name:
+            if e.get("rank") == "subspecies" and len(e["display"].split()) >= 3:
+                e["display"] = " ".join(e["display"].split()[:2])
+                note = note or "subspecies rolled up to species"
+            elif e.get("rank") == "subgenus" and e.get("genus"):
+                e["display"], e["level"] = e["genus"], "genus"
+        return {"facet": facet, "as_written": written, "start": start, "name": name or e.get("display", e.get("accepted", "")),
+                "taxid": int(e["taxid"]) if e.get("taxid") is not None else None, "rank": e.get("rank", ""),
+                "level": level or e.get("level", ""), "method": method, "candidates": cands,
+                "genus": e.get("genus", ""), "host_group": e.get("host_group", ""), "note": note}
+
+    # -- main
+    def resolve(self, title: str, abstract: str = "", year=None, countries=None) -> list[dict]:
+        txt = f"{G.S(title)}. {G.S(abstract)}"
+        out, taken = [], []
+
+        def free(a, b):
+            return all(b <= x or a >= y for x, y in taken)
+
+        # 1) curated phrases, longest match first (so "deer ticks" beats "ticks"), incl. CJK
+        found = [(m, facet, lev, to, cand, rule) for rx, facet, lev, to, cand, rule in _CUR for m in rx.finditer(txt)]
+        found.sort(key=lambda x: (-(x[0].end() - x[0].start()), x[0].start()))
+        for m, facet, lev, to, cand, rule in found:
+            if not free(m.start(), m.end()):
+                continue
+            name, method, level = to, ("group_word" if lev in ("unspecified", "family") and not cand else "common_name"), lev
+            if rule:
+                pick = _rule_pick(rule, countries, m.group(0))
+                if pick:
+                    name, level, method = pick, "complex" if pick.endswith(("s.l.", "complex")) else "species", "vernacular_context"
+                elif not to:
+                    method = "vernacular_ambiguous"
+            e = self._entry(name, facet) if name else None
+            mm = self._mention(facet, m.group(0), m.start(), e, name=name, level=level, method=method, cands=cand)
+            if e is not None and name and not name.endswith(("s.l.", "complex")):
+                mm["name"] = e["display"]
+            out.append(mm)
+            taken.append((m.start(), m.end()))
+        # 2) NCBI names: longest n-gram first, scientific names need a capital genus
+        toks = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[^\W_](?:[\w'’-]*[^\W_])?", txt)]
+        i = 0
+        while i < len(toks):
+            hit = None
+            for n in range(min(self.maxn, len(toks) - i), 0, -1):
+                k = " ".join(t[0].lower() for t in toks[i:i + n])
+                cands = self.by_key.get(k)
+                if not cands:
+                    continue
+                a, b = toks[i][1], toks[i + n - 1][2]
+                if not free(a, b):
+                    continue
+                written = txt[a:b]
+                ok = [c for c in cands if not (c["cls"] in ("scientific name", "synonym", "equivalent name")
+                                                and not c["name"].lower().endswith("virus")
+                                                and not written[:1].isupper()
+                                                and not (n >= 2 and c["facet"] != "hosts"))]
+                ok = [c for c in ok if not (c["cls"] == "acronym" and written != c["name"])]
+                if ok:
+                    hit = (n, a, b, written, ok)
+                    break
+            if hit is None:
+                i += 1
+                continue
+            n, a, b, written, ok = hit
+            ok.sort(key=lambda c: (c["cls"] != "scientific name", c["facet"] != "tick_taxa"))
+            e = ok[0]
+            method = {"scientific name": "scientific", "synonym": "synonym", "equivalent name": "synonym",
+                      "acronym": "acronym"}.get(e["cls"], "common_name")
+            others = sorted({c["display"] for c in ok if c["taxid"] != e["taxid"]})
+            out.append(self._mention(e["facet"], written, a, e, method=method, cands=";".join(others)))
+            taken.append((a, b))
+            i += n
+        # 3) abbreviations "I. ricinus", prefer genera named in full in this record
+        named = {m["genus"] or m["name"].split()[0] for m in out if m["name"]}
+        for m in re.finditer(r"(?<![\w.])([A-Z][a-z]?)\.\s?([a-z][a-z-]{2,})\b", txt):
+            if not free(m.start(), m.end()):
+                continue
+            c = [x for x in self.by_epithet.get(m.group(2), []) if x["name"].startswith(m.group(1))]
+            pref = [x for x in c if x["name"].split()[0] in named]
+            # tick corpus: prefer ticks, then pathogens, then hosts, when the genus is not named in full
+            c = pref or c
+            c = next((g for g in ([x for x in c if x["facet"] == f] for f in ("tick_taxa", "pathogens", "hosts")) if g), c)
+            taxa = {x["taxid"] for x in c}
+            if len(taxa) == 1:
+                out.append(self._mention(c[0]["facet"], m.group(0), m.start(), c[0], method="abbreviation"))
+            elif len(taxa) > 1:
+                out.append(self._mention(c[0]["facet"], m.group(0), m.start(), None, name="", level="genus",
+                                         method="abbreviation_ambiguous",
+                                         cands=";".join(sorted({x["accepted"] for x in c}))))
+            taken.append((m.start(), m.end()))
+        for m in out:
+            self._apply_rules(m, txt, year, countries)
+        return sorted(out, key=lambda m: m["start"])
+
+
+def _rule_pick(rule: str, countries, written: str) -> str:
+    if rule.startswith("western=") and written.lower().startswith("western"):
+        return rule.split("=", 1)[1]
+    cc = set(countries or [])
+    star = ""
+    for part in rule.split(";"):
+        if "=" not in part:
+            continue
+        lhs, rhs = part.split("=", 1)
+        if lhs == "*":
+            star = rhs
+        elif cc & set(lhs.split(",")):
+            return rhs
+    return star if cc else ""
+
+
+LEVEL_ORDER = ["species", "complex", "genus", "family", "unspecified"]
+
+
+def summarize(mentions: list[dict]) -> dict:
+    """Record-level facets from mentions: names per facet, finest tick level, host groups."""
+    out = {"tick_taxa": set(), "pathogens": set(), "hosts": set(), "host_taxa": set(), "tick_level": "none"}
+    levels = []
+    for m in mentions:
+        if m["facet"] == "tick_taxa":
+            levels.append(m["level"] or "unspecified")
+            if m["name"] and m["level"] in ("species", "complex", "genus"):
+                out["tick_taxa"].add(m["name"])
+        elif m["facet"] == "pathogens" and m["name"] and m["level"] in ("species", "complex", "genus"):
+            out["pathogens"].add(m["name"])
+        elif m["facet"] == "hosts":
+            if m["host_group"]:
+                out["hosts"].add(m["host_group"])
+            if m["level"] == "species" and m["name"]:
+                out["host_taxa"].add(m["name"])
+    if levels:
+        out["tick_level"] = min(levels, key=lambda x: LEVEL_ORDER.index(x) if x in LEVEL_ORDER else 9)
+    for f in ("tick_taxa", "pathogens"):          # bare genus dropped when one of its species is named
+        sp_gen = {x.split()[0] for x in out[f] if len(x.split()) > 1}
+        out[f] = {x for x in out[f] if not (len(x.split()) == 1 and x in sp_gen)}
+    return {k: (sorted(v) if isinstance(v, set) else v) for k, v in out.items()}
+
+
+def load_or_build(lex_path: str | Path, dump_dir: str | Path) -> pd.DataFrame:
+    p = Path(lex_path)
+    if p.exists():
+        return pd.read_parquet(p)
+    return build_lexicon(download_taxdump(dump_dir), p)
