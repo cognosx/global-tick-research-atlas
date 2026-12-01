@@ -510,8 +510,13 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None)
                     res = []
                     for x in lo.get(f, []):
                         mm = [m for m in resolver.resolve(x, "", year, cc)
-                              if m["facet"] == ("pathogens" if f == "pathogens" else "tick_taxa") and m["name"]]
-                        res += [m["name"] for m in mm if m["level"] in ("species", "complex", "genus")] or [x]
+                              if m["facet"] == ("pathogens" if f == "pathogens" else "tick_taxa")]
+                        named = [m["name"] for m in mm if m["name"] and m["level"] in ("species", "complex", "genus")]
+                        if named:
+                            res += named
+                        elif not mm and not re.search(r"\bticks?\b|\bmites?\b|acari", x, re.I):
+                            res.append(x)                 # unknown to the lexicon: keep as written
+                        # group words ("ticks", "Ixodid ticks") go to tick_level, not to the names
                     lo[f] = res
                 hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve(x, "", year, cc)
                       if m["facet"] == "hosts" and m["host_group"]]
@@ -607,6 +612,9 @@ def score_pilot(path, layers: pd.DataFrame, only_edited: bool = False) -> pd.Dat
         rows.append({"facet": f, "layer": lay, "records": m["record_no"].nunique(), "gold_items": tp + fn,
                      "precision": round(p, 3), "recall": round(r, 3),
                      "f1": round(2 * p * r / (p + r), 3) if p + r else np.nan})
+    if not rows:
+        print("nothing coded yet (only_edited=True found no edited row)")
+        return pd.DataFrame(columns=["facet", "layer", "records", "gold_items", "precision", "recall", "f1"])
     out = pd.DataFrame(rows).sort_values(["facet", "layer"])
     print(out.to_string(index=False))
     return out
