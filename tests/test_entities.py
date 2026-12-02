@@ -125,3 +125,23 @@ def test_normalize_drivers_v5():
                                         "outcome": "tick survival development", "direction": "decrease",
                                         "evidence_type": "measured association"}]})
     assert o["drivers"] == ["soil_geology > tick_survival_development"]
+
+
+def test_curation_roundtrip(tmp_path):
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    R = T.Resolver(LEX, additions=[])
+    assert E.clean_llm_name("Tbev", "pathogens") == "TBEV" and E.clean_llm_name("Cchf virus", "pathogens") == "CCHFV"
+    assert E.clean_llm_name("Rh. Microplus") == "Rh. microplus" and E.clean_llm_name("Ixodesticks") == "Ixodes"
+    assert E.clean_llm_name("D. ​nuttalli") == "D. nuttalli"
+    layers = pd.DataFrame([{"record_no": 1, "oa_id": "W", "facet": "pathogens", "layer": "gold",
+                            "items": ["Brucella", "Human pathogens", "CCHFV"]}])
+    un = E.unresolved_names(layers, R)
+    assert list(un["found_as"]) == ["Brucella"]
+    ncbi = pd.DataFrame([{"query": "Brucella", "n_hits": 1, "taxid": "234", "sci_name": "Brucella", "rank": "genus",
+                          "division": "a-proteobacteria", "common": "", "alternatives": "Brucella|a-proteobacteria|genus|234"}])
+    q = E.curation_queue(un, ncbi)
+    assert bool(q.loc[0, "auto_accept"]) and q.loc[0, "decision"] == "accept"
+    E.apply_curation(q, tmp_path / "add.csv")
+    R2 = T.Resolver(LEX, additions=[tmp_path / "add.csv"])
+    assert [m["name"] for m in R2.resolve("Brucella")] == ["Brucella"]

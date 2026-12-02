@@ -823,6 +823,8 @@ def norm_item(facet: str, x: str) -> str:
         parts = [p for p in x.split() if p]
         if not parts:
             return ""
+        if len(parts) == 1 and re.fullmatch(r"[A-Z0-9-]{2,}", parts[0]):          # acronyms (TBEV, CCHFV) stay
+            return parts[0]
         if re.fullmatch(r"[A-Za-z]{2,}", parts[0]) and (len(parts) == 1 or re.fullmatch(r"[a-z][a-z-]{2,}", parts[1].lower())):
             g = parts[0].capitalize()
             g = _SYNONYM_GENUS.get(g, g) if facet == "tick_taxa" else g
@@ -892,15 +894,31 @@ def _dict_level(d: dict, text: str) -> str:
 
 
 
-_GROUP_PATH = re.compile(r"^(viruses?|bacteria|bacterium|spirochetes?|microorganisms?|pathogens?|protozoa|parasites?|"
-                         r"microbes?|endosymbionts?|symbionts?|rickettsiae|piroplasms?|hemoparasites?|haemoparasites?)$", re.I)
+_GROUP_PATH = re.compile(r"^((human|animal|zoonotic|tick-borne|bacterial|viral|other|novel|several|various|potential)\s+)*"
+                         r"(viruses?|bacteria|bacterium|spirochetes?|microorganisms?|pathogens?|protozoa|parasites?|"
+                         r"microbes?|endosymbionts?|symbionts?|rickettsiae|piroplasms?|hemoparasites?|haemoparasites?|"
+                         r"agents?)$", re.I)
+_STAGE_WORD = re.compile(r"^(eggs?|larva[el]?|larvas|nymphs?|adults?|males?|females?|engorged females?)$", re.I)
 
 
 def clean_llm_name(x: str, facet: str = "tick_taxa") -> str:
     """Tidy an LLM name before resolving: subgenus in brackets, capitals/hyphens, and misspelt genus
     ("Heamaphysalis", "Amlyomma", "ORNITHODOROS-DENMARKI", "Hya. (Hya.) dromedarii")."""
-    x = G.S(x).strip()
+    import unicodedata
+    x = unicodedata.normalize("NFKC", G.S(x))
+    x = re.sub(r"[\u200b-\u200f\u2060\ufeff\u00ad]", "", x).strip()        # invisible characters
     x = re.sub(r"\s*\([A-Z][a-z]{0,12}\.?\)\s*", " ", x)                 # (Boophilus), (Hya.), (B.)
+    m = re.fullmatch(r"([A-Za-z]{2,6}) virus", x.strip())                       # "Cchf virus" -> "CCHFV"
+    if m and facet == "pathogens":
+        x = m.group(1).upper() + "V"
+    if re.fullmatch(r"[A-Z][a-z]{2,5}v", x) and facet == "pathogens":          # "Tbev" -> "TBEV"
+        x = x.upper()
+    m = re.fullmatch(r"([A-Z][a-z]{0,2}\.|[A-Z][a-z]+)\s+([A-Z])([a-z-]{2,})", x.strip())   # "Rh. Microplus"
+    if m:
+        x = f"{m.group(1)} {m.group(2).lower()}{m.group(3)}"
+    m = re.fullmatch(r"([A-Z][a-z]+?)(ticks?)", x.strip())                       # "Ixodesticks"
+    if m and m.group(1) in TICK_GENERA:
+        x = m.group(1)
     x = re.sub(r"\s+(spp?\.?|s\.\s?l\.|sensu lato)$", "", x)
     if re.fullmatch(r"[A-Z]{3,}[- ][A-Z]{3,}", x):                  # ORNITHODOROS-DENMARKI (not acronyms like TBEV)
         x = x.replace("-", " ").lower().capitalize()
@@ -999,14 +1017,24 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                        "study_countries": kd["study_countries"], "diseases": kd["diseases"],
                        "control_tools": kd["control_tools"]}
             if lo is not None:                       # LLM names as written -> same resolver
+                det0 = (llm or {}).get(G.short_id(r.oa_id), {}).get("detail", {})
+                pairs = {"tick_taxa": [(t["as_written"], t.get("en", "")) for t in det0.get("tick_mentions", [])],
+                         "pathogens": [(t["as_written"], t.get("en", "")) for t in det0.get("pathogens", [])],
+                         "other_organisms": [(t["as_written"], t.get("en", "")) for t in det0.get("other_organisms", [])
+                                             if t.get("kind") != "plant_source"]}
                 for f in ("tick_taxa", "pathogens", "likely_vector", "other_organisms"):
                     res = []
                     tf = {"pathogens": "pathogens", "other_organisms": "other_organisms"}.get(f, "tick_taxa")
-                    for x in lo.get(f, []):
-                        if tf == "pathogens" and _GROUP_PATH.match(G.S(x).strip()):
+                    for x, en in (pairs.get(f) or [(v, "") for v in lo.get(f, [])]):
+                        if (tf == "pathogens" and (_GROUP_PATH.match(G.S(x).strip()) or _GROUP_PATH.match(G.S(en).strip()))) \
+                                or _STAGE_WORD.match(G.S(x).strip()):
                             continue
                         x = clean_llm_name(x, tf)
                         mm = [m for m in resolver.resolve(x, "", year, cc) if m["facet"] == tf]
+                        if not mm and en and en != x:
+                            x2 = clean_llm_name(en, tf)
+                            mm = [m for m in resolver.resolve(x2, "", year, cc) if m["facet"] == tf]
+                            x = x2 if mm else x
                         named = [m["name"] for m in mm if m["name"] and m["level"] in ("species", "complex", "genus")]
                         if named:
                             res += named
@@ -1071,12 +1099,13 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         year = int(row.oa_year) if pd.notna(getattr(row, "oa_year", None)) else None
         for n in llm_names:                         # LLM names as written -> same resolver, merged with the text
             n, en = (n if isinstance(n, tuple) else (n, ""))
-            if facet == "pathogens" and (_GROUP_PATH.match(n.strip()) or _GROUP_PATH.match(G.S(en).strip())):
+            if facet == "pathogens" and (_GROUP_PATH.match(n.strip()) or _GROUP_PATH.match(G.S(en).strip())) \
+                    or _STAGE_WORD.match(n.strip()):
                 continue
             nc = clean_llm_name(n, facet)
             ms = [m for m in (resolver.resolve(nc, "", year, countries) if resolver else []) if m["facet"] == facet]
             if not ms and en and en != n and resolver:
-                ms = [m for m in resolver.resolve(en, "", year, countries) if m["facet"] == facet]
+                ms = [m for m in resolver.resolve(clean_llm_name(en, facet), "", year, countries) if m["facet"] == facet]
             named = [m for m in ms if m["name"] and m["level"] in ("species", "complex", "genus")]
             if not named and (ms or re.search(r"\bticks?\b|\bmites?\b|acari", n, re.I)):
                 continue                            # group word: informs the level, not a taxon
@@ -1280,4 +1309,101 @@ def score_pilot(path, layers: pd.DataFrame, only_edited: bool = True) -> pd.Data
         return pd.DataFrame(columns=["facet", "layer", "records", "gold_items", "precision", "recall", "f1"])
     out = pd.DataFrame(rows).sort_values(["facet", "layer"])
     print(out.to_string(index=False))
+    return out
+
+
+# --------------------------------------------------------------------------- curation of unresolved names
+_DIVISION_FACET = [  # NCBI esummary "division" -> facet
+    (r"bacteria|proteobacteria|firmicutes|actinobacteria|bacteroidetes|spirochetes|chlamydiae|tenericutes|"
+     r"cyanobacteria|viruses|phages|apicomplexans|kinetoplastids|nematodes|flatworms|protists|other eukaryotes|"
+     r"fungi|euglenozoans", "pathogens"),
+    (r"mammals|rodents|primates|birds|reptiles|amphibians|vertebrates", "hosts"),
+    (r"insects|arachnids|crustaceans|invertebrates|plants", "other_organisms"),
+]
+
+
+def _facet_from_ncbi(div: str, sci: str) -> str:
+    g = G.S(sci).split()[0] if G.S(sci) else ""
+    if g in TICK_GENERA:
+        return "tick_taxa"
+    for rx, f in _DIVISION_FACET:
+        if re.search(rx, G.S(div), re.I):
+            return f
+    return ""
+
+
+def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "pathogens", "other_organisms")) -> pd.DataFrame:
+    """Every name (any layer, or your gold list) that the resolver still cannot place, after automatic cleaning."""
+    rows = []
+    for (f, _), g in layers[layers["facet"].isin(facets)].groupby(["facet", "layer"]):
+        for items in g["items"]:
+            for x in items:
+                rows.append((f, G.S(x)))
+    seen, out = set(), []
+    for f, x in rows:
+        if (f, x) in seen or not x:
+            continue
+        seen.add((f, x))
+        if (f == "pathogens" and _GROUP_PATH.match(x)) or _STAGE_WORD.match(x):
+            continue
+        c = clean_llm_name(x, f)
+        ms = [m for m in resolver.resolve(c) if m["facet"] in (f, "ignore") and (m["name"] or m.get("kind"))]
+        if not ms and not any(m["facet"] == "ignore" for m in resolver.resolve(c)):
+            out.append({"facet": f, "found_as": x, "cleaned": c})
+    return pd.DataFrame(out, columns=["facet", "found_as", "cleaned"])
+
+
+def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
+    """One row per unresolved name with an automatic suggestion. You only fill `decision`:
+    accept (use the suggestion) | edit (your own name/facet in the edit columns) | ignore (not a taxon) | skip."""
+    q = unres.merge(ncbi.rename(columns={"query": "cleaned"}), on="cleaned", how="left").fillna("")
+    if "alternatives" not in q:
+        q["alternatives"] = ""
+    for i, r in q.iterrows():                       # homonyms (Bacillus: bacteria vs stick insects): pick the facet's one
+        alts = [a.split("|") for a in G.S(r["alternatives"]).split(";") if a.count("|") == 3]
+        fit = [a for a in alts if _facet_from_ncbi(a[1], a[0]) == r["facet"] and a[0].lower() == G.S(r["cleaned"]).lower()]
+        fit.sort(key=lambda a: a[2] in ("subgenus", "no rank", "clade"))
+        if fit:
+            q.loc[i, ["sci_name", "division", "rank", "taxid"]] = fit[0]
+            q.loc[i, "n_hits"] = len(fit)
+    q["suggested_facet"] = [_facet_from_ncbi(d, n) if t else "" for d, n, t in zip(q["division"], q["sci_name"], q["taxid"])]
+    q["suggested_name"] = q["sci_name"]
+    q["suggested_level"] = q["rank"].map(lambda r: {"species": "species", "subspecies": "species", "isolate": "species",
+                                                     "no rank": "species", "genus": "genus", "family": "family"}.get(r, r))
+    q["source"] = np.where(q["taxid"].astype(str).ne(""), "ncbi_online", "none")
+    nh = pd.to_numeric(q["n_hits"], errors="coerce").fillna(0)
+    q["auto_accept"] = q["source"].eq("ncbi_online") & nh.eq(1) & q["suggested_facet"].eq(q["facet"]) & \
+        q["sci_name"].str.lower().eq(q["cleaned"].str.lower())
+    q["decision"] = np.where(q["auto_accept"], "accept", "")
+    for c in ("edit_name", "edit_facet", "edit_level", "edit_kind", "note"):
+        q[c] = ""
+    cols = ["facet", "found_as", "cleaned", "suggested_name", "suggested_facet", "suggested_level", "division", "taxid",
+            "n_hits", "source", "auto_accept", "decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note"]
+    return q[cols].sort_values(["auto_accept", "facet", "cleaned"], ascending=[True, True, True]).reset_index(drop=True)
+
+
+def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
+    """Append accepted / edited / ignored rows to a curated-additions CSV (read by Resolver(additions=[...]))."""
+    from .taxa_lexicon import ADDITION_COLS
+    from pathlib import Path
+    q = queue.fillna("")
+    new = []
+    for r in q.itertuples():
+        dec = G.S(r.decision).strip().lower()
+        for term in {G.S(r.found_as), G.S(r.cleaned)} - {""}:
+            if dec == "accept" and r.suggested_name:
+                new.append({"term": term, "facet": r.suggested_facet or r.facet, "name": r.suggested_name,
+                            "level": r.suggested_level, "kind": "", "taxid": G.S(r.taxid), "note": "ncbi_online"})
+            elif dec == "edit" and (r.edit_name or r.edit_facet):
+                new.append({"term": term, "facet": r.edit_facet or r.facet, "name": r.edit_name or r.cleaned,
+                            "level": r.edit_level or "species", "kind": r.edit_kind, "taxid": "", "note": G.S(r.note) or "edited"})
+            elif dec == "ignore":
+                new.append({"term": term, "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "",
+                            "note": G.S(r.note) or "not a taxon"})
+    p = Path(additions_path)
+    old = pd.read_csv(p, dtype=str).fillna("") if p.exists() else pd.DataFrame(columns=ADDITION_COLS)
+    out = pd.concat([old, pd.DataFrame(new, columns=ADDITION_COLS)]).drop_duplicates(["term", "facet"], keep="last")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    out.to_csv(p, index=False)
+    print(f"{len(new)} rows added -> {p} ({len(out)} in total)")
     return out

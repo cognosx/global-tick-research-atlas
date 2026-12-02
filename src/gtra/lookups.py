@@ -734,3 +734,47 @@ def _europepmc_terms(dois: list[str]) -> pd.DataFrame:
 
 def europepmc_terms(dois) -> pd.DataFrame:
     return cached("europepmc_terms", [norm_doi(d) for d in dois], _europepmc_terms, "doi")
+
+
+# =========================================================================== #
+# NCBI Taxonomy name lookup (online fallback for names outside the lexicon)    #
+# =========================================================================== #
+def _ncbi_names(names: list[str], api_key=None) -> pd.DataFrame:
+    sess = _session()
+    base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+    rows = []
+    for k, n in enumerate(names):
+        p = {"db": "taxonomy", "term": f'"{n}"[All Names]', "retmode": "json", "tool": "gtra", "email": EMAIL}
+        if api_key:
+            p["api_key"] = api_key
+        j = _get_json(sess, base + "esearch.fcgi", params=p)
+        if j is None:
+            _fail([n])
+            continue
+        ids = (j.get("esearchresult", {}) or {}).get("idlist", []) if isinstance(j, dict) else []
+        row = {"query": n, "n_hits": len(ids), "taxid": "", "sci_name": "", "rank": "", "division": "", "common": "",
+               "alternatives": ""}
+        if ids:
+            q = {"db": "taxonomy", "id": ",".join(ids[:5]), "retmode": "json", "tool": "gtra", "email": EMAIL}
+            if api_key:
+                q["api_key"] = api_key
+            s = _get_json(sess, base + "esummary.fcgi", params=q) or {}
+            res = s.get("result", {}) if isinstance(s, dict) else {}
+            cands = [res[u] for u in res.get("uids", []) if u in res]
+            exact = [c for c in cands if S(c.get("scientificname")).lower() == n.lower()] or cands
+            exact.sort(key=lambda c: S(c.get("rank")) in ("subgenus", "no rank", "clade"))     # genus/species first
+            best = exact[0] if exact else {}
+            row["alternatives"] = ";".join(f"{S(c.get('scientificname'))}|{S(c.get('division'))}|{S(c.get('rank'))}|"
+                                           f"{S(c.get('uid') or c.get('taxid'))}" for c in cands)
+            row.update(taxid=S(best.get("uid") or best.get("taxid")), sci_name=S(best.get("scientificname")),
+                       rank=S(best.get("rank")), division=S(best.get("division")), common=S(best.get("commonname")))
+        rows.append(row)
+        time.sleep(0.12 if api_key else 0.4)
+        if k % 50 == 0:
+            print(f"  [ncbi names] {k + 1:,}/{len(names):,}", file=sys.stderr)
+    return pd.DataFrame(rows, columns=["query", "n_hits", "taxid", "sci_name", "rank", "division", "common", "alternatives"])
+
+
+def ncbi_names(names, api_key=None) -> pd.DataFrame:
+    """NCBI Taxonomy esearch [All Names] + esummary for each name (cached)."""
+    return cached("ncbi_names", list(dict.fromkeys(S(n) for n in names if S(n))), lambda ks: _ncbi_names(ks, api_key), "query")

@@ -1,0 +1,22 @@
+term,facet,name,level,kind,taxid,note
+CCHF virus,pathogens,Crimean-Congo hemorrhagic fever virus,species,,,variant of CCHFV
+TBE virus,pathogens,Tick-borne encephalitis virus,species,,,variant of TBEV
+SFTS virus,pathogens,Severe fever with thrombocytopenia syndrome virus,species,,,variant of SFTSV
+Kyasanur forest,pathogens,Kyasanur Forest disease virus,species,,,name cut short
+Kyasanur forest disease virus,pathogens,Kyasanur Forest disease virus,species,,,
+Q fever pathogen,pathogens,Coxiella burnetii,species,,,Q fever agent
+Q fever agent,pathogens,Coxiella burnetii,species,,,
+Rickettsia mendelii,pathogens,Candidatus Rickettsia mendelii,species,,1628622,Candidatus species
+R. mendelii,pathogens,Candidatus Rickettsia mendelii,species,,1628622,Candidatus species
+Rickettsia jiangxinensis,pathogens,Rickettsia jiangxinensis,species,,,novel species not in NCBI dump
+R. jiangxinensis,pathogens,Rickettsia jiangxinensis,species,,,novel species not in NCBI dump
+Francisella-like endosymbiont,pathogens,Francisella-like endosymbiont,unspecified,,,symbiont group (FLE)
+Francisella-like endosymbionts,pathogens,Francisella-like endosymbiont,unspecified,,,symbiont group (FLE)
+Coxiella-like endosymbiont,pathogens,Coxiella-like endosymbiont,unspecified,,,symbiont group (CLE)
+Coxiella-like endosymbionts,pathogens,Coxiella-like endosymbiont,unspecified,,,symbiont group (CLE)
+Ehrlichia-like,pathogens,Ehrlichia,genus,,,"-like organism, genus level"
+pigeon ticks,tick_taxa,Argas reflexus,species,,,
+Taubenzecken,tick_taxa,Argas reflexus,species,,,German: pigeon ticks
+IRS3,ignore,,,,,"tick protein (Ixodes ricinus serpin), not an organism"
+human pathogens,ignore,,,,,group word
+animal pathogens,ignore,,,,,group word

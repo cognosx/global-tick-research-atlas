@@ -77,9 +77,9 @@ STOP_COMMON = {"turkey", "guinea", "jersey", "java", "chad", "niger", "georgia",
 CURATED = [
     # group words -> unspecified / family
     (r"ticks?|zecken?|carrapatos?|garrapatas?|tiques?|kleszcz[ea]?|kleszczy|teek|zecche|zecca|"
-     r"клещ[а-я]*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt[a-z]*|klíšť[a-z]*|kullancs[a-z]*|fästing[a-z]*|flått[a-z]*",
+     r"клещ[а-я]*|кліщ\w*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt\w*|klíšť\w*|klisť\w*|kullancs\w*|fästing\w*|flått\w*",
      "tick_taxa", "unspecified", "Ixodida", "", ""),
-    (r"マダニ|蜱虫?|硬蜱|참진드기", "tick_taxa", "unspecified", "Ixodida", "", ""),
+    (r"マダニ|蜱虫?|硬蜱|참진드기|진드기류", "tick_taxa", "unspecified", "Ixodida", "", ""),
     (r"hard ticks?|ixodids?|ixodid ticks?|schildzecken|carrapatos duros|garrapatas duras|tiques dures|zecche dure",
      "tick_taxa", "family", "Ixodidae", "", ""),
     (r"soft ticks?|argasids?|argasid ticks?|lederzecken|carrapatos moles|garrapatas blandas|tiques molles|zecche molli",
@@ -157,7 +157,9 @@ CURATED = [
     (r"cowdria ruminantium", "pathogens", "species", "Ehrlichia ruminantium", "", ""),
     (r"african swine fever virus|asfv", "pathogens", "species", "African swine fever virus", "", ""),
 ]
-_CUR = [(re.compile(rf"(?<![\w-])(?:{t})(?![\w-])", re.I), f, lev, to, cand, rule) for t, f, lev, to, cand, rule in CURATED]
+_CJK = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")
+_CUR = [(re.compile(t if _CJK.search(t) else rf"(?<![\w-])(?:{t})(?![\w-])", re.I), f, lev, to, cand, rule)
+        for t, f, lev, to, cand, rule in CURATED]      # CJK has no word boundaries: match anywhere
 
 # taxonomic rules that depend on year, place or wording: (accepted name, condition, new name, level, note)
 RULES = [
@@ -291,10 +293,47 @@ def _genus_of(t, parent, rank, sci):
 
 
 # ----------------------------------------------------------------------------------------- resolve
+ADDITIONS_REPO = Path(__file__).resolve().parents[2] / "data" / "lexicon" / "curated_additions.csv"
+ADDITION_COLS = ["term", "facet", "name", "level", "kind", "taxid", "note"]
+
+
+def load_additions(paths=None) -> pd.DataFrame:
+    """Curated additions: the repo file plus any local files (e.g. on Drive). facet "ignore" = not a taxon."""
+    frames = []
+    for p in [ADDITIONS_REPO] + [Path(x) for x in (paths or [])]:
+        if Path(p).exists():
+            frames.append(pd.read_csv(p, dtype=str).fillna(""))
+    if not frames:
+        return pd.DataFrame(columns=ADDITION_COLS)
+    a = pd.concat(frames).reindex(columns=ADDITION_COLS).fillna("")
+    a = a[a["term"].str.strip().ne("")]
+    return a.drop_duplicates(["term", "facet"], keep="last")
+
+
+def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
+    if add.empty:
+        return lex.iloc[0:0]
+    by_name = lex[lex["cls"] == "scientific name"].drop_duplicates("accepted").set_index("accepted")
+    rows = []
+    for r in add.itertuples():
+        hit = by_name.loc[r.name] if r.name in by_name.index else None
+        rows.append({"key": _key(r.term), "name": r.term,
+                     "taxid": int(r.taxid) if str(r.taxid).isdigit() else (int(hit["taxid"]) if hit is not None else None),
+                     "facet": r.facet, "cls": "curated", "rank": r.level or (hit["rank"] if hit is not None else ""),
+                     "level": r.level or (hit["level"] if hit is not None else "species"),
+                     "accepted": r.name, "display": r.name,
+                     "genus": (hit["genus"] if hit is not None else (r.name.split()[0] if r.name else "")),
+                     "host_group": r.kind or (hit["host_group"] if hit is not None else "")})
+    return pd.DataFrame(rows)
+
+
 class Resolver:
     """resolve(title, abstract, year, countries) -> list of mention dicts."""
 
-    def __init__(self, lex: pd.DataFrame):
+    def __init__(self, lex: pd.DataFrame, additions=None):
+        add = additions if isinstance(additions, pd.DataFrame) else load_additions(additions)
+        if len(add):
+            lex = pd.concat([lex, _additions_as_lex(add, lex)], ignore_index=True)
         self.lex = lex
         self.by_key: dict[str, list[dict]] = {}
         for r in lex.to_dict("records"):
@@ -336,7 +375,7 @@ class Resolver:
             elif e.get("rank") == "subgenus" and e.get("genus"):
                 e["display"], e["level"] = e["genus"], "genus"
         return {"facet": facet, "as_written": written, "start": start, "name": name or e.get("display", e.get("accepted", "")),
-                "taxid": int(e["taxid"]) if e.get("taxid") is not None else None, "rank": e.get("rank", ""),
+                "taxid": int(e["taxid"]) if e.get("taxid") is not None and pd.notna(e.get("taxid")) else None, "rank": e.get("rank", ""),
                 "level": level or e.get("level", ""), "method": method, "candidates": cands,
                 "genus": e.get("genus", ""), "host_group": e.get("host_group", "") if facet == "hosts" else "",
                 "kind": e.get("host_group", "") if facet == "other_organisms" else "", "note": note}
@@ -404,13 +443,17 @@ class Resolver:
                 i += 1
                 continue
             n, a, b, written, ok = hit
+            if any(c["facet"] == "ignore" for c in ok):
+                taken.append((a, b))
+                i += n
+                continue
             if ok[0]["facet"] == "hosts" and re.match(
                     r"\s*(and (animal|human|veterinary) )?(pathogens?|health|medicine|diseases?|activit\w*|impacts?|factors|"
                     r"influences?|interventions?|populations? growth|societ\w*|risk)\b", txt[b:b + 40], re.I) \
                     and written.lower() in ("human", "humans", "animal", "animals", "veterinary"):
                 i += n
                 continue                       # "human pathogens", "human health": not a host studied
-            ok.sort(key=lambda c: (c["cls"] != "scientific name", c["facet"] != "tick_taxa"))
+            ok.sort(key=lambda c: (c["cls"] != "curated", c["cls"] != "scientific name", c["facet"] != "tick_taxa"))
             e = ok[0]
             method = {"scientific name": "scientific", "synonym": "synonym", "equivalent name": "synonym",
                       "acronym": "acronym"}.get(e["cls"], "common_name")

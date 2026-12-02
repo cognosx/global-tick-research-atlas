@@ -107,7 +107,7 @@ print(f"author keywords: {(sample['kw_author'] != '').sum()} of {len(sample)} re
 # 5b · Taxon lexicon from NCBI Taxonomy (built once, ~1 min; saved on Drive) + resolver
 LEX = PRE / "lexicon" / "taxa_lexicon.parquet"
 lex = TX.load_or_build(LEX, "/content/ncbi_taxdump")
-resolver = TX.Resolver(lex)
+resolver = TX.Resolver(lex, additions=[PRE / "lexicon" / "curated_additions_local.csv"])
 print(f"{len(lex):,} names | by facet:", lex["facet"].value_counts().to_dict())
 for t in ["Boophilus microplus on cattle", "Deer ticks and hard ticks", "Hy. dromedarii on camels", "carrapato-do-boi"]:
     print(" ", t, "->", [(m["name"] or "?", m["level"], m["method"]) for m in resolver.resolve(t, "", 2010, ["USA"]) if m["facet"] == "tick_taxa"])
@@ -162,11 +162,34 @@ res = E.score_pilot(OUT_E / "entities_pilot_sheet_v4.xlsx", layers)
 res.to_csv(OUT_E / "pilot_scores_v4.csv", index=False)
 res
 
-# 9 · Tick names in your gold list that the lexicon cannot resolve (to add to the curated list)
-c = pd.read_excel(OUT_E / "entities_pilot_sheet_v4.xlsx", sheet_name="coding").fillna("")
-names = sorted({x.strip() for s in c.loc[c["facet"].isin(["tick_taxa", "pathogens"])].iloc[:, 6] for x in str(s).split(";") if x.strip()})
-miss = [n for n in names if not any(m["name"] for m in resolver.resolve(n))]
-print(len(miss), "of", len(names), "names not resolved:", miss[:40])
+# 9 · Names no layer could place -> automatic cleaning -> NCBI online (cached) -> a short review list
+#     Cleaning is automatic: capitals (Tbev -> TBEV), invisible characters, "Rh. Microplus", glued words,
+#     the LLM's English form ("Taubenzecken" -> pigeon ticks), stage and group words, curated additions.
+#     NCBI: a unique exact match in the right group (bacteria/viruses/... -> pathogens) is accepted automatically.
+ADD_LOCAL = PRE / "lexicon" / "curated_additions_local.csv"          # your decisions, on Drive
+resolver = TX.Resolver(lex, additions=[ADD_LOCAL])                 # repo list + your local list
+src = layers
+sheet = OUT_E / "entities_pilot_sheet_v4.xlsx"
+if sheet.exists():                                                  # also your gold column, once coded
+    g = pd.read_excel(sheet, sheet_name="coding").fillna("")
+    g = g[g["facet"].isin(["tick_taxa", "pathogens", "other_organisms"])]
+    src = pd.concat([layers, pd.DataFrame({"record_no": g["record_no"], "oa_id": g["oa_id"], "facet": g["facet"],
+                     "layer": "gold", "items": g.iloc[:, 6].map(lambda s: [x.strip() for x in str(s).split(";") if x.strip()])})])
+unres = E.unresolved_names(src, resolver)
+ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
+queue = E.curation_queue(unres, ncbi)
+QUEUE = OUT_E / "names_to_review.xlsx"
+queue.to_excel(QUEUE, index=False)
+print(f"{len(unres)} names unresolved | {int(queue['auto_accept'].sum())} accepted from NCBI automatically | "
+      f"{int((queue['decision'] == '').sum())} for you in {QUEUE.name}")
+print("decision: accept (suggestion) | edit (fill edit_name / edit_facet / edit_level) | ignore (not a taxon) | empty = later")
+queue[queue["decision"] == ""][["facet", "found_as", "suggested_name", "suggested_facet", "division"]]
+
+# 9b · After reviewing names_to_review.xlsx: save the decisions; they resolve automatically in every later run
+#      (and in the full-corpus run). Send me curated_additions_local.csv to add them to the shared repo list.
+queue = pd.read_excel(QUEUE).fillna("")
+E.apply_curation(queue, ADD_LOCAL)
+resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 
 # **Decision rule (from the design):** a facet goes to the full corpus with the cheapest layer whose
 # precision ≥ 0.90 and recall ≥ 0.80; otherwise the LLM layer, or dictionary + LLM union. Write the decision in `docs/decisions.md`.
