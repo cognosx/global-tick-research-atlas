@@ -220,3 +220,7 @@ Every threshold and scope choice, with date and reason. Newest first.
   table had no host species (0/299). Now the LLM's `hosts_written` feed the host taxa: 196 studied host entries,
   host species/genus in 114 papers (groups in 165). Group words ("rodents", "febrile patients") add their group;
   breeds ("Holstein cows") keep their name with the species group and level "breed". No new LLM run needed.
+- Host breeds / local names with no group ("Nelore", "Gyr", "Collies") go to the names step (`need = host_group`):
+  the LLM gives the host group and, when clear, the species (Nelore -> Bos indicus, cattle; Collies -> Canis lupus
+  familiaris, dogs); the species is accepted only if the lexicon confirms it; stored once in the local curated list.
+  Names prompt v4 (`gtra-names-v4`).

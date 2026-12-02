@@ -319,3 +319,11 @@ def test_host_written_words():
         elif re.search(E.HOSTS["humans"], t["name"], re.I):
             grp.add("humans")
     assert [t["name"] for t in keep] == ["Holstein cows", "Apodemus flavicollis"] and "humans" in grp
+
+
+def test_names_validate_host_group():
+    o = E.names_validate({"kind": "host", "corrected_name": "Bos indicus", "level": "species", "host_group": "Cattle",
+                          "reason": "breed"})
+    assert o["host_group"] == "cattle"
+    assert E.names_validate({"kind": "host", "host_group": "unicorns"})["host_group"] == ""
+    assert "host_group" in E.NAMES_PROMPT and E.NAMES_VERSION == "gtra-names-v4"

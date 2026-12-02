@@ -1811,6 +1811,7 @@ def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
         q["need"], q["known_as"] = "name", ""
     kind_only = q["need"].eq("kind")              # the name is known; only its kind is missing
     q.loc[kind_only, "auto_accept"] = False
+    q.loc[q["need"].eq("host_group"), "auto_accept"] = False
     q.loc[kind_only, ["suggested_name", "suggested_facet", "source"]] = \
         q.loc[kind_only, ["known_as"]].assign(f="other_organisms", s="lexicon").values
     q["decision"] = np.where(q["auto_accept"], "accept", "")
@@ -1861,7 +1862,7 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- LLM help for unresolved names
-NAMES_VERSION = "gtra-names-v3"     # v3: kind judged from the record title
+NAMES_VERSION = "gtra-names-v4"     # v4: host group for breeds / local host names
 ORGANISM_KINDS = ["mite", "flea", "louse", "mosquito", "sand_fly", "biting_midge", "black_fly", "tsetse_fly",
                   "ked_louse_fly", "other_fly", "true_bug", "bee_wasp_ant", "other_insect", "spider", "scorpion",
                   "other_arthropod", "free_living_worm", "helminth", "biocontrol_fungus", "biocontrol_nematode", "biocontrol_other",
@@ -1883,11 +1884,14 @@ Return for each item:
   endoparasites of a bird -> helminth; "Nematoda" in a soil-fauna study -> free_living_worm), also for group names ("aphids" -> other_insect,
   "earthworms" -> free_living_worm, "wasps" -> bee_wasp_ant), from: {", ".join(ORGANISM_KINDS)}; "" if not an organism.
   Vertebrates (birds, coyotes, fish...) -> vertebrate. Microbes -> bacteria / virus / protozoa / fungus.
+- host_group: for a vertebrate host (also a breed or local name), its group from: {", ".join(HOSTS)}; "" otherwise.
+  A breed or local name gets the species as corrected_name when it is clear ("Nelore" -> "Bos indicus",
+  "Holstein cows" -> "Bos taurus", "Collies" -> "Canis lupus familiaris", "Fulbe ewes" -> "Ovis aries").
 - en: English form of the name if it is in another language ("klíšťata" -> "ticks", "blechy" -> "fleas").
 - reason: max 20 words.
 Group names of organisms are information: classify them (kind group_word) but always give organism_kind.
 Return ONLY a JSON array, one object per item, same order, with keys: i, kind, corrected_name, level, tick_borne,
-organism_kind, en, reason"""
+organism_kind, host_group, en, reason"""
 
 
 def names_message(batch: list[dict]) -> str:
@@ -1906,7 +1910,26 @@ def names_validate(o: dict) -> dict | None:
     return {"kind": k if k in NAME_KINDS else "unknown", "corrected_name": G.S(o.get("corrected_name")).strip()[:150],
             "level": lv if lv in TICK_LEVELS else "", "tick_borne": tb if tb in ("yes", "tick_associated", "no") else "",
             "organism_kind": ok if ok in ORGANISM_KINDS else "", "en": G.S(o.get("en")).strip()[:100],
+            "host_group": hg if (hg := G.S(o.get("host_group")).strip().lower()) in HOSTS else "",
             "reason": G.S(o.get("reason"))[:200]}
+
+
+def hosts_without_group(records: list[dict], sample: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Host names kept from the LLM but with no group ("Nelore", "Gyr", "Collies") -> rows for the names step
+    (need = host_group), plus pseudo layer rows so name_contexts finds a title for each."""
+    rno = dict(zip(sample["oa_id"].map(G.short_id), sample["record_no"])) if "record_no" in sample else {}
+    rows, lay, seen = [], [], set()
+    for j in records:
+        for t in j.get("hosts", {}).get("taxa", []):
+            n = G.S(t.get("name"))
+            if n and not t.get("host_group") and t.get("role") != "mentioned":
+                lay.append({"record_no": rno.get(G.short_id(j["oa_id"])), "oa_id": j["oa_id"], "facet": "hosts",
+                            "layer": "llm", "items": [n]})
+                if n not in seen:
+                    seen.add(n)
+                    rows.append({"facet": "hosts", "found_as": n, "cleaned": n, "need": "host_group", "known_as": ""})
+    return (pd.DataFrame(rows, columns=["facet", "found_as", "cleaned", "need", "known_as"]),
+            pd.DataFrame(lay, columns=["record_no", "oa_id", "facet", "layer", "items"]))
 
 
 def name_contexts(unres: pd.DataFrame, layers: pd.DataFrame, sample: pd.DataFrame) -> pd.DataFrame:
@@ -1949,6 +1972,17 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
         if o.get("organism_kind") in _MICROBE_KINDS and r["facet"] == "other_organisms" and not r["decision"]:
             o = dict(o, kind="pathogen_or_microbe")   # a microbe is never an "other organism"
         if r["decision"]:
+            continue
+        if G.S(r.get("need")) == "host_group":   # a breed / local host name: group (+ species when clear)
+            if o.get("host_group"):
+                sp = clean_llm_name(o.get("corrected_name"), "hosts") if o.get("corrected_name") else ""
+                ms = [m for m in resolver.resolve_name(sp) if m["facet"] == "hosts" and m["name"]] if sp else []
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = [
+                    "edit", ms[0]["name"] if ms else r["cleaned"], "hosts", ms[0]["level"] if ms else "breed",
+                    o["host_group"]]
+                q.loc[i, ["verified_by", "note"]] = ["lexicon" if ms else "llm_kind",
+                                                     f"host group by the LLM{' + species confirmed' if ms else ''}: "
+                                                     f"{o['reason']}"]
             continue
         if G.S(r.get("need")) == "kind":         # known name, kind estimated by the LLM from the record title
             if o.get("organism_kind"):

@@ -179,6 +179,7 @@ res
 #     NCBI: a unique exact match in the right group (bacteria/viruses/... -> pathogens) is accepted automatically.
 #     Known organisms WITHOUT a kind (Nematoda, Platyhelminthes...) also go to the LLM, which judges the kind from
 #     the record title (worms of a bird -> helminth; soil fauna -> free_living_worm); stored once in your list.
+#     Host breeds / local names without a group get their group (+ species when clear) the same way.
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"          # your decisions, on Drive
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])                 # repo list + your local list
 src = layers
@@ -189,6 +190,12 @@ if sheet.exists():                                                  # also your 
     src = pd.concat([layers, pd.DataFrame({"record_no": g["record_no"], "oa_id": g["oa_id"], "facet": g["facet"],
                      "layer": "gold", "items": g.iloc[:, 6].map(lambda s: [x.strip() for x in str(s).split(";") if x.strip()])})])
 unres = E.unresolved_names(src, resolver)
+# host names kept from the LLM without a group ("Nelore", "Gyr", "Collies"): the LLM gives the group and,
+# when clear, the species (Nelore -> Bos indicus, cattle); saved once in your list by 9b
+priv = OUT_E / "pilot_entities_v11_private.jsonl"
+if priv.exists():
+    hu, hl = E.hosts_without_group([json.loads(l) for l in open(priv)], sample)
+    unres, src = pd.concat([unres, hu], ignore_index=True), pd.concat([src, hl], ignore_index=True)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
 queue = E.curation_queue(unres, ncbi)
 # LLM step: for names NCBI could not settle, gpt-6-luna proposes kind (organism / protein / group word...), a corrected
