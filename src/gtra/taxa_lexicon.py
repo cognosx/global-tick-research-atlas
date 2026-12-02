@@ -29,7 +29,7 @@ import pandas as pd
 from . import screen_llm as G
 
 TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
-LEXICON_VERSION = "2026-12-02"      # bump when build rules change; the saved lexicon is rebuilt
+LEXICON_VERSION = "2026-12-02b"      # bump when build rules change; the saved lexicon is rebuilt
 
 ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "tick_taxa": [6935],                                           # Ixodida
@@ -38,12 +38,14 @@ ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "hosts": [40674, 8782, 8504, 8459, 1294634, 8292],             # mammals, birds, reptiles, amphibians
     # other arthropods and biocontrol organisms (ticks inside Acari stay in tick_taxa: assigned first)
     "other_organisms": [6933, 7509, 85819, 7147, 30078, 70999, 6893, 6855, 5529, 5581, 45234, 291363, 150366,
-                        34507, 37861],
+                        34507, 37861, 7399, 7524, 7041, 7088, 30001, 6340, 6231, 6157],
 }
 OTHER_ANCHORS = [  # nearest ancestor wins -> kind
     (7157, "mosquito"), (7198, "sand_fly"), (41819, "biting_midge"), (7190, "black_fly"), (81710, "ked_louse_fly"),
     (7392, "tsetse_fly"), (7147, "other_fly"), (7509, "flea"), (85819, "louse"), (30078, "true_bug"),
-    (70999, "true_bug"), (6893, "spider"), (6855, "scorpion"), (6933, "mite"),
+    (70999, "true_bug"), (6893, "spider"), (6855, "scorpion"), (6933, "mite"), (7399, "bee_wasp_ant"), (7524, "other_insect"),
+    (7041, "other_insect"), (7088, "other_insect"), (30001, "other_arthropod"), (6340, "worm"), (6231, "helminth"),
+    (6157, "helminth"),
     (5529, "biocontrol_fungus"), (5581, "biocontrol_fungus"), (45234, "biocontrol_fungus"),
     (291363, "biocontrol_fungus"), (150366, "biocontrol_fungus"), (34507, "biocontrol_nematode"),
     (37861, "biocontrol_nematode")]
@@ -77,7 +79,7 @@ STOP_COMMON = {"turkey", "guinea", "jersey", "java", "chad", "niger", "georgia",
 CURATED = [
     # group words -> unspecified / family
     (r"ticks?|zecken?|carrapatos?|garrapatas?|tiques?|kleszcz[ea]?|kleszczy|teek|zecche|zecca|"
-     r"клещ[а-я]*|кліщ\w*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt\w*|klíšť\w*|klisť\w*|kullancs\w*|fästing\w*|flått\w*",
+     r"клещ[а-я]*|кліщ\w*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt\w*|klíšť\w*|klisť\w*|klist\w*|kullancs\w*|fästing\w*|flått\w*",
      "tick_taxa", "unspecified", "Ixodida", "", ""),
     (r"マダニ|蜱虫?|硬蜱|참진드기|진드기류", "tick_taxa", "unspecified", "Ixodida", "", ""),
     (r"hard ticks?|ixodids?|ixodid ticks?|schildzecken|carrapatos duros|garrapatas duras|tiques dures|zecche dure",
@@ -128,19 +130,31 @@ CURATED = [
     (r"wood ticks?", "tick_taxa", "unspecified", "", "Dermacentor variabilis;Dermacentor andersoni;Ixodes ricinus",
      "USA,CAN=Dermacentor variabilis"),
     # other arthropods: group words in several languages ("kind:" = no single taxon, only the kind)
-    (r"mites?|acariens?|milben?|ácaros?|acari mites|acarids?", "other_organisms", "unspecified", "kind:mite", "", ""),
+    (r"mites?|acariens?|milben?|ácaros?|acari mites|acarids?|roztoč\w*|roztoc\w*", "other_organisms", "unspecified", "kind:mite", "", ""),
     (r"chiggers?|trombiculids?|harvest mites?", "other_organisms", "unspecified", "kind:mite", "", ""),
-    (r"fleas?|puces?|flöhe|pulgas?|pulci", "other_organisms", "unspecified", "kind:flea", "", ""),
+    (r"fleas?|puces?|flöhe|pulgas?|pulci|blech\w*|blch\w*", "other_organisms", "unspecified", "kind:flea", "", ""),
     (r"lice|louse|poux|läuse|piojos?|piolhos?|pidocchi", "other_organisms", "unspecified", "kind:louse", "", ""),
-    (r"mosquito(e)?s?|moustiques?|stechmücken|zanzare|pernilongos?", "other_organisms", "unspecified", "kind:mosquito", "", ""),
+    (r"mosquito(e)?s?|moustiques?|stechmücken|zanzare|pernilongos?|komár\w*|komar\w*", "other_organisms", "unspecified", "kind:mosquito", "", ""),
     (r"sand ?fl(y|ies)|phlebotomines?|phlébotomes?|flebotom[ií]neos?", "other_organisms", "unspecified", "kind:sand_fly", "", ""),
     (r"(biting )?midges?|culicoides", "other_organisms", "unspecified", "kind:biting_midge", "", ""),
     (r"black ?fl(y|ies)|simuliids?", "other_organisms", "unspecified", "kind:black_fly", "", ""),
     (r"tsetse( fl(y|ies))?", "other_organisms", "unspecified", "kind:tsetse_fly", "", ""),
     (r"keds?|louse ?fl(y|ies)|hippoboscids?", "other_organisms", "unspecified", "kind:ked_louse_fly", "", ""),
-    (r"(stable|horse|house|blow|bot|horn) ?fl(y|ies)|flies|mouches|fliegen|moscas", "other_organisms", "unspecified", "kind:other_fly", "", ""),
+    (r"(stable|house|blow|bot|horn) ?fl(y|ies)|flies|mouches|fliegen|moscas|mouch\w*", "other_organisms", "unspecified", "kind:other_fly", "", ""),
     (r"bed ?bugs?|kissing bugs?|triatomines?|barbeiros?|vinchucas?", "other_organisms", "unspecified", "kind:true_bug", "", ""),
-    (r"spiders?|araignées?|aranhas?|arañas?", "other_organisms", "unspecified", "kind:spider", "", ""),
+    (r"spiders?|araignées?|aranhas?|arañas?|pavouci|pavouk\w*", "other_organisms", "unspecified", "kind:spider", "", ""),
+    (r"wasps?|hornets?|bees?|honey ?bees?|bumble ?bees?|ants?|hymenopter\w*|guêpes?|frelons?|abeilles?|fourmis|"
+     r"wespen?|hornissen?|bienen?|ameisen?|vespas?|abelhas?|formigas?|avispas?|abejas?|hormigas?|"
+     r"vosy|sršn\w*|srsn\w*|včel\w*|vcel\w*|mravenc\w*", "other_organisms", "unspecified", "kind:bee_wasp_ant", "", ""),
+    (r"springtails?|collembolans?|collembola|chvostoskok\w*", "other_organisms", "unspecified", "kind:other_arthropod", "", ""),
+    (r"aphids?|beetles?|moths?|butterfl(y|ies)|cockroach(es)?|grasshoppers?|"
+     r"pucerons?|coléoptères?|blattes?|blattodea|mšic\w*|brouc\w*", "other_organisms", "unspecified", "kind:other_insect", "", ""),
+    (r"earthworms?|worms?|annelids?|lombrics?|regenwürmer|minhocas?|lombrices?|žížal\w*|zizal\w*|červ\w*",
+     "other_organisms", "unspecified", "kind:worm", "", ""),
+    (r"helminths?|helminthes|nematodes?|roundworms?|tapeworms?|flukes?|filari(ae|al worms?)|cestodes?|trematodes?",
+     "other_organisms", "unspecified", "kind:helminth", "", ""),
+    (r"horse ?fl(y|ies)|tabanids?|ovád\w*|ovad\w*|bremsen?|taons?|mutucas?|tábanos?", "other_organisms", "unspecified",
+     "kind:other_fly", "", ""),
     (r"scorpions?|escorpi[oõ]n?es?|skorpione?", "other_organisms", "unspecified", "kind:scorpion", "", ""),
     (r"entomopathogenic (fungi|fungus)|fungos entomopatogênicos|hongos entomopatógenos", "other_organisms", "unspecified", "kind:biocontrol_fungus", "", ""),
     (r"entomopathogenic nematodes?", "other_organisms", "unspecified", "kind:biocontrol_nematode", "", ""),

@@ -502,8 +502,10 @@ Return for each record:
 - pathogens: microorganisms detected, studied or tested: [{{"as_written","en"}}]. Not biocontrol agents, not background.
 - other_organisms: organisms studied that are NOT ticks, pathogens or vertebrate hosts: [{{"as_written","en","kind"}}],
   kind from: mite, flea, louse, mosquito, sand_fly, biting_midge, black_fly, tsetse_fly, ked_louse_fly, other_fly,
-  true_bug, spider, scorpion, other_arthropod, biocontrol_fungus, biocontrol_nematode, biocontrol_other,
+  true_bug, bee_wasp_ant, other_insect, spider, scorpion, other_arthropod, worm (earthworms and other free-living worms),
+  helminth (parasitic worms), biocontrol_fungus, biocontrol_nematode, biocontrol_other,
   plant_source (plant used for an extract or essential oil), other.
+  Group names count too ("aphids", "earthworms", "wasps"): give them with their kind.
 - hosts_written: hosts sampled or studied: [{{"as_written","en"}}]; hosts: groups from: {", ".join(HOSTS)}.
 - diseases: diseases studied: [{{"as_written","en"}}].
 - study_countries: ISO 3166 alpha-3 codes WHERE the study was done or samples came from (not affiliations).
@@ -784,7 +786,7 @@ def llm_validate_v5(o: dict) -> dict | None:
 
 
 # =========================================================================== v6: regions, scope, several periods
-ENTITY_VERSION_V6 = "gtra-entities-pilot-v6"
+ENTITY_VERSION_V6 = "gtra-entities-pilot-v7"     # v7: more organism kinds; group names kept
 SCOPES = ["local", "national", "multi_country", "regional", "global", "not_applicable"]
 REGION_TYPES = ["continent", "un_subregion", "biogeographic", "economic_political", "named_area", "global"]
 _REGIONS_PROMPT = f"""- study_regions: areas larger than one country (or crossing borders) where the study was done or that its data
@@ -1364,7 +1366,8 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
     from .taxa_lexicon import OTHER_KINDS
     lists = {"hosts (groups)": list(HOSTS), "control_tools": list(CONTROL), "methods": METHODS,
              "tick_level": TICK_LEVELS, "tick_stage": TICK_STAGES, "tick_material": TICK_MATERIAL,
-             "other_kinds": OTHER_KINDS + ["other_arthropod", "biocontrol_other", "plant_source", "other"],
+             "other_kinds": sorted(set(OTHER_KINDS) | {"other_arthropod", "other_insect", "bee_wasp_ant", "worm", "helminth",
+                                                        "biocontrol_other", "plant_source", "other"}),
              "habitat": HABITATS, "control_outcome": CONTROL_OUTCOMES, "lab_techniques": LAB_TECHNIQUES,
              "one_health": ONE_HEALTH, "driver_categories": DRIVER_CATEGORIES_V5, "driver outcomes": DRIVER_OUTCOMES,
              "driver direction": DRIVER_DIRECTIONS, "driver evidence": DRIVER_EVIDENCE,
@@ -1419,8 +1422,9 @@ def score_pilot(path, layers: pd.DataFrame, only_edited: bool = True) -> pd.Data
 # --------------------------------------------------------------------------- curation of unresolved names
 _DIVISION_FACET = [  # NCBI esummary "division" -> facet
     (r"bacteria|proteobacteria|firmicutes|actinobacteria|bacteroidetes|spirochetes|chlamydiae|tenericutes|"
-     r"cyanobacteria|viruses|phages|apicomplexans|kinetoplastids|nematodes|flatworms|protists|other eukaryotes|"
+     r"cyanobacteria|viruses|phages|apicomplexans|kinetoplastids|protists|other eukaryotes|"
      r"fungi|euglenozoans", "pathogens"),
+    (r"nematodes|flatworms|annelids", "other_organisms"),
     (r"mammals|rodents|primates|birds|reptiles|amphibians|vertebrates", "hosts"),
     (r"insects|arachnids|crustaceans|invertebrates|plants", "other_organisms"),
 ]
@@ -1520,7 +1524,11 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- LLM help for unresolved names
-NAMES_VERSION = "gtra-names-v1"
+NAMES_VERSION = "gtra-names-v2"
+ORGANISM_KINDS = ["mite", "flea", "louse", "mosquito", "sand_fly", "biting_midge", "black_fly", "tsetse_fly",
+                  "ked_louse_fly", "other_fly", "true_bug", "bee_wasp_ant", "other_insect", "spider", "scorpion",
+                  "other_arthropod", "worm", "helminth", "biocontrol_fungus", "biocontrol_nematode", "biocontrol_other",
+                  "plant_source", "bacteria", "virus", "protozoa", "fungus", "other"]
 NAME_KINDS = ["tick", "pathogen_or_microbe", "other_organism", "host", "protein_or_gene", "group_word", "life_stage",
               "place", "not_a_name", "unknown"]
 NAMES_PROMPT = f"""You help clean organism names extracted from tick research records. For each item you get the name
@@ -1534,8 +1542,13 @@ Return for each item:
 - level: species | complex | genus | family | unspecified
 - tick_borne: "yes" (known tick-borne or tick-transmitted), "tick_associated" (found in ticks, role unknown: tick
   viruses, symbionts), "no" (not transmitted by ticks), or "" if not a microorganism.
+- organism_kind: your best estimate of what kind of organism it is, also for group names ("aphids" -> other_insect,
+  "earthworms" -> worm, "wasps" -> bee_wasp_ant), from: {", ".join(ORGANISM_KINDS)}; "" if not an organism.
+- en: English form of the name if it is in another language ("klíšťata" -> "ticks", "blechy" -> "fleas").
 - reason: max 20 words.
-Return ONLY a JSON array, one object per item, same order, with keys: i, kind, corrected_name, level, tick_borne, reason"""
+Group names of organisms are information: classify them (kind group_word) but always give organism_kind.
+Return ONLY a JSON array, one object per item, same order, with keys: i, kind, corrected_name, level, tick_borne,
+organism_kind, en, reason"""
 
 
 def names_message(batch: list[dict]) -> str:
@@ -1550,8 +1563,10 @@ def names_validate(o: dict) -> dict | None:
     k = G.S(o.get("kind")).strip().lower()
     tb = G.S(o.get("tick_borne")).strip().lower()
     lv = G.S(o.get("level")).strip().lower()
+    ok = G.S(o.get("organism_kind")).strip().lower().replace(" ", "_")
     return {"kind": k if k in NAME_KINDS else "unknown", "corrected_name": G.S(o.get("corrected_name")).strip()[:150],
             "level": lv if lv in TICK_LEVELS else "", "tick_borne": tb if tb in ("yes", "tick_associated", "no") else "",
+            "organism_kind": ok if ok in ORGANISM_KINDS else "", "en": G.S(o.get("en")).strip()[:100],
             "reason": G.S(o.get("reason"))[:200]}
 
 
@@ -1589,7 +1604,15 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
             continue
         q.loc[i, ["llm_kind", "llm_name", "llm_tick_borne", "llm_reason"]] = [o["kind"], o["corrected_name"],
                                                                               o["tick_borne"], o["reason"]]
+        if o.get("organism_kind") and not q.loc[i, "edit_kind"]:
+            q.loc[i, "edit_kind"] = o["organism_kind"]
         if r["decision"]:
+            continue
+        if o["kind"] == "group_word" and o.get("organism_kind") and r["facet"] in ("other_organisms", "pathogens"):
+            # a group of organisms is information: keep it, with its estimated kind ("aphids" -> other_insect)
+            q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = [
+                "edit", o.get("en") or r["cleaned"], r["facet"], "unspecified", o["organism_kind"]]
+            q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"group of organisms ({o['organism_kind']}) kept"]
             continue
         if o["kind"] in ("protein_or_gene", "group_word", "life_stage", "place", "not_a_name"):
             q.loc[i, "decision"], q.loc[i, "note"] = "ignore", f"LLM: {o['kind']}"

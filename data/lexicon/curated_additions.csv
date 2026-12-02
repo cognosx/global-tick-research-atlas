@@ -39,3 +39,13 @@ warthog,hosts,Phacochoerus africanus,species,wild_mammals,,
 warthogs,hosts,Phacochoerus africanus,species,wild_mammals,,
 domestic pigs,hosts,Sus scrofa domesticus,species,pigs,9825,host group rule: domestic suids are pigs
 domestic pig,hosts,Sus scrofa domesticus,species,pigs,9825,host group rule
+KURV,pathogens,Kuriyama virus,species,tick_associated_virus,,user decision 2026-12-02
+Kuriyama virus,pathogens,Kuriyama virus,species,tick_associated_virus,,user decision 2026-12-02
+Coltivirus,pathogens,Colorado tick fever virus,species,tick_borne,,"user decision 2026-12-02: Coltivirus here = Colorado tick fever virus"
+H N influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,"user decision 2026-12-02: H(1)N(1), subscripts lost"
+H(1)N(1) influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,
+H1N1 influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,
+Aphids,other_organisms,Aphids,unspecified,other_insect,,group of organisms kept
+Collembolans,other_organisms,Collembola,unspecified,other_arthropod,,group of organisms kept (springtails)
+Earthworms,other_organisms,Earthworms,unspecified,worm,,group of organisms kept
+Worms,other_organisms,Worms,unspecified,worm,,group of organisms kept

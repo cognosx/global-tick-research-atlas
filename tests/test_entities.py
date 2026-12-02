@@ -168,3 +168,18 @@ def test_llm_name_suggestions_need_confirmation():
     assert E.pathogen_group("Francisella-like endosymbiont") == "tick_symbiont"
     assert E.pathogen_group("Staphylococcus", taxid=1) == "other_microbe"
     assert E.pathogen_group("Borreliella burgdorferi") == "tick_borne"
+
+
+def test_group_names_of_organisms_are_kept():
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    R = T.Resolver(LEX, additions=[])
+    unres = pd.DataFrame([{"facet": "other_organisms", "found_as": "Aphids", "cleaned": "Aphids"}])
+    q = E.curation_queue(unres, pd.DataFrame(columns=["query", "n_hits", "taxid", "sci_name", "rank", "division", "common", "alternatives"]))
+    ctx = E.name_contexts(unres, pd.DataFrame([{"record_no": 1, "facet": "other_organisms", "items": ["Aphids"]}]),
+                          pd.DataFrame({"record_no": [1], "oa_title": ["Arthropods on apple trees"]}))
+    ans = {ctx.oa_id[0]: E.names_validate({"kind": "group_word", "organism_kind": "other_insect", "en": "aphids"})}
+    q2 = E.add_llm_suggestions(q, ctx, ans, R)
+    assert q2.loc[0, "decision"] == "edit" and q2.loc[0, "edit_kind"] == "other_insect"
+    s = T.summarize(R.resolve("Vosy, vcely, komary, mouchy, blechy, roztoce a klisťata"))
+    assert {"bee_wasp_ant", "mosquito", "other_fly", "flea", "mite"} <= set(s["other_kinds"]) and s["tick_level"] == "unspecified"
