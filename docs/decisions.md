@@ -175,3 +175,12 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Lower-case genus names from the LLM ("borrelia") are capitalised before resolving.
 - (v9 re-run) Names you set to "ignore" are skipped in the JSON and layers too ("three genera" no longer kept as a
   tick). Nairo-like / nairoviruses without a known tick-borne genus = tick_associated_virus (not other_microbe).
+
+## 2026-12-02 · Driver links typed (user decision)
+
+- Every factor link carries `link_type`: `intervention` (control products/programmes and their efficacy,
+  category control_interventions_programs), `mechanism` (gene knockdown, proteins, immune molecules,
+  category molecular_mechanism) or `driver` (all ecological/epidemiological factors). Nothing dropped: all stay in
+  the JSON. Flat `ent_drivers` / `ent_driver_categories` and the coding sheet's driver rows keep `driver` only; new
+  flat columns `ent_intervention_links` and `ent_mechanism_links`. Post-processing only (no new LLM run).
+- Pilot v9: 261 driver links in 107 records, 29 intervention links (24 records), 25 mechanism links (17 records).

@@ -745,6 +745,21 @@ _REMAP = [  # (regex on factor text, category) for answers filed as "other"
 _REMAP = [(re.compile(a, re.I), b) for a, b in _REMAP]
 
 
+DRIVER_LINK_TYPES = ["driver", "intervention", "mechanism"]
+
+
+def driver_link_type(d: dict) -> str:
+    """User decision 2026-12-02: control products/programmes and their efficacy -> "intervention" (also in the control
+    facet); gene knockdown, proteins, immune molecules -> "mechanism". Both stay in the JSON, marked; the flat driver
+    columns keep only ecological/epidemiological factors ("driver")."""
+    c = d.get("factor_category", "")
+    if c == "control_interventions_programs":
+        return "intervention"
+    if c == "molecular_mechanism":
+        return "mechanism"
+    return "driver"
+
+
 def normalize_drivers(drivers: list[dict]) -> list[dict]:
     """Map old/unknown categories, re-file "other" by keywords, drop vague factors. Works on v4 and v5 answers."""
     out = []
@@ -757,6 +772,7 @@ def normalize_drivers(drivers: list[dict]) -> list[dict]:
         if c not in DRIVER_CATEGORIES_V5 or c == "other":
             c = next((cat for rx, cat in _REMAP if rx.search(text)), "other")
         d["factor_category"] = c
+        d["link_type"] = driver_link_type(d)
         out.append(d)
     return out
 
@@ -1122,7 +1138,8 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
         d = dict_extract(r.oa_title, r.abstract)
         d["tick_level"] = [_dict_level(d, text)]
         d.update(dict_extract_v3(r.oa_title, r.abstract, d))
-        d["driver_categories"] = dict_drivers(r.oa_title, r.abstract)
+        d["driver_categories"] = [c for c in dict_drivers(r.oa_title, r.abstract)
+                                  if driver_link_type({"factor_category": c}) == "driver"]
         p = pubtator_facets(getattr(r, "pt_annotations", None)) if G.S(getattr(r, "pt_annotations", "")) else None
         lo = (llm or {}).get(G.short_id(r.oa_id))
         lo = {k: list(v) for k, v in lo.items() if isinstance(v, list)} if lo is not None else None
@@ -1136,6 +1153,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                         p[f].append(e)
         if lo is not None and "detail" in (llm or {}).get(G.short_id(r.oa_id), {}):
             dd = normalize_drivers((llm or {})[G.short_id(r.oa_id)]["detail"].get("drivers", []))
+            dd = [x for x in dd if x.get("link_type", "driver") == "driver"]
             lo["driver_categories"] = sorted({x["factor_category"] for x in dd})
             lo["drivers"] = sorted({f"{x['factor_category']} > {x['outcome']}" for x in dd})
         if lo is not None:
@@ -1513,8 +1531,14 @@ def flat_columns(j: dict) -> dict:
         "ent_molecular_targets": jn(j["molecular"]["targets"]),
         "ent_one_health": jn(j["one_health"]),
         "ent_molecules": jn(m.get("name", "") for m in j.get("molecules", [])),
-        "ent_driver_categories": jn(d.get("factor_category", "") for d in j.get("drivers", [])),
-        "ent_drivers": jn(f"{d.get('factor_category')}>{d.get('outcome')}:{d.get('direction')}" for d in j.get("drivers", [])),
+        "ent_driver_categories": jn(d.get("factor_category", "") for d in j.get("drivers", [])
+                                    if d.get("link_type", "driver") == "driver"),
+        "ent_drivers": jn(f"{d.get('factor_category')}>{d.get('outcome')}:{d.get('direction')}" for d in j.get("drivers", [])
+                          if d.get("link_type", "driver") == "driver"),
+        "ent_intervention_links": jn(f"{d.get('factor_en')}>{d.get('outcome')}:{d.get('direction')}"
+                                     for d in j.get("drivers", []) if d.get("link_type") == "intervention"),
+        "ent_mechanism_links": jn(f"{d.get('factor_en')}>{d.get('outcome')}:{d.get('direction')}"
+                                  for d in j.get("drivers", []) if d.get("link_type") == "mechanism"),
     }
 
 

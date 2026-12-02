@@ -271,3 +271,11 @@ def test_kindless_names_go_to_the_llm_and_are_stored():
     assert q.loc[0, "decision"] == "edit" and q.loc[0, "edit_kind"] == "helminth"
     out = E.apply_curation(q, os.path.join(d, "local.csv"))
     assert out.set_index("term").loc["Nematoda", "kind"] == "helminth"
+
+
+def test_driver_link_types():
+    dd = E.normalize_drivers([
+        {"factor_category": "control_interventions_programs", "factor_en": "afoxolaner", "outcome": "control_failure_success"},
+        {"factor_category": "molecular_mechanism", "factor_en": "HlVg-2 knockdown", "outcome": "other"},
+        {"factor_category": "temperature", "factor_en": "temperature", "outcome": "tick_activity_questing"}])
+    assert [d["link_type"] for d in dd] == ["intervention", "mechanism", "driver"]
