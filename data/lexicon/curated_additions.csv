@@ -17,7 +17,7 @@ Coxiella-like endosymbionts,pathogens,Coxiella-like endosymbiont,unspecified,,,s
 Ehrlichia-like,pathogens,Ehrlichia,genus,,,"-like organism, genus level"
 pigeon ticks,tick_taxa,Argas reflexus,species,,,
 Taubenzecken,tick_taxa,Argas reflexus,species,,,German: pigeon ticks
-IRS3,molecule,IRS3,,tick_protein,,"Ixodes ricinus serpin 3: moved to molecules"
+IRS3,molecule,IRS3,,tick_protein,,Ixodes ricinus serpin 3: moved to molecules
 human pathogens,ignore,,,,,group word
 animal pathogens,ignore,,,,,group word
 wild boar,hosts,Sus scrofa,species,wild_mammals,9823,host group rule: wild/feral suids are wild mammals
@@ -41,7 +41,7 @@ domestic pigs,hosts,Sus scrofa domesticus,species,pigs,9825,host group rule: dom
 domestic pig,hosts,Sus scrofa domesticus,species,pigs,9825,host group rule
 KURV,pathogens,Kuriyama virus,species,tick_associated_virus,,user decision 2026-12-02
 Kuriyama virus,pathogens,Kuriyama virus,species,tick_associated_virus,,user decision 2026-12-02
-Coltivirus,pathogens,Colorado tick fever virus,species,tick_borne,,"user decision 2026-12-02: Coltivirus here = Colorado tick fever virus"
+Coltivirus,pathogens,Colorado tick fever virus,species,tick_borne,,user decision 2026-12-02: Coltivirus here = Colorado tick fever virus
 H N influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,"user decision 2026-12-02: H(1)N(1), subscripts lost"
 H(1)N(1) influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,
 H1N1 influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,
@@ -49,3 +49,92 @@ Aphids,other_organisms,Aphids,unspecified,other_insect,,group of organisms kept
 Collembolans,other_organisms,Collembola,unspecified,other_arthropod,,group of organisms kept (springtails)
 Earthworms,other_organisms,Earthworms,unspecified,free_living_worm,,group of organisms kept
 Worms,other_organisms,Worms,unspecified,free_living_worm,,group of organisms kept
+Acmella oleracea,other_organisms,Acmella oleracea,species,,,LLM correction confirmed by NCBI
+Aphis pomi,other_organisms,Aphis pomi,species,,,LLM correction confirmed by NCBI
+Corymbia citriodora,other_organisms,Corymbia citriodora,species,,,LLM correction confirmed by NCBI
+Cymbopogon citratus,other_organisms,Cymbopogon citratus,species,,,LLM correction confirmed by NCBI
+Garlic,other_organisms,Allium sativum,species,,,LLM correction confirmed by NCBI
+Japanese barberry,other_organisms,Berberis thunbergii,species,,,LLM correction confirmed by NCBI
+Millettia ferruginea,other_organisms,Millettia ferruginea,species,,,LLM correction confirmed by NCBI
+Nauphoeta cinerea,other_organisms,Nauphoeta cinerea,species,,,LLM correction confirmed by NCBI
+Neem,other_organisms,Azadirachta indica,species,,,LLM correction confirmed by NCBI
+One,ignore,,,,,LLM: not_a_name
+Stegobium paniceum,other_organisms,Stegobium paniceum,species,,,LLM correction confirmed by NCBI
+Tapinoma melanocephalum,other_organisms,Tapinoma melanocephalum,species,,,LLM correction confirmed by NCBI
+Two,ignore,,,,,LLM: not_a_name
+H. a. anato/icum,tick_taxa,Hyalomma anatolicum,species,,,LLM correction confirmed by lexicon: The title supplies the full tick name.
+H. dromaderii,tick_taxa,Hyalomma dromedarii,species,,,LLM correction confirmed by lexicon: Corrected spelling and expanded genus abbreviation.
+Colorado tick,tick_taxa,Dermacentor andersoni,species,,,"LLM correction confirmed by lexicon: The title identifies Dermacentor andersoni, commonly called the Colorado tick."
+Rhipphaluspreaxtatus,tick_taxa,Rhipicephalus praetextatus,species,,,"LLM correction confirmed by lexicon: The misspelled, concatenated name corresponds to the tick species Rhipicephalus praetextatus."
+Berberis thunbergii,other_organisms,Berberis thunbergii,species,,121720,ncbi_online
+Nematoda,other_organisms,Nematoda,phylum,,6231,ncbi_online
+Platyhelminthes,other_organisms,Platyhelminthes,phylum,,6157,ncbi_online
+Spiroplasma,pathogens,Spiroplasma,genus,tick_symbiont,,LLM correction confirmed by lexicon: Bacterial genus discussed as part of tick microbiota.
+African swine,pathogens,African swine fever virus,species,tick_borne,,"LLM correction confirmed by lexicon: The title identifies African swine fever virus, which Ornithodoros ticks can transmit."
+Leishmania,pathogens,Leishmania,genus,other_microbe,,LLM correction confirmed by NCBI
+Mukawa virus,pathogens,Mukawa virus,species,tick_associated_virus,,LLM correction confirmed by NCBI
+MUKAWAV,pathogens,Mukawa virus,species,tick_associated_virus,,LLM correction confirmed by NCBI
+Picornavirus,pathogens,Picornaviridae,family,other_microbe,,LLM correction confirmed by NCBI
+Qīnghăi Lake virus 1,pathogens,Qinghai Lake virus 1,unspecified,tick_associated_virus,,LLM correction confirmed by NCBI
+Qīnghăi Lake virus 2,pathogens,Qinghai Lake virus 2,unspecified,tick_associated_virus,,LLM correction confirmed by NCBI
+Severe fever,pathogens,Severe fever with thrombocytopenia syndrome virus,species,tick_borne,,LLM correction confirmed by lexicon: The title spells out the virus name; ticks transmit it.
+Acanthocephala,other_organisms,thorny-headed worms,unspecified,helminth,,group of organisms (helminth) kept
+Allium sativum,other_organisms,Allium sativum,species,plant_source,,LLM correction confirmed by NCBI
+Arthropods,other_organisms,Arthropods,unspecified,other_arthropod,,group of organisms (other_arthropod) kept
+Azadirachta indica,other_organisms,Azadirachta indica,species,plant_source,,LLM correction confirmed by NCBI
+Crematogaster,other_organisms,Crematogaster,genus,bee_wasp_ant,,LLM correction confirmed by NCBI
+Crustaceans,other_organisms,Crustaceans,unspecified,other_arthropod,,group of organisms (other_arthropod) kept
+Cymbopogon,other_organisms,Cymbopogon,genus,plant_source,,LLM correction confirmed by NCBI
+Demodex,other_organisms,Demodex,genus,mite,,LLM correction confirmed by NCBI
+Dermanyssus,other_organisms,Dermanyssus,genus,mite,,LLM correction confirmed by NCBI
+Eucalyptus,other_organisms,Eucalyptus,genus,plant_source,,LLM correction confirmed by NCBI
+Haematopinus,other_organisms,Haematopinus,genus,louse,,LLM correction confirmed by NCBI
+Insects,other_organisms,Insects,unspecified,other_insect,,group of organisms (other_insect) kept
+Lantana,other_organisms,Lantana,genus,plant_source,,LLM correction confirmed by NCBI
+Leech,other_organisms,Leech,unspecified,other,,group of organisms (other) kept
+Linognatus,other_organisms,Linognathus,genus,louse,,LLM correction confirmed by NCBI
+Lungworm,other_organisms,Lungworm,unspecified,helminth,,group of organisms (helminth) kept
+Molluscs,other_organisms,Molluscs,unspecified,other,,group of organisms (other) kept
+Mollusks,other_organisms,Mollusks,unspecified,other,,group of organisms (other) kept
+Other invertebrates,other_organisms,Other invertebrates,unspecified,other,,group of organisms (other) kept
+Panonychus,other_organisms,Panonychus,genus,mite,,LLM correction confirmed by NCBI
+Phthiraptera,other_organisms,lice,unspecified,louse,,group of organisms (louse) kept
+Psoroptes,other_organisms,Psoroptes,genus,mite,,LLM correction confirmed by NCBI
+Sarcoptes,other_organisms,Sarcoptes,genus,mite,,LLM correction confirmed by NCBI
+Varroa,other_organisms,Varroa,genus,mite,,LLM correction confirmed by NCBI
+Amphibians,other_organisms,Amphibians,unspecified,vertebrate,,reviewed 2026-12-02 (v7 remarks)
+Birds,other_organisms,Birds,unspecified,vertebrate,,reviewed 2026-12-02 (v7 remarks)
+Bobcats,hosts,Lynx rufus,species,wild_mammals,,reviewed 2026-12-02 (v7 remarks)
+Coyotes,hosts,Canis latrans,species,wild_mammals,,reviewed 2026-12-02 (v7 remarks)
+Fish,other_organisms,Fish,unspecified,vertebrate,,reviewed 2026-12-02 (v7 remarks)
+Mammals,other_organisms,Mammals,unspecified,vertebrate,,reviewed 2026-12-02 (v7 remarks)
+Reptiles,other_organisms,Reptiles,unspecified,vertebrate,,reviewed 2026-12-02 (v7 remarks)
+Smaller predators,other_organisms,Smaller predators,unspecified,vertebrate,,reviewed 2026-12-02 (v7 remarks)
+Monomorium,other_organisms,Monomorium,genus,bee_wasp_ant,,reviewed 2026-12-02 (v7 remarks)
+Pheidole,other_organisms,Pheidole,genus,bee_wasp_ant,,reviewed 2026-12-02 (v7 remarks)
+Micro-organisms,pathogens,Micro-organisms,unspecified,unknown,,reviewed 2026-12-02 (v7 remarks)
+Wolbachia,pathogens,Wolbachia,genus,tick_symbiont,,reviewed 2026-12-02 (v7 remarks)
+E.coli BL21,pathogens,Escherichia coli,species,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Escherichia coli,pathogens,Escherichia coli,species,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Acinetobacter,pathogens,Acinetobacter,genus,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Bacillus,pathogens,Bacillus,genus,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Brucella,pathogens,Brucella,genus,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Staphylococcus,pathogens,Staphylococcus,genus,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Plasmodium falciparum,pathogens,Plasmodium falciparum,species,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Chimay rhabdovirus,pathogens,Chimay rhabdovirus,species,tick_associated_virus,,reviewed 2026-12-02 (v7 remarks)
+IRE/CTVM19-associated rhabdovirus,pathogens,IRE/CTVM19-associated rhabdovirus,species,tick_associated_virus,,reviewed 2026-12-02 (v7 remarks)
+Colorado tick fever virus,pathogens,Colorado tick fever virus,species,tick_borne,,reviewed 2026-12-02 (v7 remarks)
+クリミア-コンゴ出血熱の病因剤,pathogens,Crimean-Congo hemorrhagic fever virus,species,tick_borne,,reviewed 2026-12-02 (v7 remarks)
+Dirofilaria,other_organisms,Dirofilaria,genus,helminth,6286,reviewed 2026-12-02 (v7 remarks)
+Bisonicola sedecimdecembrii,other_organisms,Bisonicola sedecimdecembrii,species,louse,,reviewed 2026-12-02 (v7 remarks)
+Demodex bisonianius,other_organisms,Demodex bisonianus,species,mite,,reviewed 2026-12-02 (v7 remarks)
+Demodex bisonianus,other_organisms,Demodex bisonianus,species,mite,,reviewed 2026-12-02 (v7 remarks)
+Isaria fumorosea,other_organisms,Cordyceps fumosorosea,species,biocontrol_fungus,,reviewed 2026-12-02 (v7 remarks)
+Isaria fumosorosea,other_organisms,Cordyceps fumosorosea,species,biocontrol_fungus,,reviewed 2026-12-02 (v7 remarks)
+Influenza virus,pathogens,Influenza virus,unspecified,other_microbe,,reviewed 2026-12-02 (v7 remarks)
+Norway mononegavirus,pathogens,Norway mononegavirus 1,species,tick_associated_virus,,reviewed 2026-12-02 (v7 remarks)
+Qīnghăi Lake virus 3,pathogens,Qinghai Lake virus 3,species,tick_associated_virus,,reviewed 2026-12-02 (v7 remarks)
+Qinghai Lake virus 3,pathogens,Qinghai Lake virus 3,species,tick_associated_virus,,reviewed 2026-12-02 (v7 remarks)
+B. valaisaina,pathogens,Borrelia valaisiana,species,tick_borne,,reviewed 2026-12-02 (v7 remarks)
+R. heilongjiangensis,pathogens,Rickettsia heilongjiangensis,species,tick_borne,,reviewed 2026-12-02 (v7 remarks)
+Rickettsia heilongjiangensis,pathogens,Rickettsia heilongjiangensis,species,tick_borne,,reviewed 2026-12-02 (v7 remarks)

@@ -29,7 +29,7 @@ import pandas as pd
 from . import screen_llm as G
 
 TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
-LEXICON_VERSION = "2026-12-02c"      # bump when build rules change; the saved lexicon is rebuilt
+LEXICON_VERSION = "2026-12-03a"      # bump when build rules change; the saved lexicon is rebuilt
 
 ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "tick_taxa": [6935],                                           # Ixodida
@@ -279,7 +279,7 @@ def build_lexicon(dump_dir: str | Path, out: str | Path | None = None) -> pd.Dat
     one_w = n["key"].str.count(" ").eq(0)
     bio = n["host_group"].str.startswith("biocontrol")
     n = n[~(n["facet"].eq("other_organisms") & one_w & ~bio &
-            (n["cls"].isin(["common name", "genbank common name"]) | n["rank"].isin(["genus", "subgenus"])))]
+            n["cls"].isin(["common name", "genbank common name"]))]
     n["genus"] = [_genus_of(t, parent, rank, sci) for t in n["taxid"]]
     # display: virus species keep their familiar "... virus" name (CCHFV -> Crimean-Congo hemorrhagic fever virus)
     vir = n[n["facet"].eq("pathogens") & n["name"].str.lower().str.endswith("virus") & ~n["cls"].eq("acronym")]
@@ -326,7 +326,30 @@ def load_additions(paths=None) -> pd.DataFrame:
         return pd.DataFrame(columns=ADDITION_COLS)
     a = pd.concat(frames).reindex(columns=ADDITION_COLS).fillna("")
     a = a[a["term"].str.strip().ne("")]
-    return a.drop_duplicates(["term", "facet"], keep="last")
+    return tidy_additions(a.drop_duplicates(["term", "facet"], keep="last"))
+
+
+_MICROBE_KINDS = {"bacteria", "virus", "protozoa", "fungus"}
+_PATHOGEN_GROUPS = {"tick_borne", "tick_symbiont", "tick_associated_virus", "other_microbe", "unknown"}
+
+
+def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
+    """Policy fixes applied to every curated list when it is read (old decisions follow the current rules):
+    - nothing is ignored any more when the same term is also filed as information (organism, molecule...), and old
+      "ignore" decisions for group words / proteins (before 2026-12-02) are dropped -> they get a kind or move again;
+    - microbes are never "other organisms" (-> pathogens); ticks carry no kind; a pathogen's kind is its group."""
+    a = a.copy()
+    t = a["term"].str.strip().str.lower()
+    real = set(t[a["facet"].ne("ignore")])
+    old_policy = a["facet"].eq("ignore") & a["note"].str.contains(r"LLM: (?:group_word|protein_or_gene)", regex=True)
+    a = a[~(a["facet"].eq("ignore") & (t.isin(real) | old_policy))]
+    mic = a["facet"].eq("other_organisms") & a["kind"].isin(_MICROBE_KINDS)
+    a.loc[mic, ["facet", "kind"]] = ["pathogens", ""]
+    a.loc[a["facet"].eq("tick_taxa"), "kind"] = ""
+    pk = a["facet"].eq("pathogens") & ~a["kind"].isin(_PATHOGEN_GROUPS)
+    a.loc[pk, "kind"] = ""
+    a = a.assign(_k=a["kind"].ne("")).sort_values("_k", kind="stable")          # a row with a kind wins
+    return a.drop_duplicates(["term", "facet"], keep="last").drop(columns="_k").reset_index(drop=True)
 
 
 def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
@@ -401,7 +424,11 @@ class Resolver:
                 "kind": e.get("host_group", "") if facet in ("other_organisms", "pathogens") else "", "note": note}
 
     # -- main
-    def resolve(self, title: str, abstract: str = "", year=None, countries=None) -> list[dict]:
+    def resolve_name(self, name: str, year=None, countries=None) -> list[dict]:
+        """Resolve ONE name given as an organism (by the LLM or a reviewer): a bare capitalised genus may match."""
+        return self.resolve(name, "", year, countries, standalone=True)
+
+    def resolve(self, title: str, abstract: str = "", year=None, countries=None, standalone: bool = False) -> list[dict]:
         txt = f"{G.S(title)}. {G.S(abstract)}"
         out, taken = [], []
 
@@ -453,6 +480,8 @@ class Resolver:
                 ok = [c for c in ok if not (c["cls"] == "acronym" and written != c["name"])]
                 ok = [c for c in ok if not (c["facet"] in ("hosts", "other_organisms") and n == 1
                                             and not c["host_group"].startswith("biocontrol")
+                                            and c["cls"] != "curated"
+                                            and not (standalone and len(toks) == 1 and written[:1].isupper())
                                             and c["cls"] != "common name"
                                             and c["cls"] != "genbank common name"
                                             and (c["rank"] in ("genus", "subgenus") or written.isupper()))]

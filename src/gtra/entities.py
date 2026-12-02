@@ -722,10 +722,11 @@ DRIVER_CATEGORIES_V5 = [
     "other"]
 _DRIVER_ALIAS = {"climate_change_general": "climate_general", "surveillance_control_programs": "control_interventions_programs"}
 _VAGUE_FACTOR = re.compile(r"^(the |other |diverse |various |several |different |some )*(ecological|environmental|biotic|"
-                           r"abiotic|climatic|nutritional)?\s*(factors?|conditions?|effects?|variables?)$|^each population$|"
+                           r"abiotic|nutritional)?\s*(factors?|conditions?|effects?|variables?)$|^each population$|"
                            r"^(the )?(different )?(survey |study )?sites?$|^biology of ticks$|^species$|^host$|^colou?rs?$",
                            re.I)
 _REMAP = [  # (regex on factor text, category) for answers filed as "other"
+    (r"\bclimat", "climate_general"),
     (r"\b(age|aged|sex|female|male|body condition|condition(ed)? animals|weight of (the )?host|years? of age)", "host_traits_age_sex_condition"),
     (r"\b(breed|zebu|bos indicus|crossbred|local breeds?)\b", "host_immunity_genetics"),
     (r"\bhost species\b|\bspecies of host|host community|host range", "host_species_community"),
@@ -813,6 +814,29 @@ ENTITY_PROMPT_V6 = (ENTITY_PROMPT_V5
                     .replace("study_countries, study_places, study_period,", "study_countries, study_places, study_regions, geographic_scope, study_period,"))
 
 
+ENTITY_VERSION_V8 = "gtra-entities-pilot-v8"     # v8: wider drivers, clean regions, vertebrate kind, microbes in pathogens
+ENTITY_PROMPT_V8 = (ENTITY_PROMPT_V6
+    .replace("  Only specific factors: skip vague ones (",
+             "  Include every factor the record reports or tests as changing tick abundance, activity, survival,\n"
+             "  feeding, development, distribution or habitat suitability, infection, transmission, resistance or disease\n"
+             "  risk: also in lab experiments (temperature, humidity) and distribution models (climate variables,\n"
+             "  scenarios). \"climatic conditions\" counts (climate_general).\n"
+             "  Only specific factors: skip vague ones (")
+    .replace("Give them EVEN IF no country is named. Not regions only used as background.",
+             "Give them EVEN IF no country is named. Not regions only used as background.\n"
+             "  Only geographic areas: not events or conditions (\"sub-Saharan drought\" is a driver, not a region);\n"
+             "  \"worldwide\" / \"different parts of the world\" -> geographic_scope global, not a region.")
+    .replace("plant_source (plant used for an extract or essential oil), other.",
+             "plant_source (plant used for an extract or essential oil), plant (any other plant, e.g. an invasive shrub\n"
+             "  as tick habitat), vertebrate (vertebrates studied that are\n"
+             "  not tick hosts here, e.g. predators in a food web), other. Bacteria, viruses, protozoa and other microbes\n"
+             "  ALWAYS go in pathogens (also symbionts and lab strains such as E. coli BL21), never here. Parasitic\n"
+             "  worms (Dirofilaria, filariae...) go here as helminth, not in pathogens.")
+    .replace("plausibly means. Otherwise []. This is a guess, stored apart.",
+             "plausibly means. Otherwise []. This is a guess, stored apart. A common name that identifies a species\n"
+             "  (\"winter tick\", \"brown dog tick\", \"cattle tick\") is a tick_mention, not a likely_vector."))
+
+
 def _periods(x) -> list[dict]:
     items = x if isinstance(x, list) else [x] if isinstance(x, dict) else []
     out = []
@@ -851,8 +875,36 @@ def llm_validate_v6(o: dict) -> dict | None:
     out["detail"]["study_regions"] = regs
     out["study_period"] = sorted({f"{p['start']}-{p['end']}" if p["start"] != p["end"] else str(p["start"]) for p in pers})
     out["study_regions"] = sorted({(r["en"] or r["as_written"]) for r in regs})
+    regs, sc = clean_regions(regs, sc if sc in SCOPES else "")
+    out["detail"]["study_regions"] = regs
+    out["study_regions"] = sorted({(r["en"] or r["as_written"]) for r in regs})
     out["geographic_scope"] = [sc] if sc in SCOPES else []
     return out
+
+
+llm_validate_v8 = llm_validate_v6        # same checks; v8 changes the prompt
+
+
+_WORLD_RX = re.compile(r"^(the )?(whole )?(world(wide)?|global(ly)?|different parts of the world|all over the world|"
+                       r"several continents|many countries)$", re.I)
+_NOT_REGION_RX = re.compile(r"\b(drought|outbreak|epidemic|pandemic|season|climate|warming)\b", re.I)
+
+
+def clean_regions(regs: list[dict], scope: str = "") -> tuple[list[dict], str]:
+    """Regions are geographic areas: "worldwide" -> scope global (not a region); events ("sub-Saharan drought")
+    are dropped from regions (they are drivers)."""
+    out, world = [], False
+    for r in regs or []:
+        t = G.S(r.get("en") or r.get("as_written")).strip()
+        if _WORLD_RX.match(t):
+            world = True
+            continue
+        if _NOT_REGION_RX.search(t):
+            continue
+        out.append(r)
+    if world and not out and scope in ("", "not_applicable", "regional"):
+        scope = "global"
+    return out, scope
 
 
 def region_info(countries: list[str]) -> dict:
@@ -1121,10 +1173,10 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                                 or _STAGE_WORD.match(G.S(x).strip()):
                             continue
                         x = clean_llm_name(x, tf)
-                        mm = [m for m in resolver.resolve(x, "", year, cc) if m["facet"] == tf]
+                        mm = [m for m in resolver.resolve_name(x, year, cc) if m["facet"] == tf]
                         if not mm and en and en != x:
                             x2 = clean_llm_name(en, tf)
-                            mm = [m for m in resolver.resolve(x2, "", year, cc) if m["facet"] == tf]
+                            mm = [m for m in resolver.resolve_name(x2, year, cc) if m["facet"] == tf]
                             x = x2 if mm else x
                         named = [m["name"] for m in mm if m["name"] and m["level"] in ("species", "complex", "genus")]
                         if named:
@@ -1132,7 +1184,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                         elif not mm and not re.search(r"\bticks?\b|\bmites?\b|acari", x, re.I):
                             res.append(x)                 # unknown to the lexicon: keep as written
                     lo[f] = res
-                hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve(x, "", year, cc)
+                hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve_name(x, year, cc)
                       if m["facet"] == "hosts" and m["host_group"]]
                 lo["hosts"] = sorted(set(lo.get("hosts", [])) | set(hw))
         no_dict = {"likely_vector", "other_organisms", "other_kinds", "methods", "drivers"}
@@ -1175,7 +1227,7 @@ def _stage_of(x: str) -> str:
 
 
 def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: list[dict] | None,
-                dict_obj: dict, lexicon_version: str = "", resolver=None, countries=None) -> dict:
+                dict_obj: dict, lexicon_version: str = "", resolver=None, countries=None, extractor: str = "") -> dict:
     """Everything known about one record, with names as written + resolved, level, method and source.
     PRIVATE version (keeps verbatim evidence spans). Use public_json() for anything shared."""
     lo = llm_obj or {}
@@ -1216,28 +1268,30 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                                          "kind": m.get("kind", ""), "host_group": m.get("host_group", ""),
                                          "as_written": [], "methods": [], "sources": [], "candidates": m["candidates"],
                                          "note": m.get("note", "")})
+                if not e["name"] and e.get("kind"):
+                    e["name"] = m["as_written"].strip()[:1].upper() + m["as_written"].strip()[1:]
                 e["as_written"] = sorted(set(e["as_written"]) | {m["as_written"]})
                 e["methods"] = sorted(set(e["methods"]) | {m["method"]})
                 e["sources"] = sorted(set(e["sources"]) | {src})
         year = int(row.oa_year) if pd.notna(getattr(row, "oa_year", None)) else None
         for n in llm_names:                         # LLM names as written -> same resolver, merged with the text
-            n, en = (n if isinstance(n, tuple) else (n, ""))
+            n, en, lkind = (tuple(n) + ("", ""))[:3] if isinstance(n, tuple) else (n, "", "")
             if _STAGE_WORD.match(n.strip()):
                 _move(n, "stage", "llm", n)
                 continue
             if facet == "pathogens" and (_GROUP_PATH.match(n.strip()) or _GROUP_PATH.match(G.S(en).strip())):
                 continue
             nc = clean_llm_name(n, facet)
-            mv = [m for m in (resolver.resolve(nc, "", None, countries) if resolver else [])
+            mv = [m for m in (resolver.resolve_name(nc, None, countries) if resolver else [])
                   if m["facet"] in ("molecule", "stage", "place")]
             if mv:
                 for m in mv:
                     _move(m["name"] or m["as_written"], m["facet"], "llm", n)
                 continue
-            allm = resolver.resolve(nc, "", year, countries) if resolver else []
+            allm = resolver.resolve_name(nc, year, countries) if resolver else []
             ms = [m for m in allm if m["facet"] == facet]
             if not ms and en and en != n and resolver:
-                allm = resolver.resolve(clean_llm_name(en, facet), "", year, countries)
+                allm = resolver.resolve_name(clean_llm_name(en, facet), year, countries)
                 ms = [m for m in allm if m["facet"] == facet]
             other = [m for m in allm if m["facet"] in ("tick_taxa", "pathogens", "other_organisms", "hosts")
                      and m["facet"] != facet and (m["name"] or m.get("kind"))]
@@ -1246,6 +1300,17 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                     moved_org.setdefault(m["facet"], []).append(dict(m, as_written=n))
                 continue
             named = [m for m in ms if m["name"] and m["level"] in ("species", "complex", "genus")]
+            if facet == "other_organisms" and not named and (ms or lkind):
+                # a group of organisms ("worms", "aphids") is information: kept with its kind
+                kd = next((m.get("kind") for m in ms if m.get("kind")), "") or lkind
+                key = next((k for k, v in out.items() if v.get("kind") == kd and not v.get("taxid")), None) \
+                    or (en or n)
+                e = out.setdefault(key, {"name": en or n, "taxid": None, "level": "unspecified", "kind": kd,
+                                         "host_group": "", "as_written": [], "methods": ["group_word"], "sources": [],
+                                         "candidates": "", "note": "group of organisms"})
+                e["as_written"] = sorted(set(e["as_written"]) | {n})
+                e["sources"] = sorted(set(e["sources"]) | {"llm"})
+                continue
             if not named and (ms or re.search(r"\bticks?\b|\bmites?\b|acari", n, re.I)):
                 continue                            # group word: informs the level, not a taxon
             for m in named or [None]:
@@ -1256,6 +1321,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                                          "note": "" if m else "not in lexicon (kept as written by the LLM)"})
                 if not m and en and en != n:
                     e["name"], e["note"] = en, f"not in lexicon; English from the LLM (written: {n})"
+                if not e.get("kind") and lkind:
+                    e["kind"] = lkind                # the lexicon has no kind: the LLM estimate is kept
                 e["as_written"] = sorted(set(e["as_written"]) | {n})
                 e["sources"] = sorted(set(e["sources"]) | {"llm"})
         vals = list(out.values())
@@ -1279,7 +1346,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     tick_levels = [m["level"] for m in list(mentions) + list(kw_mentions or []) if m["facet"] == "tick_taxa"] \
         + lo.get("tick_level", [])
     j = {
-        "schema": "gtra-entities-2", "extractor": lo.get("_version") or (ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3), "lexicon": lexicon_version,
+        "schema": "gtra-entities-2", "extractor": extractor or lo.get("_version") or (ENTITY_VERSION_V6 if "molecules" in det or "study_regions" in det
+                                                     else ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3), "lexicon": lexicon_version,
         "language": G.S(getattr(row, "oa_language", "")),
         "inputs": {"title": bool(G.S(row.oa_title)), "abstract": len(G.S(row.abstract)) >= 100,
                    "author_keywords": bool(G.S(getattr(row, "kw_author", ""))), "mesh_used": USE_MESH and bool(G.S(getattr(row, "kw_mesh", "")))},
@@ -1295,7 +1363,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         "pathogens": [dict(t, group=pathogen_group(t["name"], t.get("taxid"), t.get("kind", "")))
                       for t in taxa("pathogens", [(p["as_written"], p.get("en", "")) for p in det.get("pathogens", [])]
                                     or lo.get("pathogens", []))],
-        "other_organisms": taxa("other_organisms", [(x["as_written"], x.get("en", "")) for x in det.get("other_organisms", [])
+        "other_organisms": taxa("other_organisms", [(x["as_written"], x.get("en", ""), G.S(x.get("kind")).lower())
+                                                     for x in det.get("other_organisms", [])
                                                      if x.get("kind") != "plant_source"] or lo.get("other_organisms", [])) + [
             {"name": x.get("en") or x["as_written"], "kind": x.get("kind", ""), "as_written": [x["as_written"]],
              "sources": ["llm"]} for x in det.get("other_organisms", []) if x.get("kind") == "plant_source"],
@@ -1303,10 +1372,11 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                                    {m["host_group"] for m in mentions if m["facet"] == "hosts" and m["host_group"]}),
                   "taxa": taxa("hosts", []), "as_written": det.get("hosts_written", [])},
         "diseases": det.get("diseases", []) or [{"en": x} for x in dict_obj.get("diseases", [])],
-        "geography": (lambda cs: {"countries": cs, "places": det.get("study_places", []),
-                                  "regions": det.get("study_regions", []), **region_info(cs),
-                                  "scope": (lo.get("geographic_scope") or [""])[0]})(
-            sorted(set(lo.get("study_countries", [])) or set(dict_obj.get("study_countries", [])))),
+        "geography": (lambda cs, rg: {"countries": cs, "places": det.get("study_places", []),
+                                      "regions": rg[0], **region_info(cs),
+                                      "scope": rg[1]})(
+            sorted(set(lo.get("study_countries", [])) or set(dict_obj.get("study_countries", []))),
+            clean_regions(det.get("study_regions", []), (lo.get("geographic_scope") or [""])[0])),
         "study_period": det.get("study_period") or {},
         "study_periods": det.get("study_periods") or ([det["study_period"]] if det.get("study_period") else []),
         "habitat": sorted(set(lo.get("habitat", [])) or set(dict_obj.get("habitat", []))),
@@ -1338,6 +1408,33 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                            "note": "moved: the LLM listed it under another facet"})
             if f == "hosts" and m.get("host_group"):
                 j["hosts"]["groups"] = sorted(set(j["hosts"]["groups"]) | {m["host_group"]})
+    raw = [o for o in j["other_organisms"] if o.get("kind") == "plant_source" and "methods" not in o]   # LLM-only rows
+    found = [t for t in j["other_organisms"] if "methods" in t]
+    for o in raw:                             # the LLM plant source + the same plant found by name: one entry
+        o["role"] = "studied"
+        w = {G.S(o["name"]).lower()} | {G.S(x).lower() for x in o.get("as_written", [])}
+        ow = " ".join(w)
+        twin = [t for t in found if t.get("kind") in ("", None, "plant_source") and
+                (({G.S(t["name"]).lower()} | {G.S(x).lower() for x in t.get("as_written", [])}) & w
+                 or G.S(t["name"]).lower() in ow or any(G.S(x).lower() in ow for x in t.get("as_written", [])))]
+        for t in twin:
+            t["kind"] = "plant_source"
+            t["sources"] = sorted(set(t.get("sources", [])) | {"llm"})
+            t["role"] = "studied"
+        if twin:
+            j["other_organisms"].remove(o)
+    keep_p = []                               # parasitic worms are not microbes: moved to other organisms
+    for t in j["pathogens"]:
+        if HELMINTH_RX.search(G.S(t.get("name"))):
+            j["other_organisms"].append(dict(t, kind="helminth", note="moved from pathogens (parasitic worm)"))
+            j["other_organisms"][-1].pop("group", None)
+        else:
+            keep_p.append(t)
+    j["pathogens"] = keep_p
+    named_ticks = [t for t in j["ticks"]["taxa"] if t.get("role") == "studied" and t.get("level") in
+                   ("species", "complex", "genus") and t.get("confirmed_tick", True)]
+    if named_ticks:                           # a guess is only for records where no tick is named
+        j["ticks"]["likely_vector"] = []
     for t in j["ticks"]["taxa"]:              # a tick name kept as written must at least have a tick genus
         if "not in lexicon" in (t.get("note") or ""):
             g = clean_llm_name(t["name"]).split()[0] if t["name"] else ""
@@ -1536,9 +1633,9 @@ def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "patho
         if (f == "pathogens" and _GROUP_PATH.match(x)) or _STAGE_WORD.match(x):
             continue
         c = clean_llm_name(x, f)
-        ms = [m for m in resolver.resolve(c) if m["facet"] in (f, "ignore", "molecule", "stage", "place")
+        ms = [m for m in resolver.resolve_name(c) if m["facet"] in (f, "ignore", "molecule", "stage", "place")
               and (m["name"] or m.get("kind") or m["facet"] == "ignore")]
-        if not ms and not any(m["facet"] == "ignore" for m in resolver.resolve(c)):
+        if not ms and not any(m["facet"] == "ignore" for m in resolver.resolve_name(c)):
             out.append({"facet": f, "found_as": x, "cleaned": c})
     return pd.DataFrame(out, columns=["facet", "found_as", "cleaned"])
 
@@ -1590,8 +1687,11 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
             elif dec == "edit" and (r.edit_name or r.edit_facet):
                 tb = {"yes": "tick_borne", "tick_associated": "tick_associated_virus" if "virus" in G.S(r.edit_name).lower()
                       else "tick_symbiont", "no": "other_microbe"}.get(G.S(getattr(r, "llm_tick_borne", "")), "")
-                new.append({"term": term, "facet": r.edit_facet or r.facet, "name": r.edit_name or r.cleaned,
-                            "level": r.edit_level or "species", "kind": r.edit_kind or tb, "taxid": "",
+                fct = r.edit_facet or r.facet
+                kd = (r.edit_kind if r.edit_kind in PATHOGEN_GROUPS else tb) if fct == "pathogens" else \
+                    "" if fct == "tick_taxa" else (r.edit_kind or tb)
+                new.append({"term": term, "facet": fct, "name": r.edit_name or r.cleaned,
+                            "level": r.edit_level or "species", "kind": kd, "taxid": "",
                             "note": G.S(r.note) or "edited"})
             elif dec == "move":
                 new.append({"term": term, "facet": r.edit_facet or "molecule", "name": r.edit_name or r.cleaned,
@@ -1613,7 +1713,7 @@ NAMES_VERSION = "gtra-names-v2"
 ORGANISM_KINDS = ["mite", "flea", "louse", "mosquito", "sand_fly", "biting_midge", "black_fly", "tsetse_fly",
                   "ked_louse_fly", "other_fly", "true_bug", "bee_wasp_ant", "other_insect", "spider", "scorpion",
                   "other_arthropod", "free_living_worm", "helminth", "biocontrol_fungus", "biocontrol_nematode", "biocontrol_other",
-                  "plant_source", "bacteria", "virus", "protozoa", "fungus", "other"]
+                  "plant_source", "plant", "vertebrate", "bacteria", "virus", "protozoa", "fungus", "other"]
 NAME_KINDS = ["tick", "pathogen_or_microbe", "other_organism", "host", "protein_or_gene", "group_word", "life_stage",
               "place", "not_a_name", "unknown"]
 NAMES_PROMPT = f"""You help clean organism names extracted from tick research records. For each item you get the name
@@ -1629,6 +1729,7 @@ Return for each item:
   viruses, symbionts), "no" (not transmitted by ticks), or "" if not a microorganism.
 - organism_kind: your best estimate of what kind of organism it is, also for group names ("aphids" -> other_insect,
   "earthworms" -> free_living_worm, "wasps" -> bee_wasp_ant), from: {", ".join(ORGANISM_KINDS)}; "" if not an organism.
+  Vertebrates (birds, coyotes, fish...) -> vertebrate. Microbes -> bacteria / virus / protozoa / fungus.
 - en: English form of the name if it is in another language ("klíšťata" -> "ticks", "blechy" -> "fleas").
 - reason: max 20 words.
 Group names of organisms are information: classify them (kind group_word) but always give organism_kind.
@@ -1669,6 +1770,7 @@ def name_contexts(unres: pd.DataFrame, layers: pd.DataFrame, sample: pd.DataFram
     return u
 
 
+_MICROBE_KINDS = ("bacteria", "virus", "protozoa", "fungus")
 _KIND_FACET = {"tick": "tick_taxa", "pathogen_or_microbe": "pathogens", "other_organism": "other_organisms",
                "host": "hosts"}
 
@@ -1691,12 +1793,15 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
                                                                               o["tick_borne"], o["reason"]]
         if o.get("organism_kind") and not q.loc[i, "edit_kind"]:
             q.loc[i, "edit_kind"] = o["organism_kind"]
+        if o.get("organism_kind") in _MICROBE_KINDS and r["facet"] == "other_organisms" and not r["decision"]:
+            o = dict(o, kind="pathogen_or_microbe")   # a microbe is never an "other organism"
         if r["decision"]:
             continue
         if o["kind"] == "group_word" and o.get("organism_kind") and r["facet"] in ("other_organisms", "pathogens"):
             # a group of organisms is information: keep it, with its estimated kind ("aphids" -> other_insect)
+            gf = "pathogens" if o["organism_kind"] in _MICROBE_KINDS else r["facet"]
             q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = [
-                "edit", o.get("en") or r["cleaned"], r["facet"], "unspecified", o["organism_kind"]]
+                "edit", o.get("en") or r["cleaned"], gf, "unspecified", "" if gf == "pathogens" else o["organism_kind"]]
             q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"group of organisms ({o['organism_kind']}) kept"]
             continue
         move = {"protein_or_gene": "molecule", "life_stage": "stage", "place": "place"}.get(o["kind"])
@@ -1711,10 +1816,12 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
             continue
         f = _KIND_FACET.get(o["kind"], r["facet"])
         if o["corrected_name"]:
-            ms = [m for m in resolver.resolve(clean_llm_name(o["corrected_name"], f)) if m["facet"] == f and m["name"]]
+            ms = [m for m in resolver.resolve_name(clean_llm_name(o["corrected_name"], f)) if m["facet"] == f and m["name"]]
             if ms:
                 q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", ms[0]["name"], f, ms[0]["level"]]
                 q.loc[i, ["verified_by", "note"]] = ["lexicon", f"LLM correction confirmed by lexicon: {o['reason']}"]
+                if f != "other_organisms" or ms[0].get("kind"):
+                    q.loc[i, "edit_kind"] = ms[0].get("kind", "") if f == "other_organisms" else ""
             else:
                 to_check.append((i, o["corrected_name"], f, o["level"]))
     if to_check and ncbi_fn is not None:                   # corrected names unknown to the lexicon -> NCBI exact
@@ -1724,6 +1831,11 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
                 q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", nc.loc[n, "sci_name"], f,
                                                                                    lv or "species"]
                 q.loc[i, ["verified_by", "note"]] = ["ncbi_online", "LLM correction confirmed by NCBI"]
+                lk = [m.get("kind") for m in resolver.resolve_name(nc.loc[n, "sci_name"]) if m["facet"] == f]
+                if f != "other_organisms":
+                    q.loc[i, "edit_kind"] = ""
+                elif lk and lk[0]:
+                    q.loc[i, "edit_kind"] = lk[0]          # NCBI lineage (lexicon) wins over the LLM estimate
     return q
 
 
@@ -1733,15 +1845,25 @@ SYMBIONT_RX = re.compile(r"-like endosymbiont|endosymbiont|symbiont|Midichloria|
 
 
 PATHOGEN_GROUPS = ["tick_borne", "tick_symbiont", "tick_associated_virus", "other_microbe", "unknown"]
+HELMINTH_RX = re.compile(r"^(Dirofilaria|Onchocerca|Acanthocheilonema|Cercopithifilaria|Toxocara|Fasciola|Schistosoma|"
+                         r"Echinococcus|Taenia|Trichinella|Ascaris|Haemonchus|Strongyloides|Ancylostoma|Brugia|"
+                         r"Wuchereria|Loa|Mansonella|Setaria|Thelazia|Spirocerca)\b")
+OTHER_MICROBE_RX = re.compile(r"^(Plasmodium|Escherichia|E\. coli|Staphylococcus|Streptococcus|Bacillus|Acinetobacter|"
+                              r"Pseudomonas|Salmonella|Klebsiella|Enterococcus|Enterobacter|Mycobacterium|Brucella|"
+                              r"Leishmania|Trypanosoma|Toxoplasma|Candida|Aspergillus|Clostridium|Corynebacterium|"
+                              r"Micrococcus|Listeria|Proteus|Serratia|Leptospira|SARS|influenza|Influenza)", re.I)
 
 
 def pathogen_group(name: str, taxid=None, kind: str = "", llm_tick_borne: str = "") -> str:
     """tick_borne | tick_symbiont | tick_associated_virus | other_microbe | unknown (curated kind wins)."""
     if kind in PATHOGEN_GROUPS:
         return kind
-    n = G.S(name)
+    import unicodedata
+    n = "".join(c for c in unicodedata.normalize("NFKD", G.S(name)) if not unicodedata.combining(c))   # Qīnghăi
     if SYMBIONT_RX.search(n):
         return "tick_symbiont"
+    if OTHER_MICROBE_RX.search(n):
+        return "other_microbe"
     g = n.replace("Candidatus ", "").split()[0] if n else ""
     if g in PATHOGEN_GENERA or g in ("Borreliella", "Orthonairovirus", "Orthoflavivirus", "Bandavirus", "Thogotovirus",
                                      "Coltivirus", "Uukuvirus", "Asfivirus") or \

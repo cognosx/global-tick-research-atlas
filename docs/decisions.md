@@ -126,3 +126,22 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Non-organisms found among organism names are moved, not dropped: proteins/genes/antigens -> `molecules` (new list in the JSON and the prompt: named molecules of any organism, with the organism when stated, e.g. Bm86 / R. microplus, OspA / B. burgdorferi); life stages -> tick stages; places -> study places. Curated facet values: molecule, stage, place (IRS3 now = molecule). "ignore" is left only for empty group words ("human pathogens"); the pathogens themselves are extracted separately. New flat column `ent_molecules`.
 - Worms: free_living_worm (Annelida; Nematoda and Platyhelminthes by default, e.g. C. elegans, planarians) vs helminth (parasitic clades: Spirurina incl. filariae and ascarids, Trichinellida, Neodermata = flukes/tapeworms, Strongyloididae, Strongyloidea, Trichostrongylidae, Ancylostomatidae, Mermithida, Trichuridae); entomopathogenic Steinernema/Heterorhabditis stay biocontrol. Lexicon 2026-12-02c.
 - Ticks kept strictly separate (2026-12-02): an LLM name in any organism list that the lexicon knows as another kind (e.g. a mite in the tick list) is moved to the right list (note "moved"); a tick name kept as written must have a tick genus or a short genus form to enter `ent_tick_taxa` (`confirmed_tick`). Check on the v4 pilot answers: 0 non-ticks among 407 tick names; nothing to move.
+
+## 2026-12-02 · Pilot v7 review → v8
+
+- **Drivers:** "climatic conditions/factors" was wrongly treated as vague and dropped; 23 records with clear driver
+  words (climate, temperature, humidity, acaricide resistance) had none. v8 prompt includes lab experiments and
+  distribution models; "climatic" kept as climate_general.
+- **Regions:** "worldwide" / "different parts of the world" set scope = global (not a region); events
+  ("sub-Saharan drought") are not regions.
+- **Kinds:** new kinds `vertebrate` (non-host vertebrates, e.g. predators) and `plant` (non-acaricidal plants).
+  Microbes are never "other organisms" (→ pathogens, with a pathogen group); parasitic worms are never pathogens
+  (→ other organisms, helminth). LLM kind kept when the lexicon has none; group names ("Worms") kept with a name.
+- **Old "ignore" decisions** for group words and proteins (before the "nothing dropped" rule) are dropped when the
+  curated lists are read; an ignore never wins over a real entry for the same term.
+- **Names:** other-organism genera (Varroa, Pheidole…) kept in the lexicon; free text still ignores bare genera but
+  a name given as an organism (resolve_name) matches them; NCBI-confirmed names take their kind from the NCBI lineage.
+- **User's 52 name decisions** reviewed and moved into the repo curated list (vertebrates, ants, microbes fixed;
+  the 6 open names decided). New local decisions go to `curated_additions_local_v8.csv`.
+- **likely_vector** dropped when a tick is named (e.g. "winter tick" resolves to D. albipictus).
+- JSON `extractor` label now the real prompt version (v7 files said v4).

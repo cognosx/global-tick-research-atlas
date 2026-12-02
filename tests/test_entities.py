@@ -135,16 +135,16 @@ def test_curation_roundtrip(tmp_path):
     assert E.clean_llm_name("Rh. Microplus") == "Rh. microplus" and E.clean_llm_name("Ixodesticks") == "Ixodes"
     assert E.clean_llm_name("D. ​nuttalli") == "D. nuttalli"
     layers = pd.DataFrame([{"record_no": 1, "oa_id": "W", "facet": "pathogens", "layer": "gold",
-                            "items": ["Brucella", "Human pathogens", "CCHFV"]}])
+                            "items": ["Pasteurella", "Human pathogens", "CCHFV"]}])
     un = E.unresolved_names(layers, R)
-    assert list(un["found_as"]) == ["Brucella"]
-    ncbi = pd.DataFrame([{"query": "Brucella", "n_hits": 1, "taxid": "234", "sci_name": "Brucella", "rank": "genus",
-                          "division": "a-proteobacteria", "common": "", "alternatives": "Brucella|a-proteobacteria|genus|234"}])
+    assert list(un["found_as"]) == ["Pasteurella"]
+    ncbi = pd.DataFrame([{"query": "Pasteurella", "n_hits": 1, "taxid": "745", "sci_name": "Pasteurella", "rank": "genus",
+                          "division": "a-proteobacteria", "common": "", "alternatives": "Pasteurella|a-proteobacteria|genus|745"}])
     q = E.curation_queue(un, ncbi)
     assert bool(q.loc[0, "auto_accept"]) and q.loc[0, "decision"] == "accept"
     E.apply_curation(q, tmp_path / "add.csv")
     R2 = T.Resolver(LEX, additions=[tmp_path / "add.csv"])
-    assert [m["name"] for m in R2.resolve("Brucella")] == ["Brucella"]
+    assert [m["name"] for m in R2.resolve("Pasteurella")] == ["Pasteurella"]
 
 
 def test_llm_name_suggestions_need_confirmation():
@@ -217,3 +217,24 @@ def test_non_ticks_never_stay_in_tick_list():
     assert "Demodex canis" not in ticks and "Ixodes ricinus" in ticks
     assert any(x["name"] == "Demodex canis" and x["kind"] == "mite" for x in j["other_organisms"])
     assert "Foo bar" not in E.flat_columns(j)["ent_tick_taxa"]
+
+
+def test_v8_policies():
+    from gtra import taxa_lexicon as T
+    regs, sc = E.clean_regions([{"en": "worldwide"}, {"en": "sub-Saharan drought"}], "not_applicable")
+    assert regs == [] and sc == "global"
+    assert E.normalize_drivers([{"factor_en": "climatic conditions", "factor_category": "other"}])[0]["factor_category"] \
+        == "climate_general"
+    assert E.pathogen_group("Qīnghăi Lake virus 3") == "tick_associated_virus"
+    assert E.pathogen_group("Plasmodium falciparum") == "other_microbe"
+    a = pd.DataFrame([{"term": "Worms", "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "", "note": "LLM: group_word"},
+                      {"term": "Wolbachia", "facet": "other_organisms", "name": "Wolbachia", "level": "genus", "kind": "bacteria",
+                       "taxid": "", "note": ""},
+                      {"term": "Colorado tick", "facet": "tick_taxa", "name": "Dermacentor andersoni", "level": "species",
+                       "kind": "other_arthropod", "taxid": "", "note": ""}])
+    t = T.tidy_additions(a)
+    assert "ignore" not in set(t["facet"])
+    assert t.set_index("term").loc["Wolbachia", "facet"] == "pathogens"
+    assert t.set_index("term").loc["Colorado tick", "kind"] == ""
+    for k in ("climatic conditions", "sub-Saharan drought", "vertebrate (", "winter tick"):
+        assert k in E.ENTITY_PROMPT_V8
