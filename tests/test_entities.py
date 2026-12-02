@@ -249,3 +249,25 @@ def test_prompt_keys_line_lists_every_field():
         keys = p[p.rfind("with keys:"):]
         for k in need:
             assert k in keys, (name, k)
+
+
+def test_kindless_names_go_to_the_llm_and_are_stored():
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    import tempfile, os
+    add = pd.DataFrame([{"term": "Nematoda", "facet": "other_organisms", "name": "Nematoda", "level": "unspecified",
+                         "kind": "", "taxid": "6231", "note": "ncbi_online"}])
+    d = tempfile.mkdtemp(); f = os.path.join(d, "a.csv"); add.to_csv(f, index=False)
+    R = T.Resolver(LEX, additions=[f])
+    lay = pd.DataFrame([{"record_no": 1, "oa_id": "W", "facet": "other_organisms", "layer": "llm", "items": ["Nematoda"]}])
+    u = E.unresolved_names(lay, R)
+    assert list(u["need"]) == ["kind"]
+    q = E.curation_queue(u, pd.DataFrame(columns=["query", "n_hits", "taxid", "sci_name", "rank", "division", "common",
+                                                  "alternatives"]))
+    ctx = u.assign(context_title="Parasites of a seabird", oa_id="N1")
+    llm = {"N1": {"kind": "group_word", "corrected_name": "", "level": "unspecified", "tick_borne": "",
+                  "organism_kind": "helminth", "en": "Nematoda", "reason": "endoparasites"}}
+    q = E.add_llm_suggestions(q, ctx, llm, R, None)
+    assert q.loc[0, "decision"] == "edit" and q.loc[0, "edit_kind"] == "helminth"
+    out = E.apply_curation(q, os.path.join(d, "local.csv"))
+    assert out.set_index("term").loc["Nematoda", "kind"] == "helminth"

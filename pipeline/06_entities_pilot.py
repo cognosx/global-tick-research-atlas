@@ -173,6 +173,8 @@ res
 #     Cleaning is automatic: capitals (Tbev -> TBEV), invisible characters, "Rh. Microplus", glued words,
 #     the LLM's English form ("Taubenzecken" -> pigeon ticks), stage and group words, curated additions.
 #     NCBI: a unique exact match in the right group (bacteria/viruses/... -> pathogens) is accepted automatically.
+#     Known organisms WITHOUT a kind (Nematoda, Platyhelminthes...) also go to the LLM, which judges the kind from
+#     the record title (worms of a bird -> helminth; soil fauna -> free_living_worm); stored once in your list.
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"          # your decisions, on Drive
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])                 # repo list + your local list
 src = layers

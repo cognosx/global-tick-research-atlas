@@ -157,3 +157,10 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Microbiome phyla (Proteobacteria, Firmicutes, Actinobacteriota, Bacteroidota) = other_microbe, current NCBI names.
 - Tick typos from the v8 review (Rhiphaephalus…, R. e. evertsi, A. varum) and R. sanguineus tropical/temperate
   lineages (→ R. sanguineus s.l.) added to the repo list.
+
+## 2026-12-02 · Organism kinds decided by the LLM, stored once
+
+- A name the lexicon knows as an organism but without a kind (Nematoda, Platyhelminthes, any new one) goes to the names
+  step (`need = kind`). The LLM judges the kind from the record's title (worms of a bird -> helminth; soil fauna ->
+  free_living_worm); the decision is written to the local curated list and reused in every later run.
+- Names prompt v3 (`gtra-names-v3`): kind is judged in the record's context.

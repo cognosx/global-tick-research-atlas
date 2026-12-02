@@ -1647,8 +1647,12 @@ def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "patho
                                                                      "ignore", "molecule", "stage", "place")
               and (m["name"] or m.get("kind") or m["facet"] == "ignore")]
         if not ms and not any(m["facet"] == "ignore" for m in resolver.resolve_name(c)):
-            out.append({"facet": f, "found_as": x, "cleaned": c})
-    return pd.DataFrame(out, columns=["facet", "found_as", "cleaned"])
+            out.append({"facet": f, "found_as": x, "cleaned": c, "need": "name", "known_as": ""})
+        elif f == "other_organisms":           # known organism, but no kind yet -> the LLM estimates it (stored once)
+            oo = [m for m in ms if m["facet"] == "other_organisms" and m["name"]]
+            if oo and not any(m.get("kind") for m in oo):
+                out.append({"facet": f, "found_as": x, "cleaned": c, "need": "kind", "known_as": oo[0]["name"]})
+    return pd.DataFrame(out, columns=["facet", "found_as", "cleaned", "need", "known_as"])
 
 
 def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
@@ -1672,10 +1676,16 @@ def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
     nh = pd.to_numeric(q["n_hits"], errors="coerce").fillna(0)
     q["auto_accept"] = q["source"].eq("ncbi_online") & nh.eq(1) & q["suggested_facet"].eq(q["facet"]) & \
         q["sci_name"].str.lower().eq(q["cleaned"].str.lower())
+    if "need" not in q:
+        q["need"], q["known_as"] = "name", ""
+    kind_only = q["need"].eq("kind")              # the name is known; only its kind is missing
+    q.loc[kind_only, "auto_accept"] = False
+    q.loc[kind_only, ["suggested_name", "suggested_facet", "source"]] = \
+        q.loc[kind_only, ["known_as"]].assign(f="other_organisms", s="lexicon").values
     q["decision"] = np.where(q["auto_accept"], "accept", "")
     for c in ("edit_name", "edit_facet", "edit_level", "edit_kind", "note"):
         q[c] = ""
-    cols = ["facet", "found_as", "cleaned", "suggested_name", "suggested_facet", "suggested_level", "division", "taxid",
+    cols = ["facet", "found_as", "cleaned", "need", "suggested_name", "suggested_facet", "suggested_level", "division", "taxid",
             "n_hits", "source", "auto_accept", "decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note"]
     return q[cols].sort_values(["auto_accept", "facet", "cleaned"], ascending=[True, True, True]).reset_index(drop=True)
 
@@ -1720,7 +1730,7 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- LLM help for unresolved names
-NAMES_VERSION = "gtra-names-v2"
+NAMES_VERSION = "gtra-names-v3"     # v3: kind judged from the record title
 ORGANISM_KINDS = ["mite", "flea", "louse", "mosquito", "sand_fly", "biting_midge", "black_fly", "tsetse_fly",
                   "ked_louse_fly", "other_fly", "true_bug", "bee_wasp_ant", "other_insect", "spider", "scorpion",
                   "other_arthropod", "free_living_worm", "helminth", "biocontrol_fungus", "biocontrol_nematode", "biocontrol_other",
@@ -1738,7 +1748,8 @@ Return for each item:
 - level: species | complex | genus | family | unspecified
 - tick_borne: "yes" (known tick-borne or tick-transmitted), "tick_associated" (found in ticks, role unknown: tick
   viruses, symbionts), "no" (not transmitted by ticks), or "" if not a microorganism.
-- organism_kind: your best estimate of what kind of organism it is, also for group names ("aphids" -> other_insect,
+- organism_kind: your best estimate of what kind of organism it is IN THIS RECORD (use the title: "Nematoda" among the
+  endoparasites of a bird -> helminth; "Nematoda" in a soil-fauna study -> free_living_worm), also for group names ("aphids" -> other_insect,
   "earthworms" -> free_living_worm, "wasps" -> bee_wasp_ant), from: {", ".join(ORGANISM_KINDS)}; "" if not an organism.
   Vertebrates (birds, coyotes, fish...) -> vertebrate. Microbes -> bacteria / virus / protozoa / fungus.
 - en: English form of the name if it is in another language ("klíšťata" -> "ticks", "blechy" -> "fleas").
@@ -1807,6 +1818,14 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
         if o.get("organism_kind") in _MICROBE_KINDS and r["facet"] == "other_organisms" and not r["decision"]:
             o = dict(o, kind="pathogen_or_microbe")   # a microbe is never an "other organism"
         if r["decision"]:
+            continue
+        if G.S(r.get("need")) == "kind":         # known name, kind estimated by the LLM from the record title
+            if o.get("organism_kind"):
+                mic = o["organism_kind"] in _MICROBE_KINDS
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = [
+                    "edit", r["suggested_name"] or r["cleaned"], "pathogens" if mic else "other_organisms",
+                    o.get("level") or "unspecified", "" if mic else o["organism_kind"]]
+                q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"kind estimated by the LLM: {o['reason']}"]
             continue
         if o["kind"] == "group_word" and o.get("organism_kind") and r["facet"] in ("other_organisms", "pathogens"):
             # a group of organisms is information: keep it, with its estimated kind ("aphids" -> other_insect)
