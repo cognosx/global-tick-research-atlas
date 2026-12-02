@@ -1061,6 +1061,9 @@ def clean_llm_name(x: str, facet: str = "tick_taxa") -> str:
     x = unicodedata.normalize("NFKC", G.S(x))
     x = re.sub(r"[\u200b-\u200f\u2060\ufeff\u00ad]", "", x).strip()        # invisible characters
     x = re.sub(r"\s*\([A-Z][a-z]{0,12}\.?\)\s*", " ", x)                 # (Boophilus), (Hya.), (B.)
+    lw = re.fullmatch(r"([a-z]+)((?: [a-z][a-z-]+)?)", x.strip())                 # "borrelia", "ixodes ricinus"
+    if lw and lw.group(1).capitalize() in set(PATHOGEN_GENERA) | set(TICK_GENERA) | {"Borreliella", "Boophilus"}:
+        x = lw.group(1).capitalize() + lw.group(2)
     m = re.fullmatch(r"([A-Za-z]{2,6}) virus", x.strip())                       # "Cchf virus" -> "CCHFV"
     if m and facet == "pathogens":
         x = m.group(1).upper() + "V"
@@ -1191,6 +1194,8 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                         named = [m["name"] for m in mm if m["name"] and m["level"] in ("species", "complex", "genus")]
                         if named:
                             res += named
+                        elif mm and tf == "other_organisms":     # a group with a kind (Nematoda, worms): kept
+                            res += [m["name"] for m in mm if m["name"]][:1]
                         elif not mm and not re.search(r"\bticks?\b|\bmites?\b|acari", x, re.I):
                             res.append(x)                 # unknown to the lexicon: keep as written
                     lo[f] = res

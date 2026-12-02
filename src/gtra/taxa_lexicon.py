@@ -341,7 +341,7 @@ def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
     a = a.copy()
     t = a["term"].str.strip().str.lower()
     real = set(t[a["facet"].ne("ignore")])
-    old_policy = a["facet"].eq("ignore") & a["note"].str.contains(r"LLM: (?:group_word|protein_or_gene)", regex=True)
+    old_policy = a["facet"].eq("ignore") & a["note"].str.fullmatch(r"LLM: (?:group_word|protein_or_gene)")
     a = a[~(a["facet"].eq("ignore") & (t.isin(real) | old_policy))]
     mic = a["facet"].eq("other_organisms") & a["kind"].isin(_MICROBE_KINDS)
     a.loc[mic, ["facet", "kind"]] = ["pathogens", ""]
@@ -498,6 +498,8 @@ class Resolver:
                 continue
             n, a, b, written, ok = hit
             if any(c["facet"] == "ignore" for c in ok):
+                if standalone:                 # a name you decided to ignore: reported, so it is not asked again
+                    out.append(self._mention("ignore", written, a, None, method="ignore"))
                 taken.append((a, b))
                 i += n
                 continue

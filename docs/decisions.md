@@ -164,3 +164,12 @@ Every threshold and scope choice, with date and reason. Newest first.
   step (`need = kind`). The LLM judges the kind from the record's title (worms of a bird -> helminth; soil fauna ->
   free_living_worm); the decision is written to the local curated list and reused in every later run.
 - Names prompt v3 (`gtra-names-v3`): kind is judged in the record's context.
+
+## 2026-12-02 · Pilot v9 review
+
+- Drivers restored: 140 records with drivers (v8: 43), 315 factor links (v8: 116); only 4 records with driver words
+  and no drivers, all defensible.
+- Group-level organisms (Nematoda, Platyhelminthes) now reach the names step so the LLM sets their kind; ignore
+  decisions are reported by resolve_name so ignored names are not asked again; only the exact old notes
+  "LLM: group_word" / "LLM: protein_or_gene" count as the old policy.
+- Lower-case genus names from the LLM ("borrelia") are capitalised before resolving.
