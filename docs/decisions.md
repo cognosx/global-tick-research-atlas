@@ -201,3 +201,15 @@ Every threshold and scope choice, with date and reason. Newest first.
 - v10 put 22/299 papers in `other`, 15 of them title-only. v11: judge the design from the title when it is clear;
   `unclear` only when the title gives no hint; `other` = editorial, opinion, news, proceedings; new design
   `social_science` (qualitative, policy, anthropology, history, economics).
+
+## 2026-12-02 · Dataset builders (src/gtra/dataset.py)
+
+- `to_v3`: gtra-entities-2 record -> nine-block record (schema gtra-entities-3), one organism shape for ticks,
+  pathogens, hosts and other organisms (`type`, `name`, `taxid`, `level`, `group`, `role`, `confirmed`…).
+  Guessed vectors are organisms with role `guessed`.
+- Relations resolved against the same record's organisms; tick group words -> "Ixodida (unspecified)"; host words
+  -> "<group> (group)"; countries -> ISO3; `rel_resolved` marks the rest (pilot v11: 91 % resolved).
+- Layer A `papers` (86 columns: lists, flags, counts), layer B six long tables, layer C `ref_taxa` (NCBI lineage
+  from the taxdump), `ref_vocabulary`, `ref_countries` (+ World Bank income group from the WB API, cached),
+  `ref_curated_names`. Public files carry no verbatim text; control values kept as `ctrl_value_pct` (numbers).
+- Pathogen type (bacteria/virus/protozoa/fungus) from the NCBI lineage when available, else name rules.

@@ -216,3 +216,27 @@ resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 
 # **Decision rule (from the design):** a facet goes to the full corpus with the cheapest layer whose
 # precision ≥ 0.90 and recall ≥ 0.80; otherwise the LLM layer, or dictionary + LLM union. Write the decision in `docs/decisions.md`.
+
+# ## 10 · Dataset layers (pilot)
+#
+# Builds the release layers from the v11 JSON, as in the data dictionary: `papers` (wide, flags), the long tables (`paper_organisms`, `paper_places`, `paper_periods`, `paper_drivers`, `paper_control`, `paper_relations`) and the reference tables (`ref_taxa` with NCBI lineage, `ref_vocabulary`, `ref_countries` with World Bank income group, `ref_curated_names`). Written to `entities_pilot/dataset_pilot_v11/public` and `/private`.
+
+# 10 · Dataset layers from the pilot (data dictionary draft v0.1): nine-block records + layer A (papers, wide),
+#      layer B (long tables, one combined paper_organisms), layer C (reference tables). Public = no verbatim text.
+from gtra import dataset as D
+recs = [json.loads(l) for l in open(OUT_E / "pilot_entities_v11_private.jsonl")]
+v3 = [D.to_v3(j) for j in recs]
+(PRE / "reference").mkdir(parents=True, exist_ok=True)
+income = D.wb_income_groups(PRE / "reference" / "wb_income_groups.csv")
+B = D.build_long(v3, public=True)
+C = D.build_reference(B, dump_dir="/content/ncbi_taxdump", income=income, additions=[ADD_LOCAL])
+A = D.build_papers(v3, biblio=sample, ref_taxa=C["ref_taxa"], income=income)
+REL = OUT_E / "dataset_pilot_v11"
+D.write_release(REL / "public", A, B, C, v3, public=True, tag="pilot_v11")
+D.write_release(REL / "private", A, D.build_long(v3, public=False), C, v3, public=False, tag="pilot_v11")
+print(f"papers {A.shape} | " + " | ".join(f"{k} {len(v):,}" for k, v in B.items()))
+print("reference:", {k: len(v) for k, v in C.items()}, "| income groups:", len(income))
+print("\nstudy designs:", A["study_design"].value_counts().to_dict())
+print("flags (papers):", A.select_dtypes(bool).sum().sort_values(ascending=False).head(15).to_dict())
+A.head(5)
+
