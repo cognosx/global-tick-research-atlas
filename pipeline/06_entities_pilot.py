@@ -2,7 +2,7 @@
 
 # <a href="https://colab.research.google.com/github/cognosx/global-tick-research-atlas/blob/main/notebooks/01_corpus/06_entities_pilot.ipynb" target="_parent"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>
 
-# # 06 · Entity extraction pilot (`gtra-entities-pilot-v9`) — run AFTER the v1.0 freeze
+# # 06 · Entity extraction pilot (`gtra-entities-pilot-v10`) — run AFTER the v1.0 freeze
 #
 # Goal: decide which layer to trust for each facet before running the whole corpus, and produce the
 # `gtra_entities` JSON column (+ flat columns) for the main dataset.
@@ -11,7 +11,7 @@
 # often from the full text, e.g. "Dogs" when the abstract never says so) and OpenAlex keywords/topics (machine-made).
 #
 # **Layers:** `dict` (word lists) · `pubtator` (PubTator3) · `lexicon` (NCBI names + curated list on title+abstract)
-# · `keywords` (same resolver on author keywords) · `llm` (gpt-6-luna, prompt v9, names as written + English).
+# · `keywords` (same resolver on author keywords) · `llm` (gpt-6-luna, prompt v10, names as written + English).
 #
 # | Facet | What |
 # |---|---|
@@ -32,6 +32,8 @@
 # **v8 (2026-12-02):** drivers also from lab experiments and distribution models ("climatic conditions" kept); regions are places only ("worldwide" → scope global); microbes always in pathogens, parasitic worms in other organisms; vertebrate and plant kinds; a common tick name ("winter tick") is a name, not a guess. Your earlier name decisions are now in the repo list; new ones go to `curated_additions_local_v8.csv`.
 #
 # **v9 (2026-12-02):** the prompt's final list of keys had lost `drivers` since v5 (when molecules were added), so the model mostly skipped drivers. Fixed and guarded by a test.
+#
+# **v10 (2026-12-02):** study design (`study_design` = main, `study_designs` = all), per the data dictionary draft v0.1; factor links typed driver / intervention / mechanism.
 
 # 1 · Setup
 from google.colab import drive, userdata
@@ -117,18 +119,18 @@ print(f"{len(lex):,} names | by facet:", lex["facet"].value_counts().to_dict())
 for t in ["Boophilus microplus on cattle", "Deer ticks and hard ticks", "Hy. dromedarii on camels", "carrapato-do-boi"]:
     print(" ", t, "->", [(m["name"] or "?", m["level"], m["method"]) for m in resolver.resolve(t, "", 2010, ["USA"]) if m["facet"] == "tick_taxa"])
 
-# 6 · LLM structured extraction, prompt v9: title + abstract + author keywords; as written + English;
+# 6 · LLM structured extraction, prompt v10: title + abstract + author keywords; as written + English;
 #     drivers; regions + geographic scope; several study periods
-llm = LL.extract(sample, E.ENTITY_PROMPT_V9, E.llm_message_v3, E.llm_validate_v9, E.ENTITY_VERSION_V9,
+llm = LL.extract(sample, E.ENTITY_PROMPT_V10, E.llm_message_v3, E.llm_validate_v10, E.ENTITY_VERSION_V10,
                  cache_dir=OUT_E / "llm_cache", providers=("gpt_6_luna",), batch=3)
 print({k: len(v) for k, v in llm.items()})
-json.dump(llm, open(OUT_E / "llm_extractions_v9.json", "w"), ensure_ascii=False)
+json.dump(llm, open(OUT_E / "llm_extractions_v10.json", "w"), ensure_ascii=False)
 
 
-# 7 · Build the layers table and the coding sheet (to code: entities_pilot_sheet_v9.xlsx)
+# 7 · Build the layers table and the coding sheet (to code: entities_pilot_sheet_v10.xlsx)
 layers, detail = E.run_layers(sample, llm["gpt_6_luna"], resolver)
-layers.to_parquet(OUT_E / "pilot_layers_v9.parquet", index=False)
-sheet = OUT_E / "entities_pilot_sheet_v9.xlsx"
+layers.to_parquet(OUT_E / "pilot_layers_v10.parquet", index=False)
+sheet = OUT_E / "entities_pilot_sheet_v10.xlsx"
 if not sheet.exists():                       # never overwrite your coding
     E.write_pilot_sheet(sample, layers, sheet, detail)
 print(sheet)
@@ -138,7 +140,7 @@ layers.assign(n=layers["items"].map(len)).pivot_table(index="facet", columns="la
 rel = pd.DataFrame([dict(oa_id=k, **r) for k, o in llm["gpt_6_luna"].items() for r in o.get("relations", [])])
 txt = (sample.set_index("oa_id")["oa_title"].fillna("") + " " + sample.set_index("oa_id")["abstract"].fillna("")).str.lower()
 rel["evidence_verbatim"] = [str(e).lower()[:60] in txt.get(k, "") for k, e in zip(rel["oa_id"], rel["evidence"])]
-rel.to_csv(OUT_E / "pilot_relations_v9.csv", index=False)
+rel.to_csv(OUT_E / "pilot_relations_v10.csv", index=False)
 print(f"{len(rel)} relations | evidence found word for word: {rel['evidence_verbatim'].mean():.0%}")
 lv = pd.DataFrame([dict(oa_id=k, likely_vector=v.get("name"), reason=v.get("reason"))
                    for k, o in llm["gpt_6_luna"].items() for v in o.get("detail", {}).get("likely_vector", [])])
@@ -146,7 +148,7 @@ print(f"{lv['oa_id'].nunique() if len(lv) else 0} records with a guessed vector"
 lv.head(20)
 
 # 7c · The gtra_entities JSON + flat columns for these records (private = with evidence; public = without)
-rows, priv = [], OUT_E / "pilot_entities_v9_private.jsonl"
+rows, priv = [], OUT_E / "pilot_entities_v10_private.jsonl"
 with open(priv, "w") as fh:
     for r in sample.itertuples():
         lo = llm["gpt_6_luna"].get(G.short_id(r.oa_id), {})
@@ -156,17 +158,17 @@ with open(priv, "w") as fh:
         kt = E._kw_text(r)
         km = resolver.resolve(kt, "", yr, cc) if kt else []
         dd = E.dict_extract(r.oa_title, r.abstract); dd.update(E.dict_extract_v3(r.oa_title, r.abstract, dd))
-        j = E.record_json(r, lo, ms, km, dd, TX.LEXICON_VERSION, resolver, cc, extractor=E.ENTITY_VERSION_V9)
+        j = E.record_json(r, lo, ms, km, dd, TX.LEXICON_VERSION, resolver, cc, extractor=E.ENTITY_VERSION_V10)
         fh.write(json.dumps({"oa_id": r.oa_id, **j}, ensure_ascii=False) + "\n")
         rows.append({"oa_id": r.oa_id, **E.flat_columns(j), "gtra_entities": json.dumps(E.public_json(j), ensure_ascii=False)})
 pub = pd.DataFrame(rows)
-pub.to_parquet(OUT_E / "pilot_entities_v9_public.parquet", index=False)
+pub.to_parquet(OUT_E / "pilot_entities_v10_public.parquet", index=False)
 print(priv, "|", len(pub), "records")
 pub.drop(columns="gtra_entities").head(10)
 
 # 8 · Score (after coding): only rows you checked (x), changed or commented
-res = E.score_pilot(OUT_E / "entities_pilot_sheet_v9.xlsx", layers)
-res.to_csv(OUT_E / "pilot_scores_v9.csv", index=False)
+res = E.score_pilot(OUT_E / "entities_pilot_sheet_v10.xlsx", layers)
+res.to_csv(OUT_E / "pilot_scores_v10.csv", index=False)
 res
 
 # 9 · Names no layer could place -> automatic cleaning -> NCBI online (cached) -> a short review list
@@ -178,7 +180,7 @@ res
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"          # your decisions, on Drive
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])                 # repo list + your local list
 src = layers
-sheet = OUT_E / "entities_pilot_sheet_v9.xlsx"
+sheet = OUT_E / "entities_pilot_sheet_v10.xlsx"
 if sheet.exists():                                                  # also your gold column, once coded
     g = pd.read_excel(sheet, sheet_name="coding").fillna("")
     g = g[g["facet"].isin(["tick_taxa", "pathogens", "other_organisms"])]

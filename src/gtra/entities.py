@@ -32,7 +32,7 @@ from . import screen_llm as G
 
 FACETS = ["tick_taxa", "tick_level", "tick_stage", "tick_material", "likely_vector", "pathogens", "other_organisms",
           "other_kinds", "hosts", "diseases", "study_countries", "study_period", "habitat", "control_tools",
-          "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health", "driver_categories", "drivers",
+          "control_outcome", "molecular_targets", "lab_techniques", "methods", "study_design", "one_health", "driver_categories", "drivers",
           "study_regions", "geographic_scope", "molecules"]
 FACETS_V2 = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
              "control_tools", "methods"]
@@ -862,6 +862,50 @@ ENTITY_PROMPT_V9 = ENTITY_PROMPT_V8.replace("lab_techniques, methods, one_health
 llm_validate_v9 = None   # set below (same checks as v6/v8)
 
 
+STUDY_DESIGNS = ["field_survey", "clinical", "lab_experiment", "control_trial", "molecular_genomic",
+                 "taxonomy_morphology", "modelling_mapping", "questionnaire_kap", "review_synthesis",
+                 "method_development", "other"]
+_DESIGN_PROMPT = (
+    "- study_design: the ONE main design of the study, from: " + ", ".join(STUDY_DESIGNS) + ".\n"
+    "  field_survey = ticks/hosts/pathogens collected or observed in the field; clinical = human or animal patients\n"
+    "  (case reports, case series, cohorts, surveillance, seroprevalence); lab_experiment = controlled lab work;\n"
+    "  control_trial = test of an acaricide, repellent, vaccine or biocontrol agent; molecular_genomic = molecular,\n"
+    "  genomic, transcriptomic or proteomic characterization as the main aim; taxonomy_morphology = species\n"
+    "  description, keys, systematics; modelling_mapping = distribution/risk/population models, GIS, projections;\n"
+    "  questionnaire_kap = knowledge/attitude/practice or farmer surveys; review_synthesis = review, meta-analysis,\n"
+    "  checklist, bibliometrics; method_development = a new diagnostic, sampling or rearing method; other.\n"
+    "- study_designs: every design used (includes study_design), same values.\n")
+# v10 (2026-12-02): study design (data dictionary v0.1, clinical_case + clinical_epidemiological merged)
+ENTITY_VERSION_V10 = "gtra-entities-pilot-v10"
+ENTITY_PROMPT_V10 = (ENTITY_PROMPT_V9
+    .replace("- one_health: sectors the study covers", _DESIGN_PROMPT + "- one_health: sectors the study covers", 1)
+    .replace("lab_techniques, methods, one_health, molecules, drivers, relations, evidence",
+             "lab_techniques, methods, study_design, study_designs, one_health, molecules, drivers, relations, evidence"))
+
+
+def _designs(o: dict) -> tuple[str, list[str]]:
+    main = G.S(o.get("study_design")).strip().lower()
+    if main.startswith("clinical"):
+        main = "clinical"
+    allv = [G.S(x).strip().lower() for x in (o.get("study_designs") or [])]
+    allv = ["clinical" if x.startswith("clinical") else x for x in allv]
+    allv = [x for x in allv if x in STUDY_DESIGNS]
+    main = main if main in STUDY_DESIGNS else (allv[0] if allv else "")
+    if main and main not in allv:
+        allv = [main] + allv
+    return main, sorted(set(allv), key=allv.index)
+
+
+def llm_validate_v10(o: dict) -> dict | None:
+    out = llm_validate_v6(o)
+    if out is None:
+        return None
+    main, allv = _designs(o)
+    out["study_design"] = [main] if main else []
+    out["study_designs"] = allv
+    return out
+
+
 def _periods(x) -> list[dict]:
     items = x if isinstance(x, list) else [x] if isinstance(x, dict) else []
     out = []
@@ -1223,7 +1267,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                 hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve_name(x, year, cc)
                       if m["facet"] == "hosts" and m["host_group"]]
                 lo["hosts"] = sorted(set(lo.get("hosts", [])) | set(hw))
-        no_dict = {"likely_vector", "other_organisms", "other_kinds", "methods", "drivers"}
+        no_dict = {"likely_vector", "other_organisms", "other_kinds", "methods", "drivers", "study_design"}
         for f in facets:
             layers = {"dict": d.get(f, []) if f not in no_dict and (f in d or f in ("tick_taxa", "pathogens", "hosts",
                                                                                      "diseases", "study_countries", "control_tools"))
@@ -1423,6 +1467,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         "molecular": {"targets": sorted({norm_marker(x) for x in set(lo.get("molecular_targets", [])) | set(dict_obj.get("molecular_targets", []))}),
                       "techniques": sorted(set(lo.get("lab_techniques", [])) or set(dict_obj.get("lab_techniques", [])))},
         "methods": lo.get("methods", []),
+        "study_design": (lo.get("study_design") or [""])[0],
+        "study_designs": lo.get("study_designs", []),
         "one_health": sorted(set(lo.get("one_health", [])) or set(dict_obj.get("one_health", []))),
         "drivers": normalize_drivers(det.get("drivers", [])),
         "molecules": [{"name": G.S(x.get("en") or x.get("as_written")), "as_written": [G.S(x.get("as_written"))],
@@ -1529,6 +1575,8 @@ def flat_columns(j: dict) -> dict:
         "ent_control_tools": jn(j["control"]["tools"]),
         "ent_control_outcomes": jn(o.get("outcome", "") for o in j["control"]["outcomes"]),
         "ent_molecular_targets": jn(j["molecular"]["targets"]),
+        "ent_study_design": j.get("study_design", ""),
+        "ent_study_designs": jn(j.get("study_designs", [])),
         "ent_one_health": jn(j["one_health"]),
         "ent_molecules": jn(m.get("name", "") for m in j.get("molecules", [])),
         "ent_driver_categories": jn(d.get("factor_category", "") for d in j.get("drivers", [])
@@ -1586,7 +1634,7 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
     key.sheet_state = "hidden"
     leg = wb.create_sheet("lists")
     from .taxa_lexicon import OTHER_KINDS
-    lists = {"hosts (groups)": list(HOSTS), "control_tools": list(CONTROL), "methods": METHODS,
+    lists = {"hosts (groups)": list(HOSTS), "control_tools": list(CONTROL), "methods": METHODS, "study_design": STUDY_DESIGNS,
              "tick_level": TICK_LEVELS, "tick_stage": TICK_STAGES, "tick_material": TICK_MATERIAL,
              "other_kinds": sorted(set(OTHER_KINDS) | {"other_arthropod", "other_insect", "bee_wasp_ant", "worm", "helminth",
                                                         "biocontrol_other", "plant_source", "other"}),

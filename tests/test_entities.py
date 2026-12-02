@@ -279,3 +279,15 @@ def test_driver_link_types():
         {"factor_category": "molecular_mechanism", "factor_en": "HlVg-2 knockdown", "outcome": "other"},
         {"factor_category": "temperature", "factor_en": "temperature", "outcome": "tick_activity_questing"}])
     assert [d["link_type"] for d in dd] == ["intervention", "mechanism", "driver"]
+
+
+def test_v10_study_design():
+    p = E.ENTITY_PROMPT_V10
+    keys = p[p.rfind("with keys:"):]
+    for k in ("study_design", "study_designs", "drivers", "molecules"):
+        assert k in keys
+    assert "field_survey" in p and "clinical_case" not in p
+    o = {"tick_mentions": [{"as_written": "Ixodes ricinus", "en": "Ixodes ricinus", "level": "species"}],
+         "study_design": "clinical_case", "study_designs": ["field_survey", "bogus"]}
+    r = E.llm_validate_v10(o)
+    assert r["study_design"] == ["clinical"] and r["study_designs"] == ["clinical", "field_survey"]

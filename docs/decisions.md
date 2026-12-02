@@ -184,3 +184,14 @@ Every threshold and scope choice, with date and reason. Newest first.
   the JSON. Flat `ent_drivers` / `ent_driver_categories` and the coding sheet's driver rows keep `driver` only; new
   flat columns `ent_intervention_links` and `ent_mechanism_links`. Post-processing only (no new LLM run).
 - Pilot v9: 261 driver links in 107 records, 29 intervention links (24 records), 25 mechanism links (17 records).
+
+## 2026-12-02 · Data dictionary draft v0.1 agreed points; prompt v10
+
+- Dataset organised in nine blocks (record, organisms, where, when, study, control, drivers, one_health, relations),
+  three layers (wide papers table with flags; long tables incl. ONE combined `paper_organisms`; reference tables).
+- `study_design` (main) + `study_designs` (all): field_survey, clinical, lab_experiment, control_trial,
+  molecular_genomic, taxonomy_morphology, modelling_mapping, questionnaire_kap, review_synthesis, method_development,
+  other. `clinical_case` and `clinical_epidemiological` merged as `clinical` (user, 2026-12-02).
+- World Bank income group added to `ref_countries` (+ `geo_income_groups` in layer A); `ctrl_value` (numeric control
+  results) kept in `paper_control` (user, 2026-12-02).
+- Prompt v10 = v9 + study design (also in the keys line; test checks it).
