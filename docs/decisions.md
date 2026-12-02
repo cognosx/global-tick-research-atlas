@@ -195,3 +195,9 @@ Every threshold and scope choice, with date and reason. Newest first.
 - World Bank income group added to `ref_countries` (+ `geo_income_groups` in layer A); `ctrl_value` (numeric control
   results) kept in `paper_control` (user, 2026-12-02).
 - Prompt v10 = v9 + study design (also in the keys line; test checks it).
+
+## 2026-12-02 · Prompt v11: study design from titles (user decision)
+
+- v10 put 22/299 papers in `other`, 15 of them title-only. v11: judge the design from the title when it is clear;
+  `unclear` only when the title gives no hint; `other` = editorial, opinion, news, proceedings; new design
+  `social_science` (qualitative, policy, anthropology, history, economics).

@@ -906,6 +906,38 @@ def llm_validate_v10(o: dict) -> dict | None:
     return out
 
 
+# v11 (2026-12-02): study design judged from the title when there is no abstract; "unclear" when the title gives no
+# hint; "other" = editorials, opinion, proceedings; new design social_science (user decision).
+STUDY_DESIGNS_V11 = STUDY_DESIGNS[:-1] + ["social_science", "other", "unclear"]
+ENTITY_VERSION_V11 = "gtra-entities-pilot-v11"
+ENTITY_PROMPT_V11 = (ENTITY_PROMPT_V10
+    .replace("- study_design: the ONE main design of the study, from: " + ", ".join(STUDY_DESIGNS) + ".\n",
+             "- study_design: the ONE main design of the study, from: " + ", ".join(STUDY_DESIGNS_V11) + ".\n")
+    .replace("  checklist, bibliometrics; method_development = a new diagnostic, sampling or rearing method; other.\n",
+             "  checklist, bibliometrics; method_development = a new diagnostic, sampling or rearing method;\n"
+             "  social_science = qualitative, policy, anthropology, history or economics study; other = editorial,\n"
+             "  opinion, news, proceedings volume. With no abstract, judge the design from the title when it makes it\n"
+             "  clear (\"Survey of ticks on goats in X\" -> field_survey; \"Ticks, vectors of zoonoses\" -> review_synthesis;\n"
+             "  \"X infecting tick Y in place Z\" -> field_survey). Use unclear ONLY when the title gives no hint.\n"))
+
+
+def llm_validate_v11(o: dict) -> dict | None:
+    out = llm_validate_v6(o)
+    if out is None:
+        return None
+    main = G.S(o.get("study_design")).strip().lower()
+    allv = [G.S(x).strip().lower() for x in (o.get("study_designs") or [])]
+    fix = lambda x: "clinical" if x.startswith("clinical") else x
+    main, allv = fix(main), [fix(x) for x in allv if fix(x) in STUDY_DESIGNS_V11]
+    main = main if main in STUDY_DESIGNS_V11 else (allv[0] if allv else "unclear")
+    allv = [main] + [x for x in allv if x != main]
+    if len(allv) > 1:                                  # unclear / other only alone
+        allv = [x for x in allv if x not in ("unclear",)] or ["unclear"]
+    out["study_design"] = [main]
+    out["study_designs"] = list(dict.fromkeys(allv))
+    return out
+
+
 def _periods(x) -> list[dict]:
     items = x if isinstance(x, list) else [x] if isinstance(x, dict) else []
     out = []
@@ -1634,7 +1666,7 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
     key.sheet_state = "hidden"
     leg = wb.create_sheet("lists")
     from .taxa_lexicon import OTHER_KINDS
-    lists = {"hosts (groups)": list(HOSTS), "control_tools": list(CONTROL), "methods": METHODS, "study_design": STUDY_DESIGNS,
+    lists = {"hosts (groups)": list(HOSTS), "control_tools": list(CONTROL), "methods": METHODS, "study_design": STUDY_DESIGNS_V11,
              "tick_level": TICK_LEVELS, "tick_stage": TICK_STAGES, "tick_material": TICK_MATERIAL,
              "other_kinds": sorted(set(OTHER_KINDS) | {"other_arthropod", "other_insect", "bee_wasp_ant", "worm", "helminth",
                                                         "biocontrol_other", "plant_source", "other"}),

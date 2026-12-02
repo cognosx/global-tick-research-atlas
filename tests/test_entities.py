@@ -291,3 +291,14 @@ def test_v10_study_design():
          "study_design": "clinical_case", "study_designs": ["field_survey", "bogus"]}
     r = E.llm_validate_v10(o)
     assert r["study_design"] == ["clinical"] and r["study_designs"] == ["clinical", "field_survey"]
+
+
+def test_v11_study_design():
+    p = E.ENTITY_PROMPT_V11
+    assert "social_science" in p and "unclear" in p and "judge the design from the title" in p
+    assert "study_design, study_designs" in p[p.rfind("with keys:"):]
+    base = {"tick_mentions": [{"as_written": "Ixodes ricinus", "en": "Ixodes ricinus", "level": "species"}]}
+    r = E.llm_validate_v11(dict(base, study_design="Social_Science", study_designs=[]))
+    assert r["study_design"] == ["social_science"] and r["study_designs"] == ["social_science"]
+    r = E.llm_validate_v11(dict(base, study_design="nonsense"))
+    assert r["study_design"] == ["unclear"]
