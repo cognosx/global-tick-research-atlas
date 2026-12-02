@@ -173,3 +173,5 @@ Every threshold and scope choice, with date and reason. Newest first.
   decisions are reported by resolve_name so ignored names are not asked again; only the exact old notes
   "LLM: group_word" / "LLM: protein_or_gene" count as the old policy.
 - Lower-case genus names from the LLM ("borrelia") are capitalised before resolving.
+- (v9 re-run) Names you set to "ignore" are skipped in the JSON and layers too ("three genera" no longer kept as a
+  tick). Nairo-like / nairoviruses without a known tick-borne genus = tick_associated_virus (not other_microbe).

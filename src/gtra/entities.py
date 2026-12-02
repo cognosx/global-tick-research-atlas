@@ -1186,7 +1186,10 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                                 or _STAGE_WORD.match(G.S(x).strip()):
                             continue
                         x = clean_llm_name(x, tf)
-                        mm = [m for m in resolver.resolve_name(x, year, cc) if m["facet"] == tf]
+                        mm0 = resolver.resolve_name(x, year, cc)
+                        if any(m["facet"] == "ignore" for m in mm0):
+                            continue
+                        mm = [m for m in mm0 if m["facet"] == tf]
                         if not mm and en and en != x:
                             x2 = clean_llm_name(en, tf)
                             mm = [m for m in resolver.resolve_name(x2, year, cc) if m["facet"] == tf]
@@ -1304,6 +1307,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                     _move(m["name"] or m["as_written"], m["facet"], "llm", n)
                 continue
             allm = resolver.resolve_name(nc, year, countries) if resolver else []
+            if any(m["facet"] == "ignore" for m in allm):
+                continue                            # you decided this is not a name ("three genera")
             ms = [m for m in allm if m["facet"] == facet]
             if not ms and en and en != n and resolver:
                 allm = resolver.resolve_name(clean_llm_name(en, facet), year, countries)
@@ -1906,7 +1911,7 @@ def pathogen_group(name: str, taxid=None, kind: str = "", llm_tick_borne: str = 
         return "tick_borne"
     if llm_tick_borne == "yes":
         return "tick_borne"
-    if llm_tick_borne == "tick_associated" or re.search(r"\btick\b|ixodes|CTVM|jingmen|qinghai|chimay|mononegavirus",
+    if llm_tick_borne == "tick_associated" or re.search(r"\btick\b|ixodes|CTVM|jingmen|qinghai|chimay|mononegavirus|nairo",
                                                          n, re.I):
         return "tick_associated_virus" if re.search(r"virus", n, re.I) else "tick_symbiont"
     if llm_tick_borne == "no" or taxid:
