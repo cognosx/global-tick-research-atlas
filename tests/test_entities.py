@@ -238,3 +238,14 @@ def test_v8_policies():
     assert t.set_index("term").loc["Colorado tick", "kind"] == ""
     for k in ("climatic conditions", "sub-Saharan drought", "vertebrate (", "winter tick"):
         assert k in E.ENTITY_PROMPT_V8
+
+
+def test_prompt_keys_line_lists_every_field():
+    """The closing keys line must ask for every field the validators read (drivers were silently lost in v5-v8)."""
+    for name, need in (("ENTITY_PROMPT_V4", ["drivers"]), ("ENTITY_PROMPT_V5", ["drivers"]),
+                       ("ENTITY_PROMPT_V9", ["drivers", "molecules", "study_regions", "geographic_scope",
+                                             "tick_mentions", "other_organisms", "likely_vector"])):
+        p = getattr(E, name)
+        keys = p[p.rfind("with keys:"):]
+        for k in need:
+            assert k in keys, (name, k)

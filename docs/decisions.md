@@ -145,3 +145,15 @@ Every threshold and scope choice, with date and reason. Newest first.
   the 6 open names decided). New local decisions go to `curated_additions_local_v8.csv`.
 - **likely_vector** dropped when a tick is named (e.g. "winter tick" resolves to D. albipictus).
 - JSON `extractor` label now the real prompt version (v7 files said v4).
+
+## 2026-12-02 · Pilot v8 review → v9
+
+- **Root cause of missing drivers:** since molecules were added to the base prompt (v7), the v4 `.replace()` that put
+  `drivers` into the final "keys" line no longer matched, so v5–v8 never asked for the drivers key in the output list;
+  the model filled it only for 43–46 records (v4: many more, e.g. climate and temperature papers). Fixed (v9) and a
+  test now checks the keys line lists every field the validators read.
+- Curated lists: a reviewed row (repo) wins over an automatic local row for the same term, and one organism list per
+  term (Bobcats/Coyotes stay hosts). A name known under any organism list counts as resolved (no re-queue).
+- Microbiome phyla (Proteobacteria, Firmicutes, Actinobacteriota, Bacteroidota) = other_microbe, current NCBI names.
+- Tick typos from the v8 review (Rhiphaephalus…, R. e. evertsi, A. varum) and R. sanguineus tropical/temperate
+  lineages (→ R. sanguineus s.l.) added to the repo list.

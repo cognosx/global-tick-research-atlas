@@ -676,7 +676,8 @@ ENTITY_PROMPT_V4 = (ENTITY_PROMPT_V3
                     .replace("and maybe KEYWORDS (by the authors) and MeSH (by PubMed indexers).",
                              "and maybe KEYWORDS (by the authors).")
                     .replace("- evidence: one verbatim span", _DRIVER_PROMPT + "- evidence: one verbatim span")
-                    .replace("one_health, relations, evidence", "one_health, drivers, relations, evidence"))
+                    .replace("one_health, relations, evidence", "one_health, drivers, relations, evidence")
+                    .replace("one_health, molecules, relations, evidence", "one_health, molecules, drivers, relations, evidence"))
 
 
 def llm_validate_v4(o: dict) -> dict | None:
@@ -837,6 +838,14 @@ ENTITY_PROMPT_V8 = (ENTITY_PROMPT_V6
              "  (\"winter tick\", \"brown dog tick\", \"cattle tick\") is a tick_mention, not a likely_vector."))
 
 
+# v9 (2026-12-02): the closing "keys" line of v5-v8 no longer listed "drivers" (the v4 replace stopped matching when
+# molecules were added), so the model mostly skipped drivers. Fixed here and checked by a test.
+ENTITY_VERSION_V9 = "gtra-entities-pilot-v9"
+ENTITY_PROMPT_V9 = ENTITY_PROMPT_V8.replace("lab_techniques, methods, one_health, molecules, relations, evidence",
+                                            "lab_techniques, methods, one_health, molecules, drivers, relations, evidence")
+llm_validate_v9 = None   # set below (same checks as v6/v8)
+
+
 def _periods(x) -> list[dict]:
     items = x if isinstance(x, list) else [x] if isinstance(x, dict) else []
     out = []
@@ -883,6 +892,7 @@ def llm_validate_v6(o: dict) -> dict | None:
 
 
 llm_validate_v8 = llm_validate_v6        # same checks; v8 changes the prompt
+llm_validate_v9 = llm_validate_v6
 
 
 _WORLD_RX = re.compile(r"^(the )?(whole )?(world(wide)?|global(ly)?|different parts of the world|all over the world|"
@@ -1633,7 +1643,8 @@ def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "patho
         if (f == "pathogens" and _GROUP_PATH.match(x)) or _STAGE_WORD.match(x):
             continue
         c = clean_llm_name(x, f)
-        ms = [m for m in resolver.resolve_name(c) if m["facet"] in (f, "ignore", "molecule", "stage", "place")
+        ms = [m for m in resolver.resolve_name(c) if m["facet"] in (f, "tick_taxa", "pathogens", "other_organisms", "hosts",
+                                                                     "ignore", "molecule", "stage", "place")
               and (m["name"] or m.get("kind") or m["facet"] == "ignore")]
         if not ms and not any(m["facet"] == "ignore" for m in resolver.resolve_name(c)):
             out.append({"facet": f, "found_as": x, "cleaned": c})

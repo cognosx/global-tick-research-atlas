@@ -326,7 +326,7 @@ def load_additions(paths=None) -> pd.DataFrame:
         return pd.DataFrame(columns=ADDITION_COLS)
     a = pd.concat(frames).reindex(columns=ADDITION_COLS).fillna("")
     a = a[a["term"].str.strip().ne("")]
-    return tidy_additions(a.drop_duplicates(["term", "facet"], keep="last"))
+    return tidy_additions(a)          # tidy_additions decides between duplicates (reviewed rows win)
 
 
 _MICROBE_KINDS = {"bacteria", "virus", "protozoa", "fungus"}
@@ -348,8 +348,13 @@ def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
     a.loc[a["facet"].eq("tick_taxa"), "kind"] = ""
     pk = a["facet"].eq("pathogens") & ~a["kind"].isin(_PATHOGEN_GROUPS)
     a.loc[pk, "kind"] = ""
-    a = a.assign(_k=a["kind"].ne("")).sort_values("_k", kind="stable")          # a row with a kind wins
-    return a.drop_duplicates(["term", "facet"], keep="last").drop(columns="_k").reset_index(drop=True)
+    # priority: a reviewed row (repo list) > a row with a kind > the rest; one row per term among organism lists
+    a = a.assign(_k=a["kind"].ne("").astype(int) + 2 * a["note"].str.contains("reviewed", case=False).astype(int))
+    a = a.sort_values("_k", kind="stable").drop_duplicates(["term", "facet"], keep="last")
+    org = a["facet"].isin(["tick_taxa", "pathogens", "other_organisms", "hosts"])
+    lo = a["term"].str.strip().str.lower()
+    a = pd.concat([a[~org], a[org].assign(_t=lo[org]).drop_duplicates("_t", keep="last").drop(columns="_t")])
+    return a.drop(columns="_k").reset_index(drop=True)
 
 
 def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
