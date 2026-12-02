@@ -409,7 +409,8 @@ RANKS = ["superkingdom", "kingdom", "phylum", "class", "order", "family", "genus
 
 def lineages(taxids, dump_dir) -> pd.DataFrame:
     """NCBI lineage for each taxid, from the taxdump already used for the lexicon (nodes.dmp, names.dmp)."""
-    d = Path(dump_dir)
+    from . import taxa_lexicon as TX
+    d = TX.download_taxdump(dump_dir)          # no-op when names.dmp/nodes.dmp are there (new Colab runtime: ~1 min)
     nodes = pd.read_csv(d / "nodes.dmp", sep="|", header=None, usecols=[0, 1, 2], dtype=str, engine="c")
     nodes = nodes.apply(lambda s: s.str.strip())
     parent = dict(zip(nodes[0].astype(int), nodes[1].astype(int)))
