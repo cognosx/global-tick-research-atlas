@@ -213,3 +213,10 @@ Every threshold and scope choice, with date and reason. Newest first.
   from the taxdump), `ref_vocabulary`, `ref_countries` (+ World Bank income group from the WB API, cached),
   `ref_curated_names`. Public files carry no verbatim text; control values kept as `ctrl_value_pct` (numbers).
 - Pathogen type (bacteria/virus/protozoa/fungus) from the NCBI lineage when available, else name rules.
+
+## 2026-12-02 · Host species kept (bug fix)
+
+- Host taxa were built from the text only (`taxa("hosts", [])`), so every host was role "mentioned" and the papers
+  table had no host species (0/299). Now the LLM's `hosts_written` feed the host taxa: 196 studied host entries,
+  host species/genus in 114 papers (groups in 165). Group words ("rodents", "febrile patients") add their group;
+  breeds ("Holstein cows") keep their name with the species group and level "breed". No new LLM run needed.

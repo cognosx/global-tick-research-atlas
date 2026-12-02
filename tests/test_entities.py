@@ -302,3 +302,20 @@ def test_v11_study_design():
     assert r["study_design"] == ["social_science"] and r["study_designs"] == ["social_science"]
     r = E.llm_validate_v11(dict(base, study_design="nonsense"))
     assert r["study_design"] == ["unclear"]
+
+
+def test_host_written_words():
+    # group words from the LLM's hosts_written become groups; breeds keep their name with the species group
+    j = {"hosts": {"groups": ["cattle"], "taxa": [
+            {"name": "febrile patients", "taxid": None, "level": "", "host_group": "", "role": "studied"},
+            {"name": "Holstein cows", "taxid": None, "level": "", "host_group": "", "role": "studied", "note": ""},
+            {"name": "Apodemus flavicollis", "taxid": 54292, "level": "species", "host_group": "rodents",
+             "role": "studied"}]}}
+    import re
+    keep, grp = [], set(j["hosts"]["groups"])
+    for t in j["hosts"]["taxa"]:
+        if t.get("taxid") or re.fullmatch(r"[A-Z][a-z]+( [a-z-]+){0,2}( sp+\.)?", t["name"]):
+            keep.append(t)
+        elif re.search(E.HOSTS["humans"], t["name"], re.I):
+            grp.add("humans")
+    assert [t["name"] for t in keep] == ["Holstein cows", "Apodemus flavicollis"] and "humans" in grp

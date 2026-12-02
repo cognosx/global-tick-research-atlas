@@ -88,7 +88,7 @@ DISEASES = {
 }
 HOSTS = {  # group: regex (English + common Romance/German words)
     "cattle": r"\bcattle\b|\bcows?\b|\bbovine\b|\bbovinos?\b|\bbovins?\b|\bganado\b|\bbulls?\b|\bheifers?\b|\bcalves\b|\bzebu\b|\bbuffal(o|oes)\b|\brinder\b",
-    "small_ruminants": r"\bsheep\b|\bgoats?\b|\bovine\b|\bcaprine\b|\bovinos\b|\bcaprinos\b|\bsmall ruminants?\b|\blambs?\b",
+    "small_ruminants": r"\bsheep\b|\bewes?\b|\bgoats?\b|\bovine\b|\bcaprine\b|\bovinos\b|\bcaprinos\b|\bsmall ruminants?\b|\blambs?\b",
     "dogs": r"\bdogs?\b|\bcanine\b|\bc[ãa]es\b|\bperros?\b|\bchiens?\b|\bhunde?n?\b",
     "cats": r"\bcats?\b|\bfeline\b|\bgatos?\b|\bchats?\b",
     "horses": r"\bhorses?\b|\bequine\b|\bequinos?\b|\bdonkeys?\b|\bmules?\b",
@@ -1484,7 +1484,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
              "sources": ["llm"]} for x in det.get("other_organisms", []) if x.get("kind") == "plant_source"],
         "hosts": {"groups": sorted(set(lo.get("hosts", [])) if lo else
                                    {m["host_group"] for m in mentions if m["facet"] == "hosts" and m["host_group"]}),
-                  "taxa": taxa("hosts", []), "as_written": det.get("hosts_written", [])},
+                  "taxa": taxa("hosts", [(x["as_written"], x.get("en", "")) for x in det.get("hosts_written", [])]),
+                  "as_written": det.get("hosts_written", [])},
         "diseases": det.get("diseases", []) or [{"en": x} for x in dict_obj.get("diseases", [])],
         "geography": (lambda cs, rg: {"countries": cs, "places": det.get("study_places", []),
                                       "regions": rg[0], **region_info(cs),
@@ -1547,6 +1548,22 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         else:
             keep_p.append(t)
     j["pathogens"] = keep_p
+    keep_h, grp = [], set(j["hosts"]["groups"])       # host words the LLM wrote ("rodents", "febrile patients"):
+    for t in j["hosts"]["taxa"]:                      # a group word adds its group; a named species stays a taxon
+        if t.get("taxid") or re.fullmatch(r"[A-Z][a-z]+( [a-z-]+){0,2}( sp+\.)?", G.S(t.get("name"))):
+            if not t.get("taxid") and not t.get("host_group"):     # "Holstein cows", "Fulbe ewes": a breed
+                g = next((g for g, rx in HOSTS.items() if re.search(rx, G.S(t.get("name")), re.I)), "")
+                if g:
+                    t["host_group"], t["level"], t["note"] = g, "breed", "breed or local name"
+                    grp.add(g)
+            keep_h.append(t)
+            continue
+        g = next((g for g, rx in HOSTS.items() if re.search(rx, G.S(t.get("name")), re.I)), "")
+        if not g and re.search(r"\b(people|persons|residents|campers|soldiers|workers|cases)\b", G.S(t.get("name")), re.I):
+            g = "humans"
+        if g:
+            grp.add(g)
+    j["hosts"]["taxa"], j["hosts"]["groups"] = keep_h, sorted(grp)
     named_ticks = [t for t in j["ticks"]["taxa"] if t.get("role") == "studied" and t.get("level") in
                    ("species", "complex", "genus") and t.get("confirmed_tick", True)]
     if named_ticks:                           # a guess is only for records where no tick is named
