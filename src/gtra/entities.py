@@ -1914,6 +1914,39 @@ def names_validate(o: dict) -> dict | None:
             "reason": G.S(o.get("reason"))[:200]}
 
 
+def names_from_records(records: list[dict], sample: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Full-corpus names step, from the record JSON (no layer comparison needed):
+    - names kept as written because no list knows them (note "not in lexicon") -> need = name;
+    - other organisms known by name but without a kind -> need = kind;
+    - host breeds / local names without a group -> need = host_group (hosts_without_group).
+    Returns (rows for curation_queue, pseudo layer rows for name_contexts)."""
+    rno = dict(zip(sample["oa_id"].map(G.short_id), sample["record_no"])) if "record_no" in sample else {}
+    rows, lay, seen = [], [], set()
+    for j in records:
+        oid = G.short_id(j["oa_id"])
+        for facet, taxa in (("tick_taxa", j["ticks"]["taxa"]), ("pathogens", j["pathogens"]),
+                            ("other_organisms", j["other_organisms"])):
+            for t in taxa:
+                if t.get("role") == "mentioned":
+                    continue
+                n = G.S((t.get("as_written") or [t.get("name")])[0]) if "not in lexicon" in G.S(t.get("note")) \
+                    else G.S(t.get("name"))
+                need = "name" if "not in lexicon" in G.S(t.get("note")) else \
+                    "kind" if facet == "other_organisms" and not t.get("kind") and t.get("name") else ""
+                if not need or not n:
+                    continue
+                lay.append({"record_no": rno.get(oid), "oa_id": j["oa_id"], "facet": facet, "layer": "llm", "items": [n]})
+                if (facet, n) not in seen:
+                    seen.add((facet, n))
+                    rows.append({"facet": facet, "found_as": n, "cleaned": clean_llm_name(n, facet), "need": need,
+                                 "known_as": t.get("name", "") if need == "kind" else ""})
+    hu, hl = hosts_without_group(records, sample)
+    return (pd.concat([pd.DataFrame(rows, columns=["facet", "found_as", "cleaned", "need", "known_as"]), hu],
+                      ignore_index=True),
+            pd.concat([pd.DataFrame(lay, columns=["record_no", "oa_id", "facet", "layer", "items"]), hl],
+                      ignore_index=True))
+
+
 def hosts_without_group(records: list[dict], sample: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Host names kept from the LLM but with no group ("Nelore", "Gyr", "Collies") -> rows for the names step
     (need = host_group), plus pseudo layer rows so name_contexts finds a title for each."""

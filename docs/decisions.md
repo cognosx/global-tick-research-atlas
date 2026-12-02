@@ -224,3 +224,12 @@ Every threshold and scope choice, with date and reason. Newest first.
   the LLM gives the host group and, when clear, the species (Nelore -> Bos indicus, cattle; Collies -> Canis lupus
   familiaris, dogs); the species is accepted only if the lexicon confirms it; stored once in the local curated list.
   Names prompt v4 (`gtra-names-v4`).
+
+## 2026-12-02 · Notebook 07: full-corpus extraction
+
+- 07_entities_full.ipynb runs prompt v11 on all included papers (≈ 33,259) in chunks of 1,500, resumable, sharing
+  the pilot's LLM cache (the 299 pilot answers are reused). Cell 6a estimates tokens, time and cost before any call;
+  `RUN_LLM = False` by default.
+- Names step from the record JSON (`E.names_from_records`): unknown names, kindless organisms, hosts without a group.
+- Layers written to entities_full/release_v11/public and /private; cell 10 prints coverage checks to compare with
+  the pilot. `rec_class` and `rec_count_as_study` added to the papers table.

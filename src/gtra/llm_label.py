@@ -241,3 +241,15 @@ def extract(records: pd.DataFrame, system_prompt: str, message_fn: Callable[[lis
         cache.backup(force=True)
     return {p: {G.short_id(r["oa_id"]): cache.data[_key(r["oa_id"], p, version)]["obj"]
                 for r in recs if _key(r["oa_id"], p, version) in cache.data} for p in providers}
+
+
+def cached_answers(records: pd.DataFrame, version: str, cache_dir: Path | None, provider: str = "gpt_6_luna",
+                   local_cache: str = "/content/gtra_llm_extract_cache.jsonl") -> dict[str, dict[str, dict]]:
+    """The answers already saved for these records (no API call): {provider: {oa_id: object}}."""
+    c = _Cache(cache_dir, version, local_cache)
+    out = {}
+    for oid in records["oa_id"]:
+        d = c.data.get(_key(oid, provider, version))
+        if d and d.get("obj") is not None:
+            out[G.short_id(oid)] = d["obj"]
+    return {provider: out}

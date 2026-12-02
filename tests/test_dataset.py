@@ -73,3 +73,17 @@ def test_long_tables_and_relations():
     assert set(B["paper_drivers"]["drv_link_type"]) == {"driver", "intervention"}
     voc = D.build_vocabulary()
     assert {"study_design", "drv_link_type", "org_role"} <= set(voc["field"])
+
+
+def test_names_from_records():
+    import pandas as pd
+    from gtra import entities as E
+    r = rec()
+    r["ticks"]["taxa"].append({"name": "O. nereensis", "taxid": None, "level": "species", "as_written": ["O. nereensis"],
+                               "note": "not in lexicon (kept as written by the LLM)", "role": "studied"})
+    r["other_organisms"].append({"name": "Nematoda", "taxid": 6231, "level": "unspecified", "kind": "",
+                                 "as_written": ["nematodes"], "note": "", "role": "studied"})
+    r["hosts"]["taxa"].append({"name": "Nelore", "taxid": None, "level": "", "host_group": "", "role": "studied"})
+    u, lay = E.names_from_records([r], pd.DataFrame({"oa_id": ["W1"], "record_no": [1], "oa_title": ["t"]}))
+    assert dict(zip(u["found_as"], u["need"])) == {"O. nereensis": "name", "Nematoda": "kind", "Nelore": "host_group"}
+    assert set(lay["facet"]) == {"tick_taxa", "other_organisms", "hosts"}

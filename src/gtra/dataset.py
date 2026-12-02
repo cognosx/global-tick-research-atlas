@@ -317,7 +317,8 @@ def paper_row(v: dict, lineage: dict | None = None, income: dict | None = None) 
 
 
 BIBLIO = {"oa_doi": "rec_doi", "oa_pmid": "rec_pmid", "oa_year": "rec_year", "oa_title": "rec_title",
-          "oa_journal": "rec_journal", "oa_type": "rec_doc_type"}
+          "oa_journal": "rec_journal", "oa_type": "rec_doc_type", "gtra_class": "rec_class",
+          "count_as_study": "rec_count_as_study"}
 
 
 def build_papers(v3: list[dict], biblio: pd.DataFrame | None = None, ref_taxa: pd.DataFrame | None = None,
