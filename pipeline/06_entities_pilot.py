@@ -53,7 +53,8 @@ import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.entities as E, gtra.taxa_lexicon as TX, gtra.lookups as L, gtra.doc_types as T, gtra.abstract_enrich as A, gtra.llm_label as LL
 import gtra.screen_llm as G, gtra.rescreen as R, gtra.validation as V, gtra.record_kind as RK, gtra.grobid as GB
-for mod in (E, TX, L, T, A, LL, G, R, V, RK, GB): importlib.reload(mod)
+import gtra.dataset as D
+for mod in (G, L, E, TX, T, A, LL, R, V, RK, GB, D): importlib.reload(mod)   # new code after every pull
 pd.set_option('display.max_columns', None); pd.set_option('display.max_colwidth', 100)
 
 # 2 · Configuration
@@ -213,7 +214,8 @@ print(f"{len(unres)} names unresolved | {int(queue['auto_accept'].sum())} accept
       f"{int((queue['decision'] == '').sum())} for you in {QUEUE.name}")
 print("decision: accept (suggestion) | edit (fill edit_name / edit_facet / edit_level) | ignore (not a taxon) | empty = later")
 print(queue["verified_by"].replace("", "-").value_counts().to_string() if "verified_by" in queue else "")
-queue[queue["decision"] == ""][["facet", "found_as", "suggested_name", "llm_kind", "llm_name", "llm_tick_borne", "llm_reason"]]
+queue[queue["decision"] == ""].reindex(columns=["facet", "found_as", "need", "suggested_name", "llm_kind", "llm_name",
+                                                "llm_tick_borne", "llm_reason"])   # empty when nothing is left
 
 # 9b · After reviewing names_to_review.xlsx: save the decisions; they resolve automatically in every later run
 #      (and in the full-corpus run). Send me curated_additions_local_v8.csv to add them to the shared repo list.
@@ -230,7 +232,7 @@ resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 
 # 10 · Dataset layers from the pilot (data dictionary draft v0.1): nine-block records + layer A (papers, wide),
 #      layer B (long tables, one combined paper_organisms), layer C (reference tables). Public = no verbatim text.
-from gtra import dataset as D
+import gtra.dataset as D; importlib.reload(D)            # always the code just pulled
 recs = [json.loads(l) for l in open(OUT_E / "pilot_entities_v11_private.jsonl")]
 v3 = [D.to_v3(j) for j in recs]
 (PRE / "reference").mkdir(parents=True, exist_ok=True)
