@@ -200,3 +200,20 @@ def test_nothing_dropped_molecules_stages_places():
     assert {"IRS3", "Bm86"} <= names and not any(p["name"] == "IRS3" for p in j["pathogens"])
     assert {"larvae", "nymphs"} <= set(j["ticks"]["stages"])
     assert "IRS3" in E.flat_columns(j)["ent_molecules"]
+
+
+def test_non_ticks_never_stay_in_tick_list():
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    lex = pd.concat([LEX, pd.DataFrame([("demodex canis", "Demodex canis", 99, "other_organisms", "scientific name", "species",
+                                          "species", "Demodex canis", "Demodex canis", "Demodex", "mite")], columns=LEX.columns)])
+    R = T.Resolver(lex, additions=[])
+    o = E.llm_validate_v6({"tick_mentions": [{"as_written": "Demodex canis", "en": "Demodex canis", "level": "species"},
+                                             {"as_written": "Ixodes ricinus", "en": "Ixodes ricinus", "level": "species"},
+                                             {"as_written": "Foo bar", "en": "Foo bar", "level": "species"}]})
+    row = next(pd.DataFrame([{"oa_id": "W1", "oa_title": "t", "abstract": "", "oa_year": 2019}]).itertuples())
+    j = E.record_json(row, o, [], [], {}, "x", R)
+    ticks = {t["name"] for t in j["ticks"]["taxa"]}
+    assert "Demodex canis" not in ticks and "Ixodes ricinus" in ticks
+    assert any(x["name"] == "Demodex canis" and x["kind"] == "mite" for x in j["other_organisms"])
+    assert "Foo bar" not in E.flat_columns(j)["ent_tick_taxa"]

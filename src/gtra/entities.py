@@ -1186,6 +1186,7 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     dict_obj = dict_obj if not lo else {k: v for k, v in (dict_obj or {}).items() if k in ("molecular_targets",)}
 
     moved = {"molecule": {}, "stage": set(), "place": {}}      # not organisms, but information: moved, never dropped
+    moved_org = {}            # organisms the LLM put in the wrong list (e.g. a mite among ticks): moved to the right one
 
     def _move(m_or_name, facet_to, src, written=""):
         if facet_to == "stage":
@@ -1233,9 +1234,17 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                 for m in mv:
                     _move(m["name"] or m["as_written"], m["facet"], "llm", n)
                 continue
-            ms = [m for m in (resolver.resolve(nc, "", year, countries) if resolver else []) if m["facet"] == facet]
+            allm = resolver.resolve(nc, "", year, countries) if resolver else []
+            ms = [m for m in allm if m["facet"] == facet]
             if not ms and en and en != n and resolver:
-                ms = [m for m in resolver.resolve(clean_llm_name(en, facet), "", year, countries) if m["facet"] == facet]
+                allm = resolver.resolve(clean_llm_name(en, facet), "", year, countries)
+                ms = [m for m in allm if m["facet"] == facet]
+            other = [m for m in allm if m["facet"] in ("tick_taxa", "pathogens", "other_organisms", "hosts")
+                     and m["facet"] != facet and (m["name"] or m.get("kind"))]
+            if not ms and other:             # known as another kind of organism: moved to that list, never kept here
+                for m in other:
+                    moved_org.setdefault(m["facet"], []).append(dict(m, as_written=n))
+                continue
             named = [m for m in ms if m["name"] and m["level"] in ("species", "complex", "genus")]
             if not named and (ms or re.search(r"\bticks?\b|\bmites?\b|acari", n, re.I)):
                 continue                            # group word: informs the level, not a taxon
@@ -1314,6 +1323,25 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         "relations": lo.get("relations", []),
         "evidence": lo.get("evidence", ""),
     }
+    for f, ms in moved_org.items():
+        target = {"tick_taxa": j["ticks"]["taxa"], "pathogens": j["pathogens"], "other_organisms": j["other_organisms"],
+                  "hosts": j["hosts"]["taxa"]}[f]
+        names = {t.get("name") for t in target}
+        for m in ms:
+            key = m["name"] or f"[{m.get('kind')}]"
+            if key in names:
+                continue
+            names.add(key)
+            target.append({"name": m["name"], "taxid": m["taxid"], "level": m["level"], "kind": m.get("kind", ""),
+                           "host_group": m.get("host_group", ""), "as_written": [m["as_written"]], "methods": [m["method"]],
+                           "sources": ["llm"], "candidates": "", "role": "studied",
+                           "note": "moved: the LLM listed it under another facet"})
+            if f == "hosts" and m.get("host_group"):
+                j["hosts"]["groups"] = sorted(set(j["hosts"]["groups"]) | {m["host_group"]})
+    for t in j["ticks"]["taxa"]:              # a tick name kept as written must at least have a tick genus
+        if "not in lexicon" in (t.get("note") or ""):
+            g = clean_llm_name(t["name"]).split()[0] if t["name"] else ""
+            t["confirmed_tick"] = g in TICK_GENERA + ["Boophilus"] or bool(re.fullmatch(r"[A-Z][a-z]{0,2}\.", g))
     have = {m["name"].lower() for m in j["molecules"]}
     j["molecules"] += [dict(v, organism="") for k, v in moved["molecule"].items() if k.lower() not in have]
     j["ticks"]["stages"] = sorted((set(j["ticks"]["stages"]) - {"not_stated"}) | moved["stage"]) or j["ticks"]["stages"]
@@ -1345,7 +1373,8 @@ def flat_columns(j: dict) -> dict:
     sp = j.get("study_period") or {}
     return {
         "ent_tick_level": j["ticks"]["level"],
-        "ent_tick_taxa": jn(t["name"] for t in j["ticks"]["taxa"] if t["name"] and t.get("role") != "mentioned"),
+        "ent_tick_taxa": jn(t["name"] for t in j["ticks"]["taxa"] if t["name"] and t.get("role") != "mentioned"
+                            and t.get("confirmed_tick", True)),
         "ent_tick_stages": jn(j["ticks"]["stages"]),
         "ent_tick_material": jn(m.get("category", "") for m in j["ticks"]["material"]),
         "ent_pathogens": jn(t["name"] for t in j["pathogens"] if t["name"] and t.get("role") != "mentioned"),
