@@ -691,6 +691,95 @@ def llm_validate_v4(o: dict) -> dict | None:
 
 
 
+
+# =========================================================================== v5: driver categories completed
+ENTITY_VERSION_V5 = "gtra-entities-pilot-v5"
+DRIVER_CATEGORIES_V5 = [
+    # climate and place
+    "temperature", "humidity_precipitation", "climate_general", "season_phenology", "altitude_latitude", "soil_geology",
+    # land and ecosystem
+    "land_use_land_cover", "vegetation_habitat", "landscape_fragmentation", "urbanization", "biodiversity",
+    "natural_enemies",
+    # hosts and people
+    "host_density_wildlife", "host_species_community", "host_traits_age_sex_condition", "host_immunity_genetics",
+    "livestock_management", "animal_movement_trade_travel", "migratory_birds", "human_behaviour_occupation",
+    "socioeconomic_access",
+    # ticks and pathogens
+    "tick_traits_life_stage", "tick_population_density", "tick_genetics_population", "pathogen_genetics_strain",
+    "coinfection_microbiome", "molecular_mechanism",
+    # control
+    "acaricide_use_practices", "resistance_genes_mutations", "control_interventions_programs",
+    "other"]
+_DRIVER_ALIAS = {"climate_change_general": "climate_general", "surveillance_control_programs": "control_interventions_programs"}
+_VAGUE_FACTOR = re.compile(r"^(the |other |diverse |various |several |different |some )*(ecological|environmental|biotic|"
+                           r"abiotic|climatic|nutritional)?\s*(factors?|conditions?|effects?|variables?)$|^each population$|"
+                           r"^(the )?(different )?(survey |study )?sites?$|^biology of ticks$|^species$|^host$|^colou?rs?$",
+                           re.I)
+_REMAP = [  # (regex on factor text, category) for answers filed as "other"
+    (r"\b(age|aged|sex|female|male|body condition|condition(ed)? animals|weight of (the )?host|years? of age)", "host_traits_age_sex_condition"),
+    (r"\b(breed|zebu|bos indicus|crossbred|local breeds?)\b", "host_immunity_genetics"),
+    (r"\bhost species\b|\bspecies of host|host community|host range", "host_species_community"),
+    (r"\b(nymphs?|larvae|adults?|developmental stage|life stage|tick genus|initial weight|engorgement)\b", "tick_traits_life_stage"),
+    (r"density of the previous|number of active|tick presence|tick (density|abundance|burden)", "tick_population_density"),
+    (r"\bsoils?\b|alfisol|inceptisol|geolog|hydraulic|physiographic|litholog", "soil_geology"),
+    (r"\bants?\b|predat|nematod|entomopathogen|fung(i|us)|parasitoid", "natural_enemies"),
+    (r"biodiversity|species richness|dilution effect", "biodiversity"),
+    (r"rnai|dsrna|knock-?down|silenc|\bgene\b|\bprotein|glycan|transcript|interferon|adjuvant|proteins?$", "molecular_mechanism"),
+    (r"vaccin|treatment|control (measure|program)|intervention|electromagnetic|ultra-high-frequency", "control_interventions_programs"),
+    (r"climat", "climate_general"),
+    (r"anthropogenic|human activit|population explosion|population growth", "human_behaviour_occupation"),
+    (r"region|province|ecoregion|zone\b", "altitude_latitude"),
+]
+_REMAP = [(re.compile(a, re.I), b) for a, b in _REMAP]
+
+
+def normalize_drivers(drivers: list[dict]) -> list[dict]:
+    """Map old/unknown categories, re-file "other" by keywords, drop vague factors. Works on v4 and v5 answers."""
+    out = []
+    for d in drivers or []:
+        d = dict(d)
+        text = (G.S(d.get("factor_en")) or G.S(d.get("factor_as_written"))).strip()
+        if not text or _VAGUE_FACTOR.match(text):
+            continue
+        c = _DRIVER_ALIAS.get(d.get("factor_category"), d.get("factor_category"))
+        if c not in DRIVER_CATEGORIES_V5 or c == "other":
+            c = next((cat for rx, cat in _REMAP if rx.search(text)), "other")
+        d["factor_category"] = c
+        out.append(d)
+    return out
+
+
+ENTITY_PROMPT_V5 = (ENTITY_PROMPT_V4
+                    .replace(f"factor_category from: {', '.join(DRIVER_CATEGORIES)};",
+                             f"factor_category from: {', '.join(DRIVER_CATEGORIES_V5)};")
+                    .replace("  Example: warmer temperatures",
+                             "  Only specific factors: skip vague ones (\"ecological factors\", \"environmental conditions\", \"each population\",\n"
+                             "  \"the study sites\"). Host age/sex/body condition -> host_traits_age_sex_condition; tick stage/size ->\n"
+                             "  tick_traits_life_stage; gene knockdown, proteins, immune molecules -> molecular_mechanism.\n"
+                             "  Example: warmer temperatures"))
+
+
+def llm_validate_v5(o: dict) -> dict | None:
+    out = llm_validate_v3(o)
+    if out is None:
+        return None
+    ok = []
+    for d in _objs(o.get("drivers"), ["factor_category", "factor_as_written", "factor_en", "outcome", "direction",
+                                      "evidence_type"]):
+        for k, allowed, default in (("factor_category", DRIVER_CATEGORIES_V5 + list(_DRIVER_ALIAS), "other"),
+                                    ("outcome", DRIVER_OUTCOMES, "other"),
+                                    ("direction", DRIVER_DIRECTIONS, "not_stated"),
+                                    ("evidence_type", DRIVER_EVIDENCE, "discussed_hypothesis")):
+            v = d[k].lower().replace(" ", "_").replace("-", "_")
+            d[k] = v if v in allowed else default
+        ok.append(d)
+    ok = normalize_drivers(ok)
+    out["detail"]["drivers"] = ok
+    out["driver_categories"] = sorted({d["factor_category"] for d in ok})
+    out["drivers"] = sorted({f"{d['factor_category']} > {d['outcome']}" for d in ok})
+    return out
+
+
 # --------------------------------------------------------------------------- normalization
 def _ncbi_taxid(names: list[str], api_key=None) -> pd.DataFrame:
     sess = L._session()
@@ -871,6 +960,10 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                     e = expand_abbrev([ab], known[f])[0]
                     if e != ab:
                         p[f].append(e)
+        if lo is not None and "detail" in (llm or {}).get(G.short_id(r.oa_id), {}):
+            dd = normalize_drivers((llm or {})[G.short_id(r.oa_id)]["detail"].get("drivers", []))
+            lo["driver_categories"] = sorted({x["factor_category"] for x in dd})
+            lo["drivers"] = sorted({f"{x['factor_category']} > {x['outcome']}" for x in dd})
         if lo is not None:
             bio = [x for x in lo.get("pathogens", []) if _BIOCONTROL.match(G.S(x))]
             lo["pathogens"] = [x for x in lo.get("pathogens", []) if x not in bio]
@@ -1016,7 +1109,7 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     tick_levels = [m["level"] for m in list(mentions) + list(kw_mentions or []) if m["facet"] == "tick_taxa"] \
         + lo.get("tick_level", [])
     j = {
-        "schema": "gtra-entities-1", "extractor": ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3, "lexicon": lexicon_version,
+        "schema": "gtra-entities-1", "extractor": lo.get("_version") or (ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3), "lexicon": lexicon_version,
         "language": G.S(getattr(row, "oa_language", "")),
         "inputs": {"title": bool(G.S(row.oa_title)), "abstract": len(G.S(row.abstract)) >= 100,
                    "author_keywords": bool(G.S(getattr(row, "kw_author", ""))), "mesh_used": USE_MESH and bool(G.S(getattr(row, "kw_mesh", "")))},
@@ -1047,7 +1140,7 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                       "techniques": sorted(set(lo.get("lab_techniques", [])) or set(dict_obj.get("lab_techniques", [])))},
         "methods": lo.get("methods", []),
         "one_health": sorted(set(lo.get("one_health", [])) or set(dict_obj.get("one_health", []))),
-        "drivers": det.get("drivers", []),
+        "drivers": normalize_drivers(det.get("drivers", [])),
         "relations": lo.get("relations", []),
         "evidence": lo.get("evidence", ""),
     }
@@ -1141,7 +1234,8 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
              "tick_level": TICK_LEVELS, "tick_stage": TICK_STAGES, "tick_material": TICK_MATERIAL,
              "other_kinds": OTHER_KINDS + ["other_arthropod", "biocontrol_other", "plant_source", "other"],
              "habitat": HABITATS, "control_outcome": CONTROL_OUTCOMES, "lab_techniques": LAB_TECHNIQUES,
-             "one_health": ONE_HEALTH, "driver_categories": DRIVER_CATEGORIES, "driver outcomes": DRIVER_OUTCOMES}
+             "one_health": ONE_HEALTH, "driver_categories": DRIVER_CATEGORIES_V5, "driver outcomes": DRIVER_OUTCOMES,
+             "driver direction": DRIVER_DIRECTIONS, "driver evidence": DRIVER_EVIDENCE}
     leg.append(list(lists))
     for row in range(max(len(v) for v in lists.values())):
         leg.append([v[row] if row < len(v) else "" for v in lists.values()])

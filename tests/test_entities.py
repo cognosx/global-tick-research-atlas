@@ -110,3 +110,18 @@ def test_v4_drivers_and_no_mesh():
     assert f["ent_drivers"] == "temperature>tick_activity_questing:increase"
     assert "factor_as_written" not in E.public_json(j)["drivers"][0]
     assert E.dict_extract("Brown dog tick in France", "")["hosts"] == []
+
+
+def test_normalize_drivers_v5():
+    ds = [{"factor_category": "other", "factor_en": "age", "outcome": "host_infestation"},
+          {"factor_category": "other", "factor_en": "ecological factors", "outcome": "tick_abundance_density"},
+          {"factor_category": "other", "factor_en": "Alfisols and Inceptisols", "outcome": "tick_distribution_spread"},
+          {"factor_category": "climate_change_general", "factor_en": "climate change", "outcome": "tick_distribution_spread"},
+          {"factor_category": "other", "factor_en": "HlPDI-1 RNAi", "outcome": "tick_survival_development"}]
+    out = E.normalize_drivers(ds)
+    assert [d["factor_category"] for d in out] == ["host_traits_age_sex_condition", "soil_geology", "climate_general",
+                                                    "molecular_mechanism"]
+    o = E.llm_validate_v5({"drivers": [{"factor_category": "soil geology", "factor_en": "sandy soils",
+                                        "outcome": "tick survival development", "direction": "decrease",
+                                        "evidence_type": "measured association"}]})
+    assert o["drivers"] == ["soil_geology > tick_survival_development"]
