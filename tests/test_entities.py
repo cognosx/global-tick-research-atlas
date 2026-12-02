@@ -163,7 +163,7 @@ def test_llm_name_suggestions_need_confirmation():
            ctx.oa_id[2]: E.names_validate({"kind": "tick", "corrected_name": "Ixodes fakeus", "level": "species"})}
     q2 = E.add_llm_suggestions(q, ctx, ans, R, ncbi_fn=None).set_index("found_as")
     assert q2.loc["H. dromaderii", "edit_name"] == "Hyalomma dromedarii" and q2.loc["H. dromaderii", "verified_by"] == "lexicon"
-    assert q2.loc["IRS3x", "decision"] == "ignore"
+    assert q2.loc["IRS3x", "decision"] == "move" and q2.loc["IRS3x", "edit_facet"] == "molecule"
     assert q2.loc["Ixodes fakeus", "decision"] == ""          # LLM name not confirmed -> left for you
     assert E.pathogen_group("Francisella-like endosymbiont") == "tick_symbiont"
     assert E.pathogen_group("Staphylococcus", taxid=1) == "other_microbe"
@@ -183,3 +183,20 @@ def test_group_names_of_organisms_are_kept():
     assert q2.loc[0, "decision"] == "edit" and q2.loc[0, "edit_kind"] == "other_insect"
     s = T.summarize(R.resolve("Vosy, vcely, komary, mouchy, blechy, roztoce a klisťata"))
     assert {"bee_wasp_ant", "mosquito", "other_fly", "flea", "mite"} <= set(s["other_kinds"]) and s["tick_level"] == "unspecified"
+
+
+def test_nothing_dropped_molecules_stages_places():
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    add = pd.DataFrame([{"term": "IRS3", "facet": "molecule", "name": "IRS3", "level": "", "kind": "tick_protein",
+                         "taxid": "", "note": ""}])
+    R = T.Resolver(LEX, additions=add)
+    o = E.llm_validate_v6({"pathogens": [{"as_written": "IRS3", "en": "IRS3"}, {"as_written": "Larvae", "en": "larvae"}],
+                           "tick_mentions": [{"as_written": "nymphs", "en": "nymphs", "level": "unspecified"}],
+                           "molecules": [{"as_written": "Bm86", "en": "Bm86", "organism": "Rhipicephalus microplus"}]})
+    row = next(pd.DataFrame([{"oa_id": "W1", "oa_title": "IRS3 in Ixodes ricinus", "abstract": "", "oa_year": 2019}]).itertuples())
+    j = E.record_json(row, o, R.resolve("IRS3 in Ixodes ricinus"), [], {}, "x", R)
+    names = {m["name"] for m in j["molecules"]}
+    assert {"IRS3", "Bm86"} <= names and not any(p["name"] == "IRS3" for p in j["pathogens"])
+    assert {"larvae", "nymphs"} <= set(j["ticks"]["stages"])
+    assert "IRS3" in E.flat_columns(j)["ent_molecules"]

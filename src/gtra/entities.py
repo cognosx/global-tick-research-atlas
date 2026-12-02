@@ -33,7 +33,7 @@ from . import screen_llm as G
 FACETS = ["tick_taxa", "tick_level", "tick_stage", "tick_material", "likely_vector", "pathogens", "other_organisms",
           "other_kinds", "hosts", "diseases", "study_countries", "study_period", "habitat", "control_tools",
           "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health", "driver_categories", "drivers",
-          "study_regions", "geographic_scope"]
+          "study_regions", "geographic_scope", "molecules"]
 FACETS_V2 = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
              "control_tools", "methods"]
 ENTITY_VERSION = "gtra-entities-pilot-v1"
@@ -281,6 +281,8 @@ For each record return:
 - diseases: diseases studied (e.g. Lyme borreliosis, theileriosis, Crimean-Congo hemorrhagic fever, alpha-gal syndrome).
 - study_countries: ISO 3166 alpha-3 codes of the countries WHERE the study was done or samples came from (not author affiliations).
 - study_places: finer places if stated (region, province, park), as written.
+- molecules: named proteins, peptides, genes, antigens or other molecules studied (any organism):
+  [{{"as_written","en","organism"}}] (e.g. Bm86 -> organism "Rhipicephalus microplus"; OspA -> "Borrelia burgdorferi").
 - control_tools: classes from: {", ".join(CONTROL)}; plus the active ingredients named, in "actives".
 - methods: from: {", ".join(METHODS)}.
 - relations: one object per tick-pathogen-host-place combination the text reports, e.g.
@@ -338,6 +340,8 @@ For each record return:
 - diseases: diseases studied, as written.
 - study_countries: ISO 3166 alpha-3 codes of the countries WHERE the study was done or samples came from (not author affiliations).
 - study_places: finer places if stated, as written.
+- molecules: named proteins, peptides, genes, antigens or other molecules studied (any organism):
+  [{{"as_written","en","organism"}}] (e.g. Bm86 -> organism "Rhipicephalus microplus"; OspA -> "Borrelia burgdorferi").
 - control_tools: classes from: {", ".join(CONTROL)}; plus the active ingredients or agents named, in "actives".
 - methods: from: {", ".join(METHODS)}.
 - relations: one object per tick-pathogen-host-place combination the text reports, names as written:
@@ -502,8 +506,8 @@ Return for each record:
 - pathogens: microorganisms detected, studied or tested: [{{"as_written","en"}}]. Not biocontrol agents, not background.
 - other_organisms: organisms studied that are NOT ticks, pathogens or vertebrate hosts: [{{"as_written","en","kind"}}],
   kind from: mite, flea, louse, mosquito, sand_fly, biting_midge, black_fly, tsetse_fly, ked_louse_fly, other_fly,
-  true_bug, bee_wasp_ant, other_insect, spider, scorpion, other_arthropod, worm (earthworms and other free-living worms),
-  helminth (parasitic worms), biocontrol_fungus, biocontrol_nematode, biocontrol_other,
+  true_bug, bee_wasp_ant, other_insect, spider, scorpion, other_arthropod, free_living_worm (earthworms, free-living nematodes,
+  planarians), helminth (parasitic worms: filariae, roundworms, hookworms, flukes, tapeworms), biocontrol_fungus, biocontrol_nematode, biocontrol_other,
   plant_source (plant used for an extract or essential oil), other.
   Group names count too ("aphids", "earthworms", "wasps"): give them with their kind.
 - hosts_written: hosts sampled or studied: [{{"as_written","en"}}]; hosts: groups from: {", ".join(HOSTS)}.
@@ -513,6 +517,8 @@ Return for each record:
 - study_period: {{"start": year or null, "end": year or null, "as_written": "..."}} = when samples/data were collected
   (not the publication year). {{}} if not stated.
 - habitat: settings where ticks/hosts/samples came from, from: {", ".join(HABITATS)}.
+- molecules: named proteins, peptides, genes, antigens or other molecules studied (any organism):
+  [{{"as_written","en","organism"}}] (e.g. Bm86 -> organism "Rhipicephalus microplus"; OspA -> "Borrelia burgdorferi").
 - control_tools: classes from: {", ".join(CONTROL)}; actives: [{{"as_written","en"}}] active ingredients or agents.
 - control_outcome: [{{"outcome","tool_or_active","value_as_written"}}], outcome from: {", ".join(CONTROL_OUTCOMES)}.
 - molecular_targets: genes/markers used, as written (e.g. "16S rRNA", "COI", "gltA", "ompA", "msp4").
@@ -526,7 +532,7 @@ Return for each record:
 Return ONLY a JSON array, one object per record, same order, with keys:
 i, tick_mentions, tick_stage, tick_material, likely_vector, pathogens, other_organisms, hosts_written, hosts, diseases,
 study_countries, study_places, study_period, habitat, control_tools, actives, control_outcome, molecular_targets,
-lab_techniques, methods, one_health, relations, evidence"""
+lab_techniques, methods, one_health, molecules, relations, evidence"""
 
 
 def llm_message_v3(batch: list[dict]) -> str:
@@ -839,6 +845,8 @@ def llm_validate_v6(o: dict) -> dict | None:
     for r in regs:
         r["type"] = r["type"].lower().replace(" ", "_") if r["type"].lower().replace(" ", "_") in REGION_TYPES else "named_area"
     sc = G.S(o.get("geographic_scope")).strip().lower().replace(" ", "_").replace("-", "_")
+    out["detail"]["molecules"] = _objs(o.get("molecules"), ["as_written", "en", "organism"])
+    out["molecules"] = sorted({m["en"] or m["as_written"] for m in out["detail"]["molecules"]})
     out["detail"]["study_periods"] = pers
     out["detail"]["study_regions"] = regs
     out["study_period"] = sorted({f"{p['start']}-{p['end']}" if p["start"] != p["end"] else str(p["start"]) for p in pers})
@@ -1156,6 +1164,16 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
 
 
 # --------------------------------------------------------------------------- JSON for the main dataset
+_STAGE_NORM = [(re.compile(r"^eggs?$", re.I), "eggs"), (re.compile(r"^larva", re.I), "larvae"),
+               (re.compile(r"^nymph", re.I), "nymphs"), (re.compile(r"^engorged", re.I), "engorged_females"),
+               (re.compile(r"^adults?$", re.I), "adults"), (re.compile(r"^males?$", re.I), "males"),
+               (re.compile(r"^females?$", re.I), "adults")]
+
+
+def _stage_of(x: str) -> str:
+    return next((v for rx, v in _STAGE_NORM if rx.search(G.S(x).strip())), "")
+
+
 def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: list[dict] | None,
                 dict_obj: dict, lexicon_version: str = "", resolver=None, countries=None) -> dict:
     """Everything known about one record, with names as written + resolved, level, method and source.
@@ -1166,6 +1184,23 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     # errors (~15-20% right). With an LLM answer, categorical facets come from the LLM only; the word lists are a
     # fallback for records WITHOUT any LLM answer.
     dict_obj = dict_obj if not lo else {k: v for k, v in (dict_obj or {}).items() if k in ("molecular_targets",)}
+
+    moved = {"molecule": {}, "stage": set(), "place": {}}      # not organisms, but information: moved, never dropped
+
+    def _move(m_or_name, facet_to, src, written=""):
+        if facet_to == "stage":
+            st = _stage_of(m_or_name) or _stage_of(written)
+            if st:
+                moved["stage"].add(st)
+        elif facet_to in ("molecule", "place"):
+            e = moved[facet_to].setdefault(m_or_name, {"name": m_or_name, "as_written": [], "sources": []})
+            e["as_written"] = sorted(set(e["as_written"]) | ({written} if written else set()))
+            e["sources"] = sorted(set(e["sources"]) | {src})
+
+    for src, ms in (("text", mentions), ("keywords", kw_mentions or [])):
+        for m in ms:
+            if m["facet"] in ("molecule", "stage", "place"):
+                _move(m["name"] or m["as_written"], m["facet"], src, m["as_written"])
 
     def taxa(facet, llm_names):
         out = {}
@@ -1186,10 +1221,18 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         year = int(row.oa_year) if pd.notna(getattr(row, "oa_year", None)) else None
         for n in llm_names:                         # LLM names as written -> same resolver, merged with the text
             n, en = (n if isinstance(n, tuple) else (n, ""))
-            if facet == "pathogens" and (_GROUP_PATH.match(n.strip()) or _GROUP_PATH.match(G.S(en).strip())) \
-                    or _STAGE_WORD.match(n.strip()):
+            if _STAGE_WORD.match(n.strip()):
+                _move(n, "stage", "llm", n)
+                continue
+            if facet == "pathogens" and (_GROUP_PATH.match(n.strip()) or _GROUP_PATH.match(G.S(en).strip())):
                 continue
             nc = clean_llm_name(n, facet)
+            mv = [m for m in (resolver.resolve(nc, "", None, countries) if resolver else [])
+                  if m["facet"] in ("molecule", "stage", "place")]
+            if mv:
+                for m in mv:
+                    _move(m["name"] or m["as_written"], m["facet"], "llm", n)
+                continue
             ms = [m for m in (resolver.resolve(nc, "", year, countries) if resolver else []) if m["facet"] == facet]
             if not ms and en and en != n and resolver:
                 ms = [m for m in resolver.resolve(clean_llm_name(en, facet), "", year, countries) if m["facet"] == facet]
@@ -1265,9 +1308,17 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
         "methods": lo.get("methods", []),
         "one_health": sorted(set(lo.get("one_health", [])) or set(dict_obj.get("one_health", []))),
         "drivers": normalize_drivers(det.get("drivers", [])),
+        "molecules": [{"name": G.S(x.get("en") or x.get("as_written")), "as_written": [G.S(x.get("as_written"))],
+                       "organism": G.S(x.get("organism")), "sources": ["llm"]}
+                      for x in det.get("molecules", []) if G.S(x.get("as_written"))],
         "relations": lo.get("relations", []),
         "evidence": lo.get("evidence", ""),
     }
+    have = {m["name"].lower() for m in j["molecules"]}
+    j["molecules"] += [dict(v, organism="") for k, v in moved["molecule"].items() if k.lower() not in have]
+    j["ticks"]["stages"] = sorted((set(j["ticks"]["stages"]) - {"not_stated"}) | moved["stage"]) or j["ticks"]["stages"]
+    j["geography"]["places"] = j["geography"].get("places", []) + [
+        {"as_written": (v["as_written"] or [k])[0], "en": k, "source": "moved"} for k, v in moved["place"].items()]
     return j
 
 
@@ -1315,6 +1366,7 @@ def flat_columns(j: dict) -> dict:
         "ent_control_outcomes": jn(o.get("outcome", "") for o in j["control"]["outcomes"]),
         "ent_molecular_targets": jn(j["molecular"]["targets"]),
         "ent_one_health": jn(j["one_health"]),
+        "ent_molecules": jn(m.get("name", "") for m in j.get("molecules", [])),
         "ent_driver_categories": jn(d.get("factor_category", "") for d in j.get("drivers", [])),
         "ent_drivers": jn(f"{d.get('factor_category')}>{d.get('outcome')}:{d.get('direction')}" for d in j.get("drivers", [])),
     }
@@ -1455,7 +1507,8 @@ def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "patho
         if (f == "pathogens" and _GROUP_PATH.match(x)) or _STAGE_WORD.match(x):
             continue
         c = clean_llm_name(x, f)
-        ms = [m for m in resolver.resolve(c) if m["facet"] in (f, "ignore") and (m["name"] or m.get("kind"))]
+        ms = [m for m in resolver.resolve(c) if m["facet"] in (f, "ignore", "molecule", "stage", "place")
+              and (m["name"] or m.get("kind") or m["facet"] == "ignore")]
         if not ms and not any(m["facet"] == "ignore" for m in resolver.resolve(c)):
             out.append({"facet": f, "found_as": x, "cleaned": c})
     return pd.DataFrame(out, columns=["facet", "found_as", "cleaned"])
@@ -1511,6 +1564,9 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                 new.append({"term": term, "facet": r.edit_facet or r.facet, "name": r.edit_name or r.cleaned,
                             "level": r.edit_level or "species", "kind": r.edit_kind or tb, "taxid": "",
                             "note": G.S(r.note) or "edited"})
+            elif dec == "move":
+                new.append({"term": term, "facet": r.edit_facet or "molecule", "name": r.edit_name or r.cleaned,
+                            "level": "", "kind": r.edit_kind, "taxid": "", "note": G.S(r.note) or "moved"})
             elif dec == "ignore":
                 new.append({"term": term, "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "",
                             "note": G.S(r.note) or "not a taxon"})
@@ -1527,7 +1583,7 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
 NAMES_VERSION = "gtra-names-v2"
 ORGANISM_KINDS = ["mite", "flea", "louse", "mosquito", "sand_fly", "biting_midge", "black_fly", "tsetse_fly",
                   "ked_louse_fly", "other_fly", "true_bug", "bee_wasp_ant", "other_insect", "spider", "scorpion",
-                  "other_arthropod", "worm", "helminth", "biocontrol_fungus", "biocontrol_nematode", "biocontrol_other",
+                  "other_arthropod", "free_living_worm", "helminth", "biocontrol_fungus", "biocontrol_nematode", "biocontrol_other",
                   "plant_source", "bacteria", "virus", "protozoa", "fungus", "other"]
 NAME_KINDS = ["tick", "pathogen_or_microbe", "other_organism", "host", "protein_or_gene", "group_word", "life_stage",
               "place", "not_a_name", "unknown"]
@@ -1543,7 +1599,7 @@ Return for each item:
 - tick_borne: "yes" (known tick-borne or tick-transmitted), "tick_associated" (found in ticks, role unknown: tick
   viruses, symbionts), "no" (not transmitted by ticks), or "" if not a microorganism.
 - organism_kind: your best estimate of what kind of organism it is, also for group names ("aphids" -> other_insect,
-  "earthworms" -> worm, "wasps" -> bee_wasp_ant), from: {", ".join(ORGANISM_KINDS)}; "" if not an organism.
+  "earthworms" -> free_living_worm, "wasps" -> bee_wasp_ant), from: {", ".join(ORGANISM_KINDS)}; "" if not an organism.
 - en: English form of the name if it is in another language ("klíšťata" -> "ticks", "blechy" -> "fleas").
 - reason: max 20 words.
 Group names of organisms are information: classify them (kind group_word) but always give organism_kind.
@@ -1614,8 +1670,14 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
                 "edit", o.get("en") or r["cleaned"], r["facet"], "unspecified", o["organism_kind"]]
             q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"group of organisms ({o['organism_kind']}) kept"]
             continue
-        if o["kind"] in ("protein_or_gene", "group_word", "life_stage", "place", "not_a_name"):
-            q.loc[i, "decision"], q.loc[i, "note"] = "ignore", f"LLM: {o['kind']}"
+        move = {"protein_or_gene": "molecule", "life_stage": "stage", "place": "place"}.get(o["kind"])
+        if move:          # not an organism, but information: moved to its own field, never dropped
+            q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = [
+                "move", o.get("en") or o.get("corrected_name") or r["cleaned"], move, ""]
+            q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"moved to {move}s"]
+            continue
+        if o["kind"] in ("group_word", "not_a_name"):
+            q.loc[i, "decision"], q.loc[i, "note"] = "ignore", f"LLM: {o['kind']} (no organism to keep)"
             q.loc[i, "verified_by"] = "llm_kind"
             continue
         f = _KIND_FACET.get(o["kind"], r["facet"])

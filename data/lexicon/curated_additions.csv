@@ -17,7 +17,7 @@ Coxiella-like endosymbionts,pathogens,Coxiella-like endosymbiont,unspecified,,,s
 Ehrlichia-like,pathogens,Ehrlichia,genus,,,"-like organism, genus level"
 pigeon ticks,tick_taxa,Argas reflexus,species,,,
 Taubenzecken,tick_taxa,Argas reflexus,species,,,German: pigeon ticks
-IRS3,ignore,,,,,"tick protein (Ixodes ricinus serpin), not an organism"
+IRS3,molecule,IRS3,,tick_protein,,"Ixodes ricinus serpin 3: moved to molecules"
 human pathogens,ignore,,,,,group word
 animal pathogens,ignore,,,,,group word
 wild boar,hosts,Sus scrofa,species,wild_mammals,9823,host group rule: wild/feral suids are wild mammals
@@ -47,5 +47,5 @@ H(1)N(1) influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,
 H1N1 influenza virus,pathogens,H1N1 influenza virus,species,other_microbe,,
 Aphids,other_organisms,Aphids,unspecified,other_insect,,group of organisms kept
 Collembolans,other_organisms,Collembola,unspecified,other_arthropod,,group of organisms kept (springtails)
-Earthworms,other_organisms,Earthworms,unspecified,worm,,group of organisms kept
-Worms,other_organisms,Worms,unspecified,worm,,group of organisms kept
+Earthworms,other_organisms,Earthworms,unspecified,free_living_worm,,group of organisms kept
+Worms,other_organisms,Worms,unspecified,free_living_worm,,group of organisms kept

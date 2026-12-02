@@ -29,7 +29,7 @@ import pandas as pd
 from . import screen_llm as G
 
 TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
-LEXICON_VERSION = "2026-12-02b"      # bump when build rules change; the saved lexicon is rebuilt
+LEXICON_VERSION = "2026-12-02c"      # bump when build rules change; the saved lexicon is rebuilt
 
 ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "tick_taxa": [6935],                                           # Ixodida
@@ -44,8 +44,10 @@ OTHER_ANCHORS = [  # nearest ancestor wins -> kind
     (7157, "mosquito"), (7198, "sand_fly"), (41819, "biting_midge"), (7190, "black_fly"), (81710, "ked_louse_fly"),
     (7392, "tsetse_fly"), (7147, "other_fly"), (7509, "flea"), (85819, "louse"), (30078, "true_bug"),
     (70999, "true_bug"), (6893, "spider"), (6855, "scorpion"), (6933, "mite"), (7399, "bee_wasp_ant"), (7524, "other_insect"),
-    (7041, "other_insect"), (7088, "other_insect"), (30001, "other_arthropod"), (6340, "worm"), (6231, "helminth"),
-    (6157, "helminth"),
+    (7041, "other_insect"), (7088, "other_insect"), (30001, "other_arthropod"), (6340, "free_living_worm"), (6231, "free_living_worm"), (6157, "free_living_worm"),
+    # parasitic clades (nearest ancestor wins over the free-living default of Nematoda / Platyhelminthes)
+    (6274, "helminth"), (6329, "helminth"), (3695485, "helminth"), (6246, "helminth"), (27829, "helminth"),
+    (6315, "helminth"), (33278, "helminth"), (27838, "helminth"), (119093, "helminth"),
     (5529, "biocontrol_fungus"), (5581, "biocontrol_fungus"), (45234, "biocontrol_fungus"),
     (291363, "biocontrol_fungus"), (150366, "biocontrol_fungus"), (34507, "biocontrol_nematode"),
     (37861, "biocontrol_nematode")]
@@ -149,8 +151,8 @@ CURATED = [
     (r"springtails?|collembolans?|collembola|chvostoskok\w*", "other_organisms", "unspecified", "kind:other_arthropod", "", ""),
     (r"aphids?|beetles?|moths?|butterfl(y|ies)|cockroach(es)?|grasshoppers?|"
      r"pucerons?|coléoptères?|blattes?|blattodea|mšic\w*|brouc\w*", "other_organisms", "unspecified", "kind:other_insect", "", ""),
-    (r"earthworms?|worms?|annelids?|lombrics?|regenwürmer|minhocas?|lombrices?|žížal\w*|zizal\w*|červ\w*",
-     "other_organisms", "unspecified", "kind:worm", "", ""),
+    (r"earthworms?|worms?|annelids?|planarians?|free-living nematodes?|lombrics?|regenwürmer|minhocas?|lombrices?|žížal\w*|zizal\w*|červ\w*",
+     "other_organisms", "unspecified", "kind:free_living_worm", "", ""),
     (r"helminths?|helminthes|nematodes?|roundworms?|tapeworms?|flukes?|filari(ae|al worms?)|cestodes?|trematodes?",
      "other_organisms", "unspecified", "kind:helminth", "", ""),
     (r"horse ?fl(y|ies)|tabanids?|ovád\w*|ovad\w*|bremsen?|taons?|mutucas?|tábanos?", "other_organisms", "unspecified",
