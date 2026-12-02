@@ -178,12 +178,22 @@ if sheet.exists():                                                  # also your 
 unres = E.unresolved_names(src, resolver)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
 queue = E.curation_queue(unres, ncbi)
+# LLM step: for names NCBI could not settle, gpt-6-luna proposes kind (organism / protein / group word...), a corrected
+# full name (typos, abbreviations, names cut short, using the record's title) and tick-borne status.
+# A correction is accepted only if the lexicon or NCBI confirms it; proteins/group words are proposed as "ignore".
+ctx = E.name_contexts(unres, src, sample)
+todo = ctx.merge(queue[queue["decision"] == ""][["facet", "found_as"]], on=["facet", "found_as"])
+if len(todo):
+    llmn = LL.extract(todo, E.NAMES_PROMPT, E.names_message, E.names_validate, E.NAMES_VERSION,
+                      cache_dir=OUT_E / "llm_cache", providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
+    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")))
 QUEUE = OUT_E / "names_to_review.xlsx"
 queue.to_excel(QUEUE, index=False)
 print(f"{len(unres)} names unresolved | {int(queue['auto_accept'].sum())} accepted from NCBI automatically | "
       f"{int((queue['decision'] == '').sum())} for you in {QUEUE.name}")
 print("decision: accept (suggestion) | edit (fill edit_name / edit_facet / edit_level) | ignore (not a taxon) | empty = later")
-queue[queue["decision"] == ""][["facet", "found_as", "suggested_name", "suggested_facet", "division"]]
+print(queue["verified_by"].replace("", "-").value_counts().to_string() if "verified_by" in queue else "")
+queue[queue["decision"] == ""][["facet", "found_as", "suggested_name", "llm_kind", "llm_name", "llm_tick_borne", "llm_reason"]]
 
 # 9b · After reviewing names_to_review.xlsx: save the decisions; they resolve automatically in every later run
 #      (and in the full-corpus run). Send me curated_additions_local.csv to add them to the shared repo list.

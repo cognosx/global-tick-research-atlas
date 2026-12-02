@@ -1151,7 +1151,9 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
             "material": det.get("tick_material", []) or [{"category": c} for c in dict_obj.get("tick_material", [])],
             "likely_vector": [dict(v, genus=G.S(v.get("name")).split()[0] if G.S(v.get("name")) else "",
                                    status="inferred, not stated") for v in det.get("likely_vector", [])]},
-        "pathogens": taxa("pathogens", [(p["as_written"], p.get("en", "")) for p in det.get("pathogens", [])] or lo.get("pathogens", [])),
+        "pathogens": [dict(t, group=pathogen_group(t["name"], t.get("taxid"), t.get("kind", "")))
+                      for t in taxa("pathogens", [(p["as_written"], p.get("en", "")) for p in det.get("pathogens", [])]
+                                    or lo.get("pathogens", []))],
         "other_organisms": taxa("other_organisms", [(x["as_written"], x.get("en", "")) for x in det.get("other_organisms", [])
                                                      if x.get("kind") != "plant_source"] or lo.get("other_organisms", [])) + [
             {"name": x.get("en") or x["as_written"], "kind": x.get("kind", ""), "as_written": [x["as_written"]],
@@ -1201,6 +1203,7 @@ def flat_columns(j: dict) -> dict:
         "ent_tick_stages": jn(j["ticks"]["stages"]),
         "ent_tick_material": jn(m.get("category", "") for m in j["ticks"]["material"]),
         "ent_pathogens": jn(t["name"] for t in j["pathogens"] if t["name"]),
+        "ent_pathogens_tick_borne": jn(t["name"] for t in j["pathogens"] if t["name"] and t.get("group") == "tick_borne"),
         "ent_other_kinds": jn(t.get("kind", "") for t in j["other_organisms"]),
         "ent_host_groups": jn(j["hosts"]["groups"]),
         "ent_countries": jn(j["geography"]["countries"]),
@@ -1392,11 +1395,17 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
         dec = G.S(r.decision).strip().lower()
         for term in {G.S(r.found_as), G.S(r.cleaned)} - {""}:
             if dec == "accept" and r.suggested_name:
+                tb = {"yes": "tick_borne", "tick_associated": "tick_associated_virus" if "virus" in G.S(r.suggested_name).lower()
+                      else "tick_symbiont", "no": "other_microbe"}.get(G.S(getattr(r, "llm_tick_borne", "")), "")
                 new.append({"term": term, "facet": r.suggested_facet or r.facet, "name": r.suggested_name,
-                            "level": r.suggested_level, "kind": "", "taxid": G.S(r.taxid), "note": "ncbi_online"})
+                            "level": r.suggested_level, "kind": G.S(getattr(r, "edit_kind", "")) or tb,
+                            "taxid": G.S(r.taxid), "note": "ncbi_online"})
             elif dec == "edit" and (r.edit_name or r.edit_facet):
+                tb = {"yes": "tick_borne", "tick_associated": "tick_associated_virus" if "virus" in G.S(r.edit_name).lower()
+                      else "tick_symbiont", "no": "other_microbe"}.get(G.S(getattr(r, "llm_tick_borne", "")), "")
                 new.append({"term": term, "facet": r.edit_facet or r.facet, "name": r.edit_name or r.cleaned,
-                            "level": r.edit_level or "species", "kind": r.edit_kind, "taxid": "", "note": G.S(r.note) or "edited"})
+                            "level": r.edit_level or "species", "kind": r.edit_kind or tb, "taxid": "",
+                            "note": G.S(r.note) or "edited"})
             elif dec == "ignore":
                 new.append({"term": term, "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "",
                             "note": G.S(r.note) or "not a taxon"})
@@ -1407,3 +1416,127 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
     out.to_csv(p, index=False)
     print(f"{len(new)} rows added -> {p} ({len(out)} in total)")
     return out
+
+
+# --------------------------------------------------------------------------- LLM help for unresolved names
+NAMES_VERSION = "gtra-names-v1"
+NAME_KINDS = ["tick", "pathogen_or_microbe", "other_organism", "host", "protein_or_gene", "group_word", "life_stage",
+              "place", "not_a_name", "unknown"]
+NAMES_PROMPT = f"""You help clean organism names extracted from tick research records. For each item you get the name
+as found, the facet it was filed under, and the TITLE of a record where it appears.
+Return for each item:
+- kind: one of {", ".join(NAME_KINDS)} (protein_or_gene = a molecule, gene or antigen such as Bm86, IRS3, OspA)
+- corrected_name: the full, correctly spelled scientific name (Latin binomial or official virus name). Expand
+  abbreviations using the title ("H. dromaderii" -> "Hyalomma dromedarii"); complete names that were cut short
+  ("Severe fever" -> "Severe fever with thrombocytopenia syndrome virus") ONLY if the title makes it clear.
+  "" if you are not sure. Never invent a species.
+- level: species | complex | genus | family | unspecified
+- tick_borne: "yes" (known tick-borne or tick-transmitted), "tick_associated" (found in ticks, role unknown: tick
+  viruses, symbionts), "no" (not transmitted by ticks), or "" if not a microorganism.
+- reason: max 20 words.
+Return ONLY a JSON array, one object per item, same order, with keys: i, kind, corrected_name, level, tick_borne, reason"""
+
+
+def names_message(batch: list[dict]) -> str:
+    return "Items:\n\n" + "\n".join(
+        f"{i}. NAME: {G.S(r.get('found_as'))} | FACET: {G.S(r.get('facet'))} | TITLE: {G.S(r.get('context_title'))[:300]}"
+        for i, r in enumerate(batch, 1))
+
+
+def names_validate(o: dict) -> dict | None:
+    if not isinstance(o, dict):
+        return None
+    k = G.S(o.get("kind")).strip().lower()
+    tb = G.S(o.get("tick_borne")).strip().lower()
+    lv = G.S(o.get("level")).strip().lower()
+    return {"kind": k if k in NAME_KINDS else "unknown", "corrected_name": G.S(o.get("corrected_name")).strip()[:150],
+            "level": lv if lv in TICK_LEVELS else "", "tick_borne": tb if tb in ("yes", "tick_associated", "no") else "",
+            "reason": G.S(o.get("reason"))[:200]}
+
+
+def name_contexts(unres: pd.DataFrame, layers: pd.DataFrame, sample: pd.DataFrame) -> pd.DataFrame:
+    """Add one record title where each unresolved name appears (for the LLM)."""
+    import hashlib
+    titles = sample.set_index("record_no")["oa_title"].to_dict() if "record_no" in sample else {}
+    where = {}
+    for r in layers.itertuples():
+        for x in r.items:
+            where.setdefault((r.facet, G.S(x)), r.record_no)
+    u = unres.copy()
+    u["context_title"] = [G.S(titles.get(where.get((f, x)), "")) for f, x in zip(u["facet"], u["found_as"])]
+    u["oa_id"] = ["N" + hashlib.md5(f"{f}|{x}".encode()).hexdigest()[:12] for f, x in zip(u["facet"], u["found_as"])]
+    return u
+
+
+_KIND_FACET = {"tick": "tick_taxa", "pathogen_or_microbe": "pathogens", "other_organism": "other_organisms",
+               "host": "hosts"}
+
+
+def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names: dict, resolver,
+                        ncbi_fn=None) -> pd.DataFrame:
+    """Merge LLM suggestions into the review list. The LLM proposes; the lexicon or NCBI must confirm the corrected
+    name before it is accepted automatically. Proteins/genes, group words, stages and places -> 'ignore' proposed
+    (proteins are kept in tick_material by the extraction, not as organisms)."""
+    q = queue.copy()
+    key = dict(zip(zip(unres_ctx["facet"], unres_ctx["found_as"]), unres_ctx["oa_id"]))
+    for c in ("llm_kind", "llm_name", "llm_tick_borne", "llm_reason", "verified_by"):
+        q[c] = ""
+    to_check = []
+    for i, r in q.iterrows():
+        o = llm_names.get(key.get((r["facet"], r["found_as"]), ""), {})
+        if not o:
+            continue
+        q.loc[i, ["llm_kind", "llm_name", "llm_tick_borne", "llm_reason"]] = [o["kind"], o["corrected_name"],
+                                                                              o["tick_borne"], o["reason"]]
+        if r["decision"]:
+            continue
+        if o["kind"] in ("protein_or_gene", "group_word", "life_stage", "place", "not_a_name"):
+            q.loc[i, "decision"], q.loc[i, "note"] = "ignore", f"LLM: {o['kind']}"
+            q.loc[i, "verified_by"] = "llm_kind"
+            continue
+        f = _KIND_FACET.get(o["kind"], r["facet"])
+        if o["corrected_name"]:
+            ms = [m for m in resolver.resolve(clean_llm_name(o["corrected_name"], f)) if m["facet"] == f and m["name"]]
+            if ms:
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", ms[0]["name"], f, ms[0]["level"]]
+                q.loc[i, ["verified_by", "note"]] = ["lexicon", f"LLM correction confirmed by lexicon: {o['reason']}"]
+            else:
+                to_check.append((i, o["corrected_name"], f, o["level"]))
+    if to_check and ncbi_fn is not None:                   # corrected names unknown to the lexicon -> NCBI exact
+        nc = ncbi_fn([n for _, n, _, _ in to_check]).set_index("query")
+        for i, n, f, lv in to_check:
+            if n in nc.index and G.S(nc.loc[n, "taxid"]) and G.S(nc.loc[n, "sci_name"]).lower() == n.lower():
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", nc.loc[n, "sci_name"], f,
+                                                                                   lv or "species"]
+                q.loc[i, ["verified_by", "note"]] = ["ncbi_online", "LLM correction confirmed by NCBI"]
+    return q
+
+
+# --------------------------------------------------------------------------- pathogen group
+SYMBIONT_RX = re.compile(r"-like endosymbiont|endosymbiont|symbiont|Midichloria|Wolbachia|Rickettsiella|Arsenophonus|"
+                         r"Spiroplasma|Coxiella-like|Francisella-like|Lariskella|Cardinium", re.I)
+
+
+PATHOGEN_GROUPS = ["tick_borne", "tick_symbiont", "tick_associated_virus", "other_microbe", "unknown"]
+
+
+def pathogen_group(name: str, taxid=None, kind: str = "", llm_tick_borne: str = "") -> str:
+    """tick_borne | tick_symbiont | tick_associated_virus | other_microbe | unknown (curated kind wins)."""
+    if kind in PATHOGEN_GROUPS:
+        return kind
+    n = G.S(name)
+    if SYMBIONT_RX.search(n):
+        return "tick_symbiont"
+    g = n.replace("Candidatus ", "").split()[0] if n else ""
+    if g in PATHOGEN_GENERA or g in ("Borreliella", "Orthonairovirus", "Orthoflavivirus", "Bandavirus", "Thogotovirus",
+                                     "Coltivirus", "Uukuvirus", "Asfivirus") or \
+            any(rx.search(n) for rx in _RX["pathogens_virus"].values()):
+        return "tick_borne"
+    if llm_tick_borne == "yes":
+        return "tick_borne"
+    if llm_tick_borne == "tick_associated" or re.search(r"\btick\b|ixodes|CTVM|jingmen|qinghai|chimay|mononegavirus",
+                                                         n, re.I):
+        return "tick_associated_virus" if re.search(r"virus", n, re.I) else "tick_symbiont"
+    if llm_tick_borne == "no" or taxid:
+        return "other_microbe"
+    return "unknown"

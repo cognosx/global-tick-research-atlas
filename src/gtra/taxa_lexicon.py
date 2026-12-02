@@ -378,7 +378,7 @@ class Resolver:
                 "taxid": int(e["taxid"]) if e.get("taxid") is not None and pd.notna(e.get("taxid")) else None, "rank": e.get("rank", ""),
                 "level": level or e.get("level", ""), "method": method, "candidates": cands,
                 "genus": e.get("genus", ""), "host_group": e.get("host_group", "") if facet == "hosts" else "",
-                "kind": e.get("host_group", "") if facet == "other_organisms" else "", "note": note}
+                "kind": e.get("host_group", "") if facet in ("other_organisms", "pathogens") else "", "note": note}
 
     # -- main
     def resolve(self, title: str, abstract: str = "", year=None, countries=None) -> list[dict]:

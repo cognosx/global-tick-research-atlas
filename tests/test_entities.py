@@ -145,3 +145,26 @@ def test_curation_roundtrip(tmp_path):
     E.apply_curation(q, tmp_path / "add.csv")
     R2 = T.Resolver(LEX, additions=[tmp_path / "add.csv"])
     assert [m["name"] for m in R2.resolve("Brucella")] == ["Brucella"]
+
+
+def test_llm_name_suggestions_need_confirmation():
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    R = T.Resolver(LEX, additions=[])
+    unres = pd.DataFrame([{"facet": "tick_taxa", "found_as": "H. dromaderii", "cleaned": "H. dromaderii"},
+                          {"facet": "pathogens", "found_as": "IRS3x", "cleaned": "IRS3x"},
+                          {"facet": "tick_taxa", "found_as": "Ixodes fakeus", "cleaned": "Ixodes fakeus"}])
+    q = E.curation_queue(unres, pd.DataFrame(columns=["query", "n_hits", "taxid", "sci_name", "rank", "division", "common", "alternatives"]))
+    layers = pd.DataFrame([{"record_no": 1, "facet": "tick_taxa", "items": ["H. dromaderii", "Ixodes fakeus"]},
+                           {"record_no": 1, "facet": "pathogens", "items": ["IRS3x"]}])
+    ctx = E.name_contexts(unres, layers, pd.DataFrame({"record_no": [1], "oa_title": ["Hyalomma on camels"]}))
+    ans = {ctx.oa_id[0]: E.names_validate({"kind": "tick", "corrected_name": "Hyalomma dromedarii", "level": "species"}),
+           ctx.oa_id[1]: E.names_validate({"kind": "protein_or_gene"}),
+           ctx.oa_id[2]: E.names_validate({"kind": "tick", "corrected_name": "Ixodes fakeus", "level": "species"})}
+    q2 = E.add_llm_suggestions(q, ctx, ans, R, ncbi_fn=None).set_index("found_as")
+    assert q2.loc["H. dromaderii", "edit_name"] == "Hyalomma dromedarii" and q2.loc["H. dromaderii", "verified_by"] == "lexicon"
+    assert q2.loc["IRS3x", "decision"] == "ignore"
+    assert q2.loc["Ixodes fakeus", "decision"] == ""          # LLM name not confirmed -> left for you
+    assert E.pathogen_group("Francisella-like endosymbiont") == "tick_symbiont"
+    assert E.pathogen_group("Staphylococcus", taxid=1) == "other_microbe"
+    assert E.pathogen_group("Borreliella burgdorferi") == "tick_borne"
