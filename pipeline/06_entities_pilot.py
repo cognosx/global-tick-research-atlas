@@ -2,16 +2,16 @@
 
 # <a href="https://colab.research.google.com/github/cognosx/global-tick-research-atlas/blob/main/notebooks/01_corpus/06_entities_pilot.ipynb" target="_parent"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>
 
-# # 06 · Entity extraction pilot (`gtra-entities-pilot-v3`) — run AFTER the v1.0 freeze
+# # 06 · Entity extraction pilot (`gtra-entities-pilot-v4`) — run AFTER the v1.0 freeze
 # 
 # Goal: decide which layer to trust for each facet before running the whole corpus, and produce the
 # `gtra_entities` JSON column (+ flat columns) for the main dataset.
 # 
-# **Inputs per record:** title, abstract, author keywords (PubMed / Europe PMC) and MeSH (PubMed indexers).
-# OpenAlex keywords/topics are not used: they are machine-made from the same title and abstract.
+# **Inputs per record:** title, abstract and author keywords (PubMed / Europe PMC). Not used: MeSH (added by indexers,
+# often from the full text, e.g. "Dogs" when the abstract never says so) and OpenAlex keywords/topics (machine-made).
 # 
 # **Layers:** `dict` (word lists) · `pubtator` (PubTator3) · `lexicon` (NCBI names + curated list on title+abstract)
-# · `keywords` (same resolver on author keywords + MeSH) · `llm` (gpt-6-luna, prompt v3, names as written + English).
+# · `keywords` (same resolver on author keywords) · `llm` (gpt-6-luna, prompt v4, names as written + English).
 # 
 # | Facet | What |
 # |---|---|
@@ -20,6 +20,7 @@
 # | pathogens · other_organisms · other_kinds | microorganisms; mites, fleas, lice, flies, mosquitoes, bugs, biocontrol fungi/nematodes, plant sources |
 # | hosts · diseases · study_countries · study_period · habitat | host groups; diseases (as written + English); where; when samples were collected; settings |
 # | control_tools · control_outcome · molecular_targets · lab_techniques · methods · one_health | acaricide classes; efficacy/resistance/repellency/vaccine protection; 16S, COI, gltA…; PCR, qPCR, NGS…; study methods; human/animal/environment |
+# | driver_categories · drivers | factors linked to spread, abundance, activity, resistance, outbreaks, virulence: temperature, humidity/rain, climate change, season, altitude, land use, vegetation, hosts/wildlife, livestock management, movement/trade/travel, migratory birds, behaviour, socio-economic, acaricide practices, resistance mutations, genetics… with outcome, direction and evidence type (measured, experiment, model, discussed) |
 # 
 # **Coding:** one row per record × facet (≈ 5,700 rows). Fix the gold cell, or put an `x` in "checked" when it is
 # already right. Code in parts: scoring uses checked rows only. Suggested order: tick facets on all records,
@@ -90,16 +91,18 @@ sample["pmid"] = pm
 sample = sample.drop(columns=["pt_annotations"], errors="ignore").merge(pt, on="pmid", how="left")
 print(f"PubTator3: {sample['pt_annotations'].notna().sum()} / {(pm != '').sum()} PMIDs annotated")
 
-# 5c · Author keywords + MeSH: PubMed for records with a PMID, Europe PMC for the others (cached in lookups/)
+# 5c · Author keywords: PubMed for records with a PMID, Europe PMC for the others (cached in lookups/).
+#      MeSH is fetched and kept in the sample for reference but NOT used (E.USE_MESH = False).
 pmt = L.pubmed_terms(sample.loc[sample["pmid"] != "", "pmid"], api_key=KEYS.get("NCBI_API_KEY"))
 nodoi = sample.loc[(sample["pmid"] == "") & sample["oa_doi"].fillna("").ne(""), "oa_doi"].map(L.norm_doi)
-ept = L.europepmc_terms(nodoi)
+ept = L.europepmc_terms(nodoi).reindex(columns=["doi", "ep_keywords", "ep_mesh"])
+pmt = pmt.reindex(columns=["pmid", "pm_mesh", "pm_keywords", "pm_chemicals"])
 sample = sample.drop(columns=["pm_mesh", "pm_keywords", "pm_chemicals", "ep_keywords", "ep_mesh", "kw_author", "kw_mesh"], errors="ignore")
 sample = sample.merge(pmt, on="pmid", how="left").assign(_doi=sample["oa_doi"].map(L.norm_doi))
 sample = sample.merge(ept.rename(columns={"doi": "_doi"}), on="_doi", how="left").drop(columns="_doi")
 sample["kw_author"] = sample["pm_keywords"].fillna("").where(sample["pm_keywords"].fillna("") != "", sample["ep_keywords"].fillna(""))
 sample["kw_mesh"] = sample["pm_mesh"].fillna("").where(sample["pm_mesh"].fillna("") != "", sample["ep_mesh"].fillna(""))
-print(f"author keywords: {(sample['kw_author'] != '').sum()} | MeSH: {(sample['kw_mesh'] != '').sum()} | of {len(sample)} records")
+print(f"author keywords: {(sample['kw_author'] != '').sum()} of {len(sample)} records (MeSH not used: {E.USE_MESH is False})")
 
 # 5b · Taxon lexicon from NCBI Taxonomy (built once, ~1 min; saved on Drive) + resolver
 LEX = PRE / "lexicon" / "taxa_lexicon.parquet"
@@ -109,16 +112,16 @@ print(f"{len(lex):,} names | by facet:", lex["facet"].value_counts().to_dict())
 for t in ["Boophilus microplus on cattle", "Deer ticks and hard ticks", "Hy. dromedarii on camels", "carrapato-do-boi"]:
     print(" ", t, "->", [(m["name"] or "?", m["level"], m["method"]) for m in resolver.resolve(t, "", 2010, ["USA"]) if m["facet"] == "tick_taxa"])
 
-# 6 · LLM structured extraction, prompt v3: title + abstract + keywords + MeSH; as written + English (cached; resumable)
-llm = LL.extract(sample, E.ENTITY_PROMPT_V3, E.llm_message_v3, E.llm_validate_v3, E.ENTITY_VERSION_V3,
+# 6 · LLM structured extraction, prompt v4: title + abstract + author keywords; as written + English; drivers
+llm = LL.extract(sample, E.ENTITY_PROMPT_V4, E.llm_message_v3, E.llm_validate_v4, E.ENTITY_VERSION_V4,
                  cache_dir=OUT_E / "llm_cache", providers=("gpt_6_luna",), batch=3)
 print({k: len(v) for k, v in llm.items()})
-json.dump(llm, open(OUT_E / "llm_extractions_v3.json", "w"), ensure_ascii=False)
+json.dump(llm, open(OUT_E / "llm_extractions_v4.json", "w"), ensure_ascii=False)
 
-# 7 · Build the layers table and the coding sheet (to code: entities_pilot_sheet_v3.xlsx)
+# 7 · Build the layers table and the coding sheet (to code: entities_pilot_sheet_v4.xlsx)
 layers, detail = E.run_layers(sample, llm["gpt_6_luna"], resolver)
-layers.to_parquet(OUT_E / "pilot_layers_v3.parquet", index=False)
-sheet = OUT_E / "entities_pilot_sheet_v3.xlsx"
+layers.to_parquet(OUT_E / "pilot_layers_v4.parquet", index=False)
+sheet = OUT_E / "entities_pilot_sheet_v4.xlsx"
 if not sheet.exists():                       # never overwrite your coding
     E.write_pilot_sheet(sample, layers, sheet, detail)
 print(sheet)
@@ -128,7 +131,7 @@ layers.assign(n=layers["items"].map(len)).pivot_table(index="facet", columns="la
 rel = pd.DataFrame([dict(oa_id=k, **r) for k, o in llm["gpt_6_luna"].items() for r in o.get("relations", [])])
 txt = (sample.set_index("oa_id")["oa_title"].fillna("") + " " + sample.set_index("oa_id")["abstract"].fillna("")).str.lower()
 rel["evidence_verbatim"] = [str(e).lower()[:60] in txt.get(k, "") for k, e in zip(rel["oa_id"], rel["evidence"])]
-rel.to_csv(OUT_E / "pilot_relations_v3.csv", index=False)
+rel.to_csv(OUT_E / "pilot_relations_v4.csv", index=False)
 print(f"{len(rel)} relations | evidence found word for word: {rel['evidence_verbatim'].mean():.0%}")
 lv = pd.DataFrame([dict(oa_id=k, likely_vector=v, reason=r) for k, o in llm["gpt_6_luna"].items()
                    for v, r in zip(o.get("likely_vector", []), o.get("likely_vector_reason", []))])
@@ -136,7 +139,7 @@ print(f"{lv['oa_id'].nunique() if len(lv) else 0} records with a guessed vector"
 lv.head(20)
 
 # 7c · The gtra_entities JSON + flat columns for these records (private = with evidence; public = without)
-rows, priv = [], OUT_E / "pilot_entities_v3_private.jsonl"
+rows, priv = [], OUT_E / "pilot_entities_v4_private.jsonl"
 with open(priv, "w") as fh:
     for r in sample.itertuples():
         lo = llm["gpt_6_luna"].get(G.short_id(r.oa_id), {})
@@ -150,17 +153,17 @@ with open(priv, "w") as fh:
         fh.write(json.dumps({"oa_id": r.oa_id, **j}, ensure_ascii=False) + "\n")
         rows.append({"oa_id": r.oa_id, **E.flat_columns(j), "gtra_entities": json.dumps(E.public_json(j), ensure_ascii=False)})
 pub = pd.DataFrame(rows)
-pub.to_parquet(OUT_E / "pilot_entities_v3_public.parquet", index=False)
+pub.to_parquet(OUT_E / "pilot_entities_v4_public.parquet", index=False)
 print(priv, "|", len(pub), "records")
 pub.drop(columns="gtra_entities").head(10)
 
 # 8 · Score (after coding): only rows you checked (x), changed or commented
-res = E.score_pilot(OUT_E / "entities_pilot_sheet_v3.xlsx", layers)
-res.to_csv(OUT_E / "pilot_scores_v3.csv", index=False)
+res = E.score_pilot(OUT_E / "entities_pilot_sheet_v4.xlsx", layers)
+res.to_csv(OUT_E / "pilot_scores_v4.csv", index=False)
 res
 
 # 9 · Tick names in your gold list that the lexicon cannot resolve (to add to the curated list)
-c = pd.read_excel(OUT_E / "entities_pilot_sheet_v3.xlsx", sheet_name="coding").fillna("")
+c = pd.read_excel(OUT_E / "entities_pilot_sheet_v4.xlsx", sheet_name="coding").fillna("")
 names = sorted({x.strip() for s in c.loc[c["facet"].isin(["tick_taxa", "pathogens"])].iloc[:, 6] for x in str(s).split(";") if x.strip()})
 miss = [n for n in names if not any(m["name"] for m in resolver.resolve(n))]
 print(len(miss), "of", len(names), "names not resolved:", miss[:40])

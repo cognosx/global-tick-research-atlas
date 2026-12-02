@@ -32,7 +32,7 @@ from . import screen_llm as G
 
 FACETS = ["tick_taxa", "tick_level", "tick_stage", "tick_material", "likely_vector", "pathogens", "other_organisms",
           "other_kinds", "hosts", "diseases", "study_countries", "study_period", "habitat", "control_tools",
-          "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health"]
+          "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health", "driver_categories", "drivers"]
 FACETS_V2 = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
              "control_tools", "methods"]
 ENTITY_VERSION = "gtra-entities-pilot-v1"
@@ -160,6 +160,11 @@ def _country_rx():
 
 
 # --------------------------------------------------------------------------- layer 1: dictionary
+_TICK_COMMON = re.compile(r"\b((american|brown|southern|asian|asiatic|tropical) )?(dog|cattle|cow|deer|sheep|camel|fowl|poultry|"
+                          r"chicken|pigeon|moose|horse|bush|wood|bont|ear|rabbit|bird|seabird|bat|hedgehog|tortoise|lizard)[- ]ticks?\b",
+                          re.I)
+
+
 def dict_extract(title: str, abstract: str) -> dict[str, list[str]]:
     text = f"{G.S(title)}. {G.S(abstract)}"
     out = {f: set() for f in FACETS if f != "methods"}
@@ -184,9 +189,10 @@ def dict_extract(title: str, abstract: str) -> dict[str, list[str]]:
     for k, rx in _RX["pathogens_virus"].items():
         if rx.search(text):
             out["pathogens"].add(k)
+    host_text = _TICK_COMMON.sub(" ", text)          # "brown dog tick", "cattle tick": not hosts
     for f in ("diseases", "hosts", "control_tools"):
         for k, rx in _RX[f].items():
-            if rx.search(text):
+            if rx.search(host_text if f == "hosts" else text):
                 out[f].add(k)
     rx, names = _country_rx()
     for m in rx.finditer(text):
@@ -361,6 +367,8 @@ def llm_validate_v2(o: dict) -> dict | None:
 
 # =========================================================================== v3 facets
 ENTITY_VERSION_V3 = "gtra-entities-pilot-v3"
+ENTITY_VERSION_V4 = "gtra-entities-pilot-v4"
+USE_MESH = False      # MeSH is added by indexers, often from the full text: not evidence of what title/abstract/keywords state
 TICK_STAGES = ["eggs", "larvae", "nymphs", "adults", "engorged_females", "males", "not_stated"]
 TICK_MATERIAL = ["whole_tick", "eggs", "saliva_salivary_glands", "midgut", "hemolymph", "ovary_reproductive",
                  "cement", "proteins_peptides", "genes_genome_transcriptome", "microbiome", "cell_lines",
@@ -522,7 +530,7 @@ def llm_message_v3(batch: list[dict]) -> str:
     for i, r in enumerate(batch, 1):
         ab = G.S(r.get("abstract")) or G.S(r.get("oa_abstract")) or "[no abstract]"
         kw = G.S(r.get("kw_author"))
-        mesh = G.S(r.get("kw_mesh"))
+        mesh = G.S(r.get("kw_mesh")) if USE_MESH else ""
         parts.append(f"{i}. TITLE: {G.S(r.get('oa_title'))[:500]}\nABSTRACT: {ab[:4000]}"
                      + (f"\nKEYWORDS: {kw[:600]}" if kw else "") + (f"\nMeSH: {mesh[:800]}" if mesh else ""))
     return "Extract from each record:\n\n" + "\n\n".join(parts)
@@ -594,6 +602,93 @@ def llm_validate_v3(o: dict) -> dict | None:
         lab_techniques=_ctl(o.get("lab_techniques"), LAB_TECHNIQUES), one_health=_ctl(o.get("one_health"), ONE_HEALTH),
         detail=detail)
     return out
+
+
+
+# =========================================================================== v4: drivers / factors
+DRIVER_CATEGORIES = [
+    "temperature", "humidity_precipitation", "climate_change_general", "season_phenology", "altitude_latitude",
+    "land_use_land_cover", "vegetation_habitat", "landscape_fragmentation", "urbanization",
+    "host_density_wildlife", "livestock_management", "animal_movement_trade_travel", "migratory_birds",
+    "human_behaviour_occupation", "socioeconomic_access", "acaricide_use_practices", "resistance_genes_mutations",
+    "tick_genetics_population", "pathogen_genetics_strain", "host_immunity_genetics", "coinfection_microbiome",
+    "surveillance_control_programs", "other"]
+DRIVER_OUTCOMES = [
+    "tick_abundance_density", "tick_activity_questing", "tick_distribution_spread", "tick_survival_development",
+    "host_infestation", "pathogen_prevalence_infection", "transmission_vector_competence", "virulence_severity",
+    "disease_incidence_outbreak", "acaricide_resistance", "control_failure_success", "other"]
+DRIVER_DIRECTIONS = ["increase", "decrease", "no_effect", "mixed_nonlinear", "not_stated"]
+DRIVER_EVIDENCE = ["measured_association", "experiment", "model_projection", "discussed_hypothesis"]
+_DRIVER_RX = {
+    "temperature": r"\btemperatures?\b|\bwarm(ing|er)?\b|\bheat\b|degree[- ]days|thermal",
+    "humidity_precipitation": r"humidity|saturation deficit|rainfall|precipitation|\bdrought|\bmoisture|vapou?r pressure",
+    "climate_change_general": r"climate change|climatic change|global warming|climat(e|ic) (conditions|factors|variables)",
+    "season_phenology": r"\bseason(al|ality|s)?\b|phenology",
+    "altitude_latitude": r"altitud|elevation|latitud|northward|upslope",
+    "land_use_land_cover": r"land[- ]use|land cover|deforestation|reforestation|agricultur(al)? (expansion|land)",
+    "vegetation_habitat": r"vegetation|leaf litter|\bndvi\b|habitat (type|suitability|quality)|undergrowth",
+    "landscape_fragmentation": r"fragmentation|landscape (structure|configuration|heterogeneity)|edge effect",
+    "urbanization": r"urbani[sz]ation|urban (expansion|green)|peri-?urban",
+    "host_density_wildlife": r"(deer|host|rodent|wildlife) (density|abundance|populations?)|reservoir hosts?",
+    "livestock_management": r"grazing|stocking (rate|density)|husbandry|management practices|pasture rotation",
+    "animal_movement_trade_travel": r"animal movements?|livestock (trade|movement)|transhumance|\btravel(l)?(ed|ing|ers)?\b|importation|imported",
+    "migratory_birds": r"migratory birds?|bird migration",
+    "human_behaviour_occupation": r"occupational|outdoor (activit|work|recreation)|behavio(u)?r(al)? (factors|risk)|knowledge, attitudes",
+    "socioeconomic_access": r"socio-?economic|poverty|\bincome\b|access to (care|health)",
+    "acaricide_use_practices": r"(misuse|overuse|improper|under-?dos\w*)|acaricide (use|application|practices)|treatment frequency",
+    "resistance_genes_mutations": r"\bkdr\b|\bmutations?\b|\bSNPs?\b|polymorphisms?|sodium channel|carboxylesterase|cytochrome P450|octopamine",
+    "pathogen_genetics_strain": r"\bgenotypes?\b|\bstrains?\b|\blineages?\b|reassortant|virulence (factors|genes)",
+    "host_immunity_genetics": r"\bbreeds?\b|host resistance|\bimmunity\b|immune response|bos indicus|\bzebu\b",
+    "coinfection_microbiome": r"co-?infection|microbiome|microbiota|endosymbiont",
+    "surveillance_control_programs": r"control program(me)?s?|surveillance (system|program)|eradication",
+}
+_RX4 = {k: re.compile(v, re.I) for k, v in _DRIVER_RX.items()}
+
+
+def dict_drivers(title: str, abstract: str) -> list[str]:
+    text = f"{G.S(title)}. {G.S(abstract)}"
+    return sorted(k for k, rx in _RX4.items() if rx.search(text))
+
+
+_DRIVER_PROMPT = f"""- drivers: factors the record links to ticks or tick-borne disease (spread, abundance, activity, resistance,
+  epidemics, virulence, infection...). One object per factor-outcome link:
+  {{"factor_category","factor_as_written","factor_en","outcome","direction","evidence_type"}}
+  factor_category from: {", ".join(DRIVER_CATEGORIES)};
+  outcome from: {", ".join(DRIVER_OUTCOMES)};
+  direction = effect of MORE of the factor on the outcome, from: {", ".join(DRIVER_DIRECTIONS)};
+  evidence_type from: {", ".join(DRIVER_EVIDENCE)} (measured_association = tested on data in this study;
+  experiment = manipulated; model_projection = simulated or projected; discussed_hypothesis = only discussed or suggested).
+  Example: warmer temperatures increased R. sanguineus activity in a model ->
+  {{"factor_category":"temperature","factor_as_written":"increased temperatures","factor_en":"increased temperatures",
+  "outcome":"tick_activity_questing","direction":"increase","evidence_type":"model_projection"}}.
+"""
+ENTITY_PROMPT_V4 = (ENTITY_PROMPT_V3
+                    .replace("and maybe KEYWORDS (by the authors) and MeSH (by PubMed indexers).",
+                             "and maybe KEYWORDS (by the authors).")
+                    .replace("- evidence: one verbatim span", _DRIVER_PROMPT + "- evidence: one verbatim span")
+                    .replace("one_health, relations, evidence", "one_health, drivers, relations, evidence"))
+
+
+def llm_validate_v4(o: dict) -> dict | None:
+    out = llm_validate_v3(o)
+    if out is None:
+        return None
+    ok = []
+    for d in _objs(o.get("drivers"), ["factor_category", "factor_as_written", "factor_en", "outcome", "direction",
+                                      "evidence_type"]):
+        for k, allowed, default in (("factor_category", DRIVER_CATEGORIES, "other"),
+                                    ("outcome", DRIVER_OUTCOMES, "other"),
+                                    ("direction", DRIVER_DIRECTIONS, "not_stated"),
+                                    ("evidence_type", DRIVER_EVIDENCE, "discussed_hypothesis")):
+            v = d[k].lower().replace(" ", "_").replace("-", "_")
+            d[k] = v if v in allowed else default
+        if d["factor_as_written"] or d["factor_en"]:
+            ok.append(d)
+    out["detail"]["drivers"] = ok
+    out["driver_categories"] = sorted({d["factor_category"] for d in ok})
+    out["drivers"] = sorted({f"{d['factor_category']} > {d['outcome']}" for d in ok})
+    return out
+
 
 
 # --------------------------------------------------------------------------- normalization
@@ -748,7 +843,8 @@ def clean_llm_name(x: str, facet: str = "tick_taxa") -> str:
 
 
 def _kw_text(r) -> str:
-    return "; ".join(x for x in [G.S(getattr(r, "kw_author", "")), G.S(getattr(r, "kw_mesh", ""))] if x).replace("|", "; ").replace("*", "")
+    parts = [G.S(getattr(r, "kw_author", ""))] + ([G.S(getattr(r, "kw_mesh", ""))] if USE_MESH else [])
+    return "; ".join(x for x in parts if x).replace("|", "; ").replace("*", "")
 
 
 def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None, facets=None) -> tuple[pd.DataFrame, dict]:
@@ -763,6 +859,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
         d = dict_extract(r.oa_title, r.abstract)
         d["tick_level"] = [_dict_level(d, text)]
         d.update(dict_extract_v3(r.oa_title, r.abstract, d))
+        d["driver_categories"] = dict_drivers(r.oa_title, r.abstract)
         p = pubtator_facets(getattr(r, "pt_annotations", None)) if G.S(getattr(r, "pt_annotations", "")) else None
         lo = (llm or {}).get(G.short_id(r.oa_id))
         lo = {k: list(v) for k, v in lo.items() if isinstance(v, list)} if lo is not None else None
@@ -826,7 +923,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                 hw = [m["host_group"] for x in lo.get("hosts_written", []) for m in resolver.resolve(x, "", year, cc)
                       if m["facet"] == "hosts" and m["host_group"]]
                 lo["hosts"] = sorted(set(lo.get("hosts", [])) | set(hw))
-        no_dict = {"likely_vector", "other_organisms", "other_kinds", "methods"}
+        no_dict = {"likely_vector", "other_organisms", "other_kinds", "methods", "drivers"}
         for f in facets:
             layers = {"dict": d.get(f, []) if f not in no_dict and (f in d or f in ("tick_taxa", "pathogens", "hosts",
                                                                                      "diseases", "study_countries", "control_tools"))
@@ -846,7 +943,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
                     its = sorted(set(items) - {"not_stated"})
                 elif f == "molecular_targets":
                     its = sorted({norm_marker(x) for x in items if G.S(x).strip()})
-                elif lay in ("lexicon", "keywords") or f in ("study_period", "study_countries"):
+                elif lay in ("lexicon", "keywords") or f in ("study_period", "study_countries", "drivers", "driver_categories"):
                     its = sorted({G.S(x) for x in items if G.S(x)})
                 else:
                     its = tidy({"likely_vector": "tick_taxa", "other_organisms": "pathogens"}.get(f, f), items)
@@ -919,10 +1016,10 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     tick_levels = [m["level"] for m in list(mentions) + list(kw_mentions or []) if m["facet"] == "tick_taxa"] \
         + lo.get("tick_level", [])
     j = {
-        "schema": "gtra-entities-1", "extractor": ENTITY_VERSION_V3, "lexicon": lexicon_version,
+        "schema": "gtra-entities-1", "extractor": ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3, "lexicon": lexicon_version,
         "language": G.S(getattr(row, "oa_language", "")),
         "inputs": {"title": bool(G.S(row.oa_title)), "abstract": len(G.S(row.abstract)) >= 100,
-                   "author_keywords": bool(G.S(getattr(row, "kw_author", ""))), "mesh": bool(G.S(getattr(row, "kw_mesh", "")))},
+                   "author_keywords": bool(G.S(getattr(row, "kw_author", ""))), "mesh_used": USE_MESH and bool(G.S(getattr(row, "kw_mesh", "")))},
         "ticks": {
             "level": min(tick_levels, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if tick_levels else "none",
             "taxa": taxa("tick_taxa", [(t["as_written"], t.get("en", "")) for t in det.get("tick_mentions", [])] or lo.get("tick_taxa", [])),
@@ -950,6 +1047,7 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                       "techniques": sorted(set(lo.get("lab_techniques", [])) or set(dict_obj.get("lab_techniques", [])))},
         "methods": lo.get("methods", []),
         "one_health": sorted(set(lo.get("one_health", [])) or set(dict_obj.get("one_health", []))),
+        "drivers": det.get("drivers", []),
         "relations": lo.get("relations", []),
         "evidence": lo.get("evidence", ""),
     }
@@ -965,6 +1063,8 @@ def public_json(j: dict) -> dict:
         r.pop("evidence", None)
     for o in k.get("control", {}).get("outcomes", []):
         o.pop("value_as_written", None)
+    for d in k.get("drivers", []):
+        d.pop("factor_as_written", None)      # keep the English wording only
     k.get("study_period", {}).pop("as_written", None)
     return k
 
@@ -988,6 +1088,8 @@ def flat_columns(j: dict) -> dict:
         "ent_control_outcomes": jn(o.get("outcome", "") for o in j["control"]["outcomes"]),
         "ent_molecular_targets": jn(j["molecular"]["targets"]),
         "ent_one_health": jn(j["one_health"]),
+        "ent_driver_categories": jn(d.get("factor_category", "") for d in j.get("drivers", [])),
+        "ent_drivers": jn(f"{d.get('factor_category')}>{d.get('outcome')}:{d.get('direction')}" for d in j.get("drivers", [])),
     }
 
 
@@ -1014,7 +1116,7 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
             if f == "tick_level":                     # one value: start from the finest level any layer found
                 gold = min(items, key=lambda x: TICK_LEVELS.index(x) if x in TICK_LEVELS else 9) if items else "none"
             ws.append([int(r.record_no), r.oa_id, f, G.S(r.oa_title) if k == 0 else "",
-                       (G.S(r.abstract)[:3500] + (f"\n\nKEYWORDS / MeSH: {_kw_text(r)[:800]}" if _kw_text(r) else ""))
+                       (G.S(r.abstract)[:3500] + (f"\n\nAUTHOR KEYWORDS: {_kw_text(r)[:800]}" if _kw_text(r) else ""))
                        if k == 0 else "", cand, gold, "",
                        (detail or {}).get((r.record_no, f), ""), ""])
             if r.record_no % 2 == 0:
@@ -1039,7 +1141,7 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
              "tick_level": TICK_LEVELS, "tick_stage": TICK_STAGES, "tick_material": TICK_MATERIAL,
              "other_kinds": OTHER_KINDS + ["other_arthropod", "biocontrol_other", "plant_source", "other"],
              "habitat": HABITATS, "control_outcome": CONTROL_OUTCOMES, "lab_techniques": LAB_TECHNIQUES,
-             "one_health": ONE_HEALTH}
+             "one_health": ONE_HEALTH, "driver_categories": DRIVER_CATEGORIES, "driver outcomes": DRIVER_OUTCOMES}
     leg.append(list(lists))
     for row in range(max(len(v) for v in lists.values())):
         leg.append([v[row] if row < len(v) else "" for v in lists.values()])

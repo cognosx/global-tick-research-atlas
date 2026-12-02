@@ -92,3 +92,21 @@ def test_clean_llm_name():
     assert E.clean_llm_name("TBEV", "pathogens") == "TBEV"
     assert E.clean_llm_name("Boophilusdecoloratus") == "Boophilus decoloratus"
     assert E.clean_llm_name("Rhipicephalusevertsievertsi") == "Rhipicephalus evertsi"
+
+
+def test_v4_drivers_and_no_mesh():
+    assert E.USE_MESH is False and "MeSH" not in E.ENTITY_PROMPT_V4 and "drivers" in E.ENTITY_PROMPT_V4
+    o = E.llm_validate_v4({"drivers": [
+        {"factor_category": "Temperature", "factor_as_written": "températures", "factor_en": "temperatures",
+         "outcome": "tick activity questing", "direction": "increase", "evidence_type": "model projection"},
+        {"factor_category": "x", "outcome": "y"}]})
+    assert o["drivers"] == ["temperature > tick_activity_questing"]
+    assert o["detail"]["drivers"][0]["evidence_type"] == "model_projection"
+    row = next(pd.DataFrame([{"oa_id": "W1", "oa_title": "t", "abstract": "", "oa_year": 2011, "kw_author": "",
+                              "kw_mesh": "Dogs|France"}]).itertuples())
+    assert E._kw_text(row) == ""
+    j = E.record_json(row, o, [], [], {}, "x")
+    f = E.flat_columns(j)
+    assert f["ent_drivers"] == "temperature>tick_activity_questing:increase"
+    assert "factor_as_written" not in E.public_json(j)["drivers"][0]
+    assert E.dict_extract("Brown dog tick in France", "")["hosts"] == []

@@ -404,6 +404,12 @@ class Resolver:
                 i += 1
                 continue
             n, a, b, written, ok = hit
+            if ok[0]["facet"] == "hosts" and re.match(
+                    r"\s*(and (animal|human|veterinary) )?(pathogens?|health|medicine|diseases?|activit\w*|impacts?|factors|"
+                    r"influences?|interventions?|populations? growth|societ\w*|risk)\b", txt[b:b + 40], re.I) \
+                    and written.lower() in ("human", "humans", "animal", "animals", "veterinary"):
+                i += n
+                continue                       # "human pathogens", "human health": not a host studied
             ok.sort(key=lambda c: (c["cls"] != "scientific name", c["facet"] != "tick_taxa"))
             e = ok[0]
             method = {"scientific name": "scientific", "synonym": "synonym", "equivalent name": "synonym",
