@@ -29,7 +29,7 @@ import pandas as pd
 from . import screen_llm as G
 
 TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
-LEXICON_VERSION = "2026-12-01"      # bump when build rules change; the saved lexicon is rebuilt
+LEXICON_VERSION = "2026-12-02"      # bump when build rules change; the saved lexicon is rebuilt
 
 ROOTS = {   # NCBI taxids checked on the 2026-11-30 dump
     "tick_taxa": [6935],                                           # Ixodida
@@ -150,8 +150,8 @@ CURATED = [
     (r"anaplasmataceae", "pathogens", "family", "Anaplasmataceae", "", ""),
     (r"tick-borne pathogens?|tbps?|tick-borne agents?|tick-borne microorganisms?", "pathogens", "unspecified", "", "", ""),
     (r"borrelia burgdorferi (sensu lato|s\.\s?l\.)|lyme (disease )?borreliae|lyme borrelia|borrelia burgdorferi complex",
-     "pathogens", "complex", "Borreliella burgdorferi s.l.", "", ""),
-    (r"borrelia burgdorferi( sensu stricto| s\.\s?s\.)?", "pathogens", "species", "Borreliella burgdorferi", "", ""),
+     "pathogens", "complex", "Borrelia burgdorferi s.l.", "", ""),
+    (r"borrelia burgdorferi( sensu stricto| s\.\s?s\.)?", "pathogens", "species", "Borrelia burgdorferi", "", ""),
     (r"hge agent|human granulocytic ehrlichiosis agent|ehrlichia equi|ehrlichia phagocytophila",
      "pathogens", "species", "Anaplasma phagocytophilum", "", ""),
     (r"cowdria ruminantium", "pathogens", "species", "Ehrlichia ruminantium", "", ""),
@@ -169,8 +169,8 @@ RULES = [
      "Amblyomma cajennense complex", "complex", "split in 2014 into A. cajennense s.s., A. sculptum, A. mixtum and others"),
     ("Rhipicephalus microplus", lambda txt, yr, cc: bool({"AUS", "NCL"} & set(cc or [])),
      "Rhipicephalus australis", "species", "Australian R. microplus is R. australis (reinstated 2012)"),
-    ("Borreliella burgdorferi", lambda txt, yr, cc: bool(re.search(r"sensu lato|\bs\.\s?l\.", txt, re.I)),
-     "Borreliella burgdorferi s.l.", "complex", "Lyme borreliae as a group"),
+    ("Borrelia burgdorferi", lambda txt, yr, cc: bool(re.search(r"sensu lato|\bs\.\s?l\.", txt, re.I)),
+     "Borrelia burgdorferi s.l.", "complex", "Lyme borreliae as a group"),
 ]
 
 
@@ -273,6 +273,9 @@ def build_lexicon(dump_dir: str | Path, out: str | Path | None = None) -> pd.Dat
     is_vir = n["facet"].eq("pathogens") & n["taxid"].isin(vdisp.index) & ~n["accepted"].str.lower().str.endswith("virus")
     n.loc[is_vir, "display"] = n.loc[is_vir, "taxid"].map(vdisp)
     n["display"] = n["display"].str.replace(r"[\[\]]", "", regex=True)               # "[Borrelia] lusitaniae"
+    # Lyme borreliae: NCBI uses Borreliella (2014 proposal, still debated); tick literature mostly writes Borrelia.
+    # Display Borrelia, keep the NCBI taxid.
+    n["display"] = n["display"].str.replace(r"^Borreliella\b", "Borrelia", regex=True)
     lowgrp = n["display"].str.match(r"^[a-z]") & n["genus"].ne("")                   # "spotted fever group"
     n.loc[lowgrp, "display"] = n.loc[lowgrp, "genus"] + " (" + n.loc[lowgrp, "display"] + ")"
     out_df = n[["key", "name", "taxid", "facet", "cls", "rank", "level", "accepted", "display", "genus", "host_group"]] \
@@ -354,7 +357,8 @@ class Resolver:
     # -- helpers
     def _entry(self, name: str, facet: str) -> dict | None:
         base = re.sub(r"\s+(s\.l\.|complex)$", "", name)
-        r = self.sci_by_name.get(base) or self.disp_by_name.get(base)
+        r = self.sci_by_name.get(base) or self.disp_by_name.get(base) or \
+            self.sci_by_name.get(re.sub(r"^Borrelia\b", "Borreliella", base))
         if r is None:
             hits = [h for h in self.by_key.get(_key(base), []) if h["facet"] == facet]
             r = hits[0] if hits else None
@@ -419,7 +423,7 @@ class Resolver:
             hit = None
             for n in range(min(self.maxn, len(toks) - i), 0, -1):
                 k = " ".join(t[0].lower() for t in toks[i:i + n])
-                cands = self.by_key.get(k)
+                cands = self.by_key.get(k) or (self.by_key.get("borreliella" + k[8:]) if k.startswith("borrelia ") else None)
                 if not cands:
                     continue
                 a, b = toks[i][1], toks[i + n - 1][2]

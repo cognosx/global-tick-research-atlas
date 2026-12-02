@@ -32,7 +32,8 @@ from . import screen_llm as G
 
 FACETS = ["tick_taxa", "tick_level", "tick_stage", "tick_material", "likely_vector", "pathogens", "other_organisms",
           "other_kinds", "hosts", "diseases", "study_countries", "study_period", "habitat", "control_tools",
-          "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health", "driver_categories", "drivers"]
+          "control_outcome", "molecular_targets", "lab_techniques", "methods", "one_health", "driver_categories", "drivers",
+          "study_regions", "geographic_scope"]
 FACETS_V2 = ["tick_taxa", "tick_level", "likely_vector", "pathogens", "hosts", "diseases", "study_countries",
              "control_tools", "methods"]
 ENTITY_VERSION = "gtra-entities-pilot-v1"
@@ -91,10 +92,10 @@ HOSTS = {  # group: regex (English + common Romance/German words)
     "dogs": r"\bdogs?\b|\bcanine\b|\bc[ãa]es\b|\bperros?\b|\bchiens?\b|\bhunde?n?\b",
     "cats": r"\bcats?\b|\bfeline\b|\bgatos?\b|\bchats?\b",
     "horses": r"\bhorses?\b|\bequine\b|\bequinos?\b|\bdonkeys?\b|\bmules?\b",
-    "pigs": r"\bpigs?\b|\bswine\b|\bporcine\b|\bwild boars?\b|\bwarthogs?\b",
+    "pigs": r"(?<!feral )(?<!wild )\bpigs?\b|(?<!feral )\bswine\b|\bporcine\b",           # domestic pigs only
     "camels": r"\bcamels?\b|\bdromedar(y|ies)\b|\bcamelids?\b|\bllamas?\b|\balpacas?\b",
     "rodents": r"\brodents?\b|\bmice\b|\bmouse\b|\brats?\b|\bvoles?\b|\bsquirrels?\b|\bchipmunks?\b|\bperomyscus\b|\bapodemus\b|\bmyodes\b",
-    "wild_mammals": r"\bdeer\b|\bwildlife\b|\bwild (animals|mammals|ungulates)\b|\bhedgehogs?\b|\bfox(es)?\b|\bhares?\b|\brabbits?\b|\bbats?\b|\bopossums?\b|\braccoons?\b|\bjackals?\b|\bantelopes?\b|\bgiraffes?\b|\blions?\b",
+    "wild_mammals": r"\bwild boars?\b|\bferal (pigs?|swine)\b|\bwarthogs?\b|\bjavalis?\b|\bjavaporcos?\b|\bdeer\b|\bwildlife\b|\bwild (animals|mammals|ungulates)\b|\bhedgehogs?\b|\bfox(es)?\b|\bhares?\b|\brabbits?\b|\bbats?\b|\bopossums?\b|\braccoons?\b|\bjackals?\b|\bantelopes?\b|\bgiraffes?\b|\blions?\b",
     "birds": r"\bbirds?\b|\bavian\b|\bpasserines?\b|\bseabirds?\b|\bpoultry\b|\bchickens?\b|\bmigratory birds\b",
     "amphibians": r"\bamphibians?\b|\bfrogs?\b|\btoads?\b",
     "reptiles": r"\breptiles?\b|\blizards?\b|\btortoises?\b|\bturtles?\b|\bsnakes?\b|\bvaranus\b|\biguanas?\b",
@@ -122,8 +123,9 @@ METHODS = ["field_collection", "morphological_identification", "molecular_detect
            "immunology_or_vaccine_trial", "review_or_synthesis", "other"]
 _RX = {f: {k: re.compile(v, re.I) for k, v in d.items()} for f, d in
        [("pathogens_virus", VIRUSES), ("diseases", DISEASES), ("hosts", HOSTS), ("control_tools", CONTROL)]}
-_GEN_RX = re.compile(r"\b(" + "|".join(TICK_GENERA) + r")\b(?:\s+\(([A-Z][a-z]+)\))?(?:\s+((?!sp\b|spp\b|and\b|in\b|ticks?\b|species\b|from\b|on\b|of\b)[a-z][a-z-]{2,}))?")
-_PATH_RX = re.compile(r"\b(Candidatus\s+)?(" + "|".join(PATHOGEN_GENERA) + r")\b(?:\s+((?!sp\b|spp\b|and\b|in\b|species\b|from\b|of\b|infection\b|DNA\b|in\b)[a-z][a-z-]{2,}))?")
+_EPI_STOP = r"(?!(?:sp|spp|and|in|ticks?|species|from|on|of|for|belongs?|parasiti[sz]es?|soft|hard|infection|infected|dna|rna|genus|is|was|were|are|has|have|which|that|with|by|as|at|to|the|or|nymphs?|larvae|adults?|sensu|complex|group|strains?|isolates?|like|related|specific|based|antigens?|vaccines?|proteins?|cells?|genotypes?|positive|negative|infestations?|populations?|collected|ticks|vectors?|transmitted|detected|identified|samples?|bacteria)\b)"           # English words are not epithets ("Hyalomma belongs", "Amblyomma parasitizes")
+_GEN_RX = re.compile(r"\b(" + "|".join(TICK_GENERA) + r")\b(?:\s+\(([A-Z][a-z]+)\))?(?:\s+(" + _EPI_STOP + r"[a-z][a-z]{2,})(?![-\w]))?")
+_PATH_RX = re.compile(r"\b(Candidatus\s+)?(" + "|".join(PATHOGEN_GENERA) + r")\b(?:\s+(" + _EPI_STOP + r"[a-z][a-z]{2,})(?![-\w]))?")
 _ABBR_RX = re.compile(r"\b([A-Z])\.\s?([a-z][a-z-]{2,})\b")
 
 
@@ -407,13 +409,13 @@ _MATERIAL_RX = {
 _HABITAT_RX = {
     "forest": r"\bforests?\b|woodlands?|florestas?|bosques?|for[êe]ts?|\bw[äa]lder?\b",
     "grassland_pasture": r"pastures?|grasslands?|meadows?|savann?ah?s?|pastagens?|pastizal(es)?|prairies?|rangelands?",
-    "farm_livestock_premises": r"\bfarms?\b|ranch(es)?|dairy|feedlots?|\bbarns?\b|kraals?|fazendas?|livestock (holdings|premises)",
+    "farm_livestock_premises": r"\bfarms?\b|\branch(es)?\b|dairy farms?|feedlots?|\bbarns?\b|kraals?|fazendas?|livestock (holdings|premises)",
     "urban_periurban": r"\burban\b|peri-?urban|\bcit(y|ies)\b|urban parks?|gardens?",
-    "peri_domestic_household": r"households?|\bhouses?\b|dwellings?|peri-?domestic|kennels?",
+    "peri_domestic_household": r"households?|\bhouses?\b|(?<!-)\bdwellings?\b|peri-?domestic|kennels?",
     "wildlife_protected_area": r"national parks?|nature reserves?|game reserves?|protected areas?|wildlife (parks?|sanctuar)",
     "wetland_riparian": r"wetlands?|riparian|\bmarsh(es)?\b|swamps?",
     "desert_arid": r"\bdeserts?\b|\barid\b|semi-?arid",
-    "mountain": r"mountains?|montane|highlands?|altitud",
+    "mountain": r"(?<!rocky )\bmountains?\b(?! spotted)|montane|highlands?",
     "laboratory": r"laboratory (colony|colonies|conditions|reared|strain)|under laboratory|in vitro",
     "clinical_setting": r"hospitals?|\bclinics?\b|emergency department|outpatient",
 }
@@ -622,7 +624,7 @@ DRIVER_EVIDENCE = ["measured_association", "experiment", "model_projection", "di
 _DRIVER_RX = {
     "temperature": r"\btemperatures?\b|\bwarm(ing|er)?\b|\bheat\b|degree[- ]days|thermal",
     "humidity_precipitation": r"humidity|saturation deficit|rainfall|precipitation|\bdrought|\bmoisture|vapou?r pressure",
-    "climate_change_general": r"climate change|climatic change|global warming|climat(e|ic) (conditions|factors|variables)",
+    "climate_general": r"climate change|climatic change|global warming|climat(e|ic) (conditions|factors|variables)",
     "season_phenology": r"\bseason(al|ality|s)?\b|phenology",
     "altitude_latitude": r"altitud|elevation|latitud|northward|upslope",
     "land_use_land_cover": r"land[- ]use|land cover|deforestation|reforestation|agricultur(al)? (expansion|land)",
@@ -640,7 +642,7 @@ _DRIVER_RX = {
     "pathogen_genetics_strain": r"\bgenotypes?\b|\bstrains?\b|\blineages?\b|reassortant|virulence (factors|genes)",
     "host_immunity_genetics": r"\bbreeds?\b|host resistance|\bimmunity\b|immune response|bos indicus|\bzebu\b",
     "coinfection_microbiome": r"co-?infection|microbiome|microbiota|endosymbiont",
-    "surveillance_control_programs": r"control program(me)?s?|surveillance (system|program)|eradication",
+    "control_interventions_programs": r"control program(me)?s?|surveillance (system|program)|eradication",
 }
 _RX4 = {k: re.compile(v, re.I) for k, v in _DRIVER_RX.items()}
 
@@ -778,6 +780,85 @@ def llm_validate_v5(o: dict) -> dict | None:
     out["driver_categories"] = sorted({d["factor_category"] for d in ok})
     out["drivers"] = sorted({f"{d['factor_category']} > {d['outcome']}" for d in ok})
     return out
+
+
+
+# =========================================================================== v6: regions, scope, several periods
+ENTITY_VERSION_V6 = "gtra-entities-pilot-v6"
+SCOPES = ["local", "national", "multi_country", "regional", "global", "not_applicable"]
+REGION_TYPES = ["continent", "un_subregion", "biogeographic", "economic_political", "named_area", "global"]
+_REGIONS_PROMPT = f"""- study_regions: areas larger than one country (or crossing borders) where the study was done or that its data
+  cover, when stated: [{{"as_written","en","type"}}], type from: {", ".join(REGION_TYPES)}
+  (e.g. "Western Palearctic" -> biogeographic; "sub-Saharan Africa" -> un_subregion; "Southeastern Europe" -> named_area;
+  "worldwide" -> global). Give them EVEN IF no country is named. Not regions only used as background.
+- geographic_scope: one of {", ".join(SCOPES)} (local = one site/city/province; national = one country;
+  multi_country = several named countries; regional = a supra-national region; global = worldwide;
+  not_applicable = lab or theory without a place).
+"""
+ENTITY_PROMPT_V6 = (ENTITY_PROMPT_V5
+                    .replace("- study_period: {\"start\": year or null, \"end\": year or null, \"as_written\": \"...\"} = when samples/data were collected\n  (not the publication year). {} if not stated.",
+                             "- study_period: LIST of periods when samples/data were collected (not the publication year):\n"
+                             "  [{\"start\": year or null, \"end\": year or null, \"as_written\": \"...\"}]; one object per separate period\n"
+                             "  (e.g. a 1999-2000 survey repeated in 2008-2009 -> two objects). [] if not stated.")
+                    .replace("- study_places: finer places: [{\"as_written\",\"en\"}].",
+                             "- study_places: finer places: [{\"as_written\",\"en\"}].\n" + _REGIONS_PROMPT.rstrip("\n"))
+                    .replace("study_countries, study_places, study_period,", "study_countries, study_places, study_regions, geographic_scope, study_period,"))
+
+
+def _periods(x) -> list[dict]:
+    items = x if isinstance(x, list) else [x] if isinstance(x, dict) else []
+    out = []
+    for p in items:
+        if not isinstance(p, dict):
+            continue
+        def yr(v):
+            m = re.search(r"(1[89]|20)\d\d", G.S(v))
+            return int(m.group(0)) if m else None
+        a, b = yr(p.get("start")), yr(p.get("end"))
+        if a and not b:
+            b = a
+        if a and b and a > b:
+            a, b = b, a
+        if a:
+            out.append({"start": a, "end": b, "as_written": G.S(p.get("as_written"))[:120]})
+    return out[:10]
+
+
+def llm_validate_v6(o: dict) -> dict | None:
+    o = dict(o) if isinstance(o, dict) else o
+    if not isinstance(o, dict):
+        return None
+    pers = _periods(o.get("study_period"))
+    o["study_period"] = pers[0] if pers else {}          # v3 validator expects one object
+    out = llm_validate_v5(o)
+    if out is None:
+        return None
+    regs = _objs(o.get("study_regions"), ["as_written", "en", "type"])
+    for r in regs:
+        r["type"] = r["type"].lower().replace(" ", "_") if r["type"].lower().replace(" ", "_") in REGION_TYPES else "named_area"
+    sc = G.S(o.get("geographic_scope")).strip().lower().replace(" ", "_").replace("-", "_")
+    out["detail"]["study_periods"] = pers
+    out["detail"]["study_regions"] = regs
+    out["study_period"] = sorted({f"{p['start']}-{p['end']}" if p["start"] != p["end"] else str(p["start"]) for p in pers})
+    out["study_regions"] = sorted({(r["en"] or r["as_written"]) for r in regs})
+    out["geographic_scope"] = [sc] if sc in SCOPES else []
+    return out
+
+
+def region_info(countries: list[str]) -> dict:
+    """UN sub-regions and continents of the study countries (country_converter; empty if not installed)."""
+    cs = [c for c in (countries or []) if re.fullmatch(r"[A-Z]{3}", G.S(c))]
+    if not cs:
+        return {"un_subregions": [], "continents": []}
+    try:
+        import country_converter as coco
+        cc = coco.CountryConverter()
+        sub = cc.convert(cs, src="ISO3", to="UNregion", not_found=None)
+        con = cc.convert(cs, src="ISO3", to="continent", not_found=None)
+        sub, con = ([sub] if isinstance(sub, str) else sub), ([con] if isinstance(con, str) else con)
+        return {"un_subregions": sorted({x for x in sub if x}), "continents": sorted({x for x in con if x})}
+    except Exception:
+        return {"un_subregions": [], "continents": []}
 
 
 # --------------------------------------------------------------------------- normalization
@@ -1079,6 +1160,10 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     PRIVATE version (keeps verbatim evidence spans). Use public_json() for anything shared."""
     lo = llm_obj or {}
     det = lo.get("detail", {})
+    # Pilot review (2026-12-02): word-list items the LLM did not report were mostly background mentions or parsing
+    # errors (~15-20% right). With an LLM answer, categorical facets come from the LLM only; the word lists are a
+    # fallback for records WITHOUT any LLM answer.
+    dict_obj = dict_obj if not lo else {k: v for k, v in (dict_obj or {}).items() if k in ("molecular_targets",)}
 
     def taxa(facet, llm_names):
         out = {}
@@ -1133,12 +1218,14 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                     t["as_written"] = sorted(set(t["as_written"]) | set(e["as_written"]))
                 continue
             keep.append(e)
+        for e in keep:          # studied = the LLM reports it; mentioned = only found in the text (often background)
+            e["role"] = ("studied" if "llm" in e["sources"] else "mentioned") if lo else "found"
         return keep
 
     tick_levels = [m["level"] for m in list(mentions) + list(kw_mentions or []) if m["facet"] == "tick_taxa"] \
         + lo.get("tick_level", [])
     j = {
-        "schema": "gtra-entities-1", "extractor": lo.get("_version") or (ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3), "lexicon": lexicon_version,
+        "schema": "gtra-entities-2", "extractor": lo.get("_version") or (ENTITY_VERSION_V4 if "drivers" in det else ENTITY_VERSION_V3), "lexicon": lexicon_version,
         "language": G.S(getattr(row, "oa_language", "")),
         "inputs": {"title": bool(G.S(row.oa_title)), "abstract": len(G.S(row.abstract)) >= 100,
                    "author_keywords": bool(G.S(getattr(row, "kw_author", ""))), "mesh_used": USE_MESH and bool(G.S(getattr(row, "kw_mesh", "")))},
@@ -1158,12 +1245,16 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                                                      if x.get("kind") != "plant_source"] or lo.get("other_organisms", [])) + [
             {"name": x.get("en") or x["as_written"], "kind": x.get("kind", ""), "as_written": [x["as_written"]],
              "sources": ["llm"]} for x in det.get("other_organisms", []) if x.get("kind") == "plant_source"],
-        "hosts": {"groups": sorted(set(lo.get("hosts", [])) | {m["host_group"] for m in mentions if m["facet"] == "hosts" and m["host_group"]}),
+        "hosts": {"groups": sorted(set(lo.get("hosts", [])) if lo else
+                                   {m["host_group"] for m in mentions if m["facet"] == "hosts" and m["host_group"]}),
                   "taxa": taxa("hosts", []), "as_written": det.get("hosts_written", [])},
         "diseases": det.get("diseases", []) or [{"en": x} for x in dict_obj.get("diseases", [])],
-        "geography": {"countries": sorted(set(lo.get("study_countries", [])) or set(dict_obj.get("study_countries", []))),
-                      "places": det.get("study_places", [])},
+        "geography": (lambda cs: {"countries": cs, "places": det.get("study_places", []),
+                                  "regions": det.get("study_regions", []), **region_info(cs),
+                                  "scope": (lo.get("geographic_scope") or [""])[0]})(
+            sorted(set(lo.get("study_countries", [])) or set(dict_obj.get("study_countries", [])))),
         "study_period": det.get("study_period") or {},
+        "study_periods": det.get("study_periods") or ([det["study_period"]] if det.get("study_period") else []),
         "habitat": sorted(set(lo.get("habitat", [])) or set(dict_obj.get("habitat", []))),
         "control": {"tools": sorted(set(lo.get("control_tools", [])) | set(dict_obj.get("control_tools", []))),
                     "actives": det.get("actives", []), "outcomes": det.get("control_outcome", [])},
@@ -1190,6 +1281,8 @@ def public_json(j: dict) -> dict:
     for d in k.get("drivers", []):
         d.pop("factor_as_written", None)      # keep the English wording only
     k.get("study_period", {}).pop("as_written", None)
+    for p in k.get("study_periods", []):
+        p.pop("as_written", None)
     return k
 
 
@@ -1199,15 +1292,22 @@ def flat_columns(j: dict) -> dict:
     sp = j.get("study_period") or {}
     return {
         "ent_tick_level": j["ticks"]["level"],
-        "ent_tick_taxa": jn(t["name"] for t in j["ticks"]["taxa"] if t["name"]),
+        "ent_tick_taxa": jn(t["name"] for t in j["ticks"]["taxa"] if t["name"] and t.get("role") != "mentioned"),
         "ent_tick_stages": jn(j["ticks"]["stages"]),
         "ent_tick_material": jn(m.get("category", "") for m in j["ticks"]["material"]),
-        "ent_pathogens": jn(t["name"] for t in j["pathogens"] if t["name"]),
-        "ent_pathogens_tick_borne": jn(t["name"] for t in j["pathogens"] if t["name"] and t.get("group") == "tick_borne"),
-        "ent_other_kinds": jn(t.get("kind", "") for t in j["other_organisms"]),
+        "ent_pathogens": jn(t["name"] for t in j["pathogens"] if t["name"] and t.get("role") != "mentioned"),
+        "ent_pathogens_tick_borne": jn(t["name"] for t in j["pathogens"] if t["name"] and t.get("group") == "tick_borne"
+                                      and t.get("role") != "mentioned"),
+        "ent_other_kinds": jn(t.get("kind", "") for t in j["other_organisms"] if t.get("role") != "mentioned"),
         "ent_host_groups": jn(j["hosts"]["groups"]),
         "ent_countries": jn(j["geography"]["countries"]),
-        "ent_study_start": sp.get("start"), "ent_study_end": sp.get("end"),
+        "ent_study_start": min([p["start"] for p in j.get("study_periods", []) if p.get("start")] or [sp.get("start")]),
+        "ent_study_end": max([p["end"] for p in j.get("study_periods", []) if p.get("end")] or [sp.get("end")],
+                             key=lambda x: x or 0),
+        "ent_regions": jn(r.get("en") or r.get("as_written", "") for r in j["geography"].get("regions", [])),
+        "ent_un_subregions": jn(j["geography"].get("un_subregions", [])),
+        "ent_continents": jn(j["geography"].get("continents", [])),
+        "ent_scope": j["geography"].get("scope", ""),
         "ent_habitat": jn(j["habitat"]),
         "ent_control_tools": jn(j["control"]["tools"]),
         "ent_control_outcomes": jn(o.get("outcome", "") for o in j["control"]["outcomes"]),
@@ -1267,7 +1367,8 @@ def write_pilot_sheet(sample: pd.DataFrame, layers: pd.DataFrame, path, detail: 
              "other_kinds": OTHER_KINDS + ["other_arthropod", "biocontrol_other", "plant_source", "other"],
              "habitat": HABITATS, "control_outcome": CONTROL_OUTCOMES, "lab_techniques": LAB_TECHNIQUES,
              "one_health": ONE_HEALTH, "driver_categories": DRIVER_CATEGORIES_V5, "driver outcomes": DRIVER_OUTCOMES,
-             "driver direction": DRIVER_DIRECTIONS, "driver evidence": DRIVER_EVIDENCE}
+             "driver direction": DRIVER_DIRECTIONS, "driver evidence": DRIVER_EVIDENCE,
+             "geographic_scope": SCOPES, "region types": REGION_TYPES}
     leg.append(list(lists))
     for row in range(max(len(v) for v in lists.values())):
         leg.append([v[row] if row < len(v) else "" for v in lists.values()])

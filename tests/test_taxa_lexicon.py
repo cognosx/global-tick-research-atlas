@@ -52,7 +52,7 @@ def test_pathogens_hosts_and_unspecified():
     ms = res("Ticks from dogs", "CCHFV and Borrelia burgdorferi sensu lato; turkey vultures in Turkey")
     s = T.summarize(ms)
     assert s["tick_level"] == "unspecified" and s["tick_taxa"] == []
-    assert "Crimean-Congo hemorrhagic fever virus" in s["pathogens"] and "Borreliella burgdorferi s.l." in s["pathogens"]
+    assert "Crimean-Congo hemorrhagic fever virus" in s["pathogens"] and "Borrelia burgdorferi s.l." in s["pathogens"]
     assert s["hosts"] == ["birds", "dogs"]
     assert T.summarize(res("Rhipicephalus microplus in rhipicephalus microplus"))["tick_taxa"] == ["Rhipicephalus microplus"]
 

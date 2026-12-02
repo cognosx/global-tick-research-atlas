@@ -20,3 +20,22 @@ Taubenzecken,tick_taxa,Argas reflexus,species,,,German: pigeon ticks
 IRS3,ignore,,,,,"tick protein (Ixodes ricinus serpin), not an organism"
 human pathogens,ignore,,,,,group word
 animal pathogens,ignore,,,,,group word
+wild boar,hosts,Sus scrofa,species,wild_mammals,9823,host group rule: wild/feral suids are wild mammals
+wild boars,hosts,Sus scrofa,species,wild_mammals,9823,host group rule
+feral pigs,hosts,Sus scrofa,species,wild_mammals,9823,host group rule
+feral pig,hosts,Sus scrofa,species,wild_mammals,9823,host group rule
+feral swine,hosts,Sus scrofa,species,wild_mammals,9823,host group rule
+javali,hosts,Sus scrofa,species,wild_mammals,9823,Portuguese: wild boar
+javalis,hosts,Sus scrofa,species,wild_mammals,9823,Portuguese: wild boar
+javaporco,hosts,Sus scrofa,species,wild_mammals,9823,wild boar x domestic pig hybrid (Brazil)
+javaporcos,hosts,Sus scrofa,species,wild_mammals,9823,wild boar x domestic pig hybrid (Brazil)
+Wildschwein,hosts,Sus scrofa,species,wild_mammals,9823,German: wild boar
+Wildschweine,hosts,Sus scrofa,species,wild_mammals,9823,German: wild boar
+sanglier,hosts,Sus scrofa,species,wild_mammals,9823,French: wild boar
+sangliers,hosts,Sus scrofa,species,wild_mammals,9823,French: wild boar
+jabalí,hosts,Sus scrofa,species,wild_mammals,9823,Spanish: wild boar
+jabalíes,hosts,Sus scrofa,species,wild_mammals,9823,Spanish: wild boar
+warthog,hosts,Phacochoerus africanus,species,wild_mammals,,
+warthogs,hosts,Phacochoerus africanus,species,wild_mammals,,
+domestic pigs,hosts,Sus scrofa domesticus,species,pigs,9825,host group rule: domestic suids are pigs
+domestic pig,hosts,Sus scrofa domesticus,species,pigs,9825,host group rule
