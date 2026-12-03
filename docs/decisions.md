@@ -247,3 +247,6 @@ Every threshold and scope choice, with date and reason. Newest first.
   for the same term.
 - Pathogen group words kept by the names step ("RNA virus", "related spirochetes", ~765) stay in paper_organisms
   (level unspecified) but no longer count in `path_names` / `path_n`; new flag `path_any` (any pathogen/microbe).
+- Notebook 07 runs top to bottom ("Run all"): 7 records (first pass) -> 8 names step -> 8b apply decisions ->
+  8c records rebuilt with the decisions (`E.write_records`) -> 9 layers -> 10 checks. Cell 8 keeps the decisions
+  typed earlier in names_to_review_full.xlsx (never erased by a rerun). `RUN_LLM = False` keeps Run all free.

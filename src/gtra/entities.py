@@ -2121,3 +2121,29 @@ def pathogen_group(name: str, taxid=None, kind: str = "", llm_tick_borne: str = 
     if llm_tick_borne == "no" or taxid:
         return "other_microbe"
     return "unknown"
+
+
+def write_records(recs: pd.DataFrame, llm_answers: dict, resolver, path, extractor: str,
+                  lexicon_version: str = "", every: int = 5000) -> int:
+    """Build the gtra-entities record of every paper with an LLM answer and write them as JSONL (private: with
+    evidence quotes). Used before the names step and again after your name decisions."""
+    import json as _json
+    n = 0
+    with open(path, "w") as fh:
+        for r in recs.itertuples():
+            lo = llm_answers.get(G.short_id(r.oa_id))
+            if lo is None:
+                continue
+            cc = lo.get("study_countries") or []
+            yr = int(r.oa_year) if pd.notna(r.oa_year) else None
+            ms = resolver.resolve(r.oa_title, r.abstract, yr, cc)
+            kt = _kw_text(r)
+            km = resolver.resolve(kt, "", yr, cc) if kt else []
+            dd = dict_extract(r.oa_title, r.abstract)
+            dd.update(dict_extract_v3(r.oa_title, r.abstract, dd))
+            j = record_json(r, lo, ms, km, dd, lexicon_version, resolver, cc, extractor=extractor)
+            fh.write(_json.dumps({"oa_id": r.oa_id, **j}, ensure_ascii=False) + "\n")
+            n += 1
+            if every and n % every == 0:
+                print(f"  {n:,} records")
+    return n

@@ -11,16 +11,18 @@
 # | Corpus + author keywords | 3–4 | 30–90 min the first time (PubMed / Europe PMC, cached) | free |
 # | Name list (lexicon) | 5 | 1 min | free |
 # | **LLM extraction** | 6 | many hours, in chunks; resumes after a disconnect | **paid** — cell 6a estimates it first |
-# | Records (JSON) | 7 | 30–60 min | free |
-# | Names step | 8, 8b | minutes | small |
+# | Records, first pass | 7 | 30–60 min | free |
+# | Names step + decisions | 8, 8b | minutes | small |
+# | Records, final pass (with your name decisions) | 8c | 30–60 min | free |
 # | Dataset layers | 9 | minutes | free |
 # | Checks | 10 | seconds | free |
 #
 # **Resuming.** Every LLM answer is saved on Drive as it arrives (same cache as the pilot, so the 299 pilot papers are not
 # asked again). After a disconnect: rerun cells 1–5, then cell 6 — it continues where it stopped.
 #
-# **Order.** 1 → 2 → 3 → 4 → 5 → 6a (estimate) → 6 (set `RUN_LLM = True`) → 7 → 8 → review `names_to_review_full.xlsx`
-# → 8b → 7 again → 9 → 10.
+# **Order.** *Run all* works from top to bottom: 1 → 6 (with `RUN_LLM = False` it only loads the saved answers) → 7 → 8
+# → 8b → 8c → 9 → 10. The first time, run 6a and then 6 with `RUN_LLM = True`.
+# **Reviewing names later:** edit the decisions in `names_to_review_full.xlsx`, then rerun 8b → 8c → 9 → 10 (no LLM cost).
 
 # 1 · Setup
 from google.colab import drive, userdata
@@ -133,28 +135,11 @@ if RUN_LLM:
 llm = LL.cached_answers(recs, E.ENTITY_VERSION_V11, LLM_CACHE)          # what is saved so far (no API call)
 print(f"LLM answers available: {len(llm['gpt_6_luna']):,} of {len(recs):,}")
 
-# 7 · Records (gtra-entities JSON, private = with evidence quotes) for every paper with an LLM answer.
-#     Rerun after 8b so your name decisions are used.
+# 7 · Records, first pass (gtra-entities JSON, private = with evidence quotes) for every paper with an LLM answer.
+#     Needed by the names step (8), which looks for the names no list knows yet.
 PRIV = OUT_F / f"entities_full_{TAG}_private.jsonl"
-have = llm["gpt_6_luna"]
-n = 0
-with open(PRIV, "w") as fh:
-    for r in recs.itertuples():
-        lo = have.get(G.short_id(r.oa_id))
-        if lo is None:
-            continue
-        cc = lo.get("study_countries") or []
-        yr = int(r.oa_year) if pd.notna(r.oa_year) else None
-        ms = resolver.resolve(r.oa_title, r.abstract, yr, cc)
-        kt = E._kw_text(r)
-        km = resolver.resolve(kt, "", yr, cc) if kt else []
-        dd = E.dict_extract(r.oa_title, r.abstract); dd.update(E.dict_extract_v3(r.oa_title, r.abstract, dd))
-        j = E.record_json(r, lo, ms, km, dd, TX.LEXICON_VERSION, resolver, cc, extractor=E.ENTITY_VERSION_V11)
-        fh.write(json.dumps({"oa_id": r.oa_id, **j}, ensure_ascii=False) + "\n")
-        n += 1
-        if n % 2000 == 0:
-            print(f"  {n:,} records")
-print(PRIV, "|", f"{n:,} records")
+n = E.write_records(recs, llm["gpt_6_luna"], resolver, PRIV, E.ENTITY_VERSION_V11, TX.LEXICON_VERSION)
+print(PRIV, "|", f"{n:,} records (first pass)")
 
 # 8 · Names step on the full corpus: names no list knows, organisms without a kind, hosts without a group.
 #     NCBI first (unique exact match = accepted automatically), then the LLM (title of one paper as context);
@@ -170,21 +155,36 @@ if len(todo):
                       cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
     queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")))
 QUEUE = OUT_F / "names_to_review_full.xlsx"
+if QUEUE.exists():        # keep the decisions you typed before (Run all must never erase your review)
+    old = pd.read_excel(QUEUE).fillna("")
+    old = old[old["decision"] != ""].drop_duplicates(["facet", "found_as"], keep="last").set_index(["facet", "found_as"])
+    cols = [c for c in ("decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note") if c in old]
+    k = queue.set_index(["facet", "found_as"]).index
+    keep = k.isin(old.index) & queue["decision"].eq("").to_numpy()
+    queue.loc[keep, cols] = old.loc[k[keep], cols].to_numpy()
+    print(f"kept {int(keep.sum())} decisions from your earlier review")
 queue.to_excel(QUEUE, index=False)
 print(f"{len(unres):,} names | needs: {unres['need'].value_counts().to_dict()} | "
       f"{int(queue['auto_accept'].sum())} accepted from NCBI | {int((queue['decision'] == '').sum())} left for you")
 queue[queue["decision"] == ""].reindex(columns=["facet", "found_as", "need", "suggested_name", "llm_kind", "llm_name", "llm_reason"])
 
-# 8b · After reviewing names_to_review_full.xlsx (decision: accept / edit / ignore / move; empty = later):
-#      saved in your local list, used by every later run. Then rerun 7 (and 8 to see what is left).
+# 8b · Apply the name decisions (the automatic ones from 8 + any you typed in names_to_review_full.xlsx; empty decision
+#      = left for later) to your local list, then 8c rebuilds the records with them.
+#      To review later: edit the xlsx, then rerun 8b -> 8c -> 9 -> 10 (no LLM cost).
 queue = pd.read_excel(QUEUE).fillna("")
 E.apply_curation(queue, ADD_LOCAL)
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
+print(f"decisions applied: {(queue['decision'] != '').sum():,} | left for later: {(queue['decision'] == '').sum():,}")
+
+# 8c · Records, final pass: rebuilt with your name decisions (same LLM answers, no cost)
+n = E.write_records(recs, llm["gpt_6_luna"], resolver, PRIV, E.ENTITY_VERSION_V11, TX.LEXICON_VERSION)
+print(PRIV, "|", f"{n:,} records (with the name decisions)")
+
 
 # 9 · Dataset layers (data dictionary): papers (wide), long tables, reference tables. Public = no verbatim text.
 import gtra.dataset as D; importlib.reload(D)
 if ADD_LOCAL.exists() and ADD_LOCAL.stat().st_mtime > PRIV.stat().st_mtime:
-    raise RuntimeError("Your name decisions (8b) are newer than the records: rerun cell 7 first, then this cell.")
+    raise RuntimeError("Your name decisions (8b) are newer than the records: run cell 8c first, then this cell.")
 records = [json.loads(l) for l in open(PRIV)]
 v3 = [D.to_v3(j) for j in records]
 (PRE / "reference").mkdir(parents=True, exist_ok=True)

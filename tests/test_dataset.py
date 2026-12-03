@@ -87,3 +87,16 @@ def test_names_from_records():
     u, lay = E.names_from_records([r], pd.DataFrame({"oa_id": ["W1"], "record_no": [1], "oa_title": ["t"]}))
     assert dict(zip(u["found_as"], u["need"])) == {"O. nereensis": "name", "Nematoda": "kind", "Nelore": "host_group"}
     assert set(lay["facet"]) == {"tick_taxa", "other_organisms", "hosts"}
+
+
+def test_write_records_smoke(tmp_path):
+    import pandas as pd
+    from gtra import entities as E
+    from gtra import taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    recs = pd.DataFrame({"oa_id": ["W1"], "oa_title": ["Ixodes ricinus in Spain"], "abstract": ["Ticks."],
+                         "oa_year": [2020], "kw_author": [""], "kw_mesh": [""]})
+    llm = {"W1": E.llm_validate_v11({"tick_mentions": [{"as_written": "Ixodes ricinus", "en": "Ixodes ricinus",
+                                                        "level": "species"}], "study_design": "field_survey"})}
+    n = E.write_records(recs, llm, T.Resolver(LEX), tmp_path / "r.jsonl", E.ENTITY_VERSION_V11)
+    assert n == 1 and (tmp_path / "r.jsonl").read_text().count("\n") == 1
