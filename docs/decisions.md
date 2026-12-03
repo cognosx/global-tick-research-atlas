@@ -233,3 +233,17 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Names step from the record JSON (`E.names_from_records`): unknown names, kindless organisms, hosts without a group.
 - Layers written to entities_full/release_v11/public and /private; cell 10 prints coverage checks to compare with
   the pilot. `rec_class` and `rec_count_as_study` added to the papers table.
+
+## 2026-12-03 · Full run v11 review
+
+- Full run complete: 33,259 / 33,259 papers answered (≈ 8 h 13 min, 0 failures). Names step: 6,211 names
+  (5,549 unknown names, 662 hosts without group); 914 accepted from NCBI, ~4,400 decided by the LLM with lexicon/NCBI
+  confirmation; 923 left undecided.
+- The layers were built from records written BEFORE the name decisions (records 04:45 UTC, 8b 05:24, layers 06:06):
+  cell 9 now refuses to run when the decisions are newer than the records.
+- Tick family words the LLM called group words ("ARGASIDEA", "ixodideans", "Hematophagous ixodidae", "иксодовых клещей")
+  are now resolved to Ixodidae / Argasidae (curated patterns), never ignored. A tick named with its stage ("lone star
+  nymphs") keeps the tick (edit), it is not moved to stages. A reviewed repo decision wins over any other decision
+  for the same term.
+- Pathogen group words kept by the names step ("RNA virus", "related spirochetes", ~765) stay in paper_organisms
+  (level unspecified) but no longer count in `path_names` / `path_n`; new flag `path_any` (any pathogen/microbe).

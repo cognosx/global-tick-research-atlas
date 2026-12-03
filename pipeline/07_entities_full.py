@@ -120,9 +120,9 @@ else:
     print("set PRICE_IN / PRICE_OUT above to see the cost")
 
 # 6 · LLM extraction, prompt v11, in chunks. Safe to stop and rerun: every answer is saved as it arrives.
-RUN_LLM = False                         # <-- set True after reading the estimate in 6a
+RUN_LLM = True                         # <-- set True after reading the estimate in 6a
 CHUNK = 1500
-# LL.WORKERS = 10                       # more calls in parallel = faster, if your OpenAI rate limit allows
+LL.WORKERS = 10                       # more calls in parallel = faster, if your OpenAI rate limit allows
 if RUN_LLM:
     import time
     t0 = time.time()
@@ -183,6 +183,8 @@ resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 
 # 9 · Dataset layers (data dictionary): papers (wide), long tables, reference tables. Public = no verbatim text.
 import gtra.dataset as D; importlib.reload(D)
+if ADD_LOCAL.exists() and ADD_LOCAL.stat().st_mtime > PRIV.stat().st_mtime:
+    raise RuntimeError("Your name decisions (8b) are newer than the records: rerun cell 7 first, then this cell.")
 records = [json.loads(l) for l in open(PRIV)]
 v3 = [D.to_v3(j) for j in records]
 (PRE / "reference").mkdir(parents=True, exist_ok=True)
@@ -201,7 +203,7 @@ pct = lambda s: f"{100 * s.mean():.1f} %"
 print(f"papers {len(A):,} of {len(recs):,} included ({len(recs) - len(A):,} without an LLM answer yet)")
 print("tick named (species/complex):", pct(A["tick_n_species"] > 0), "| genus only:", pct((A["tick_n_species"] == 0) & (A["tick_n_genera"] > 0)),
       "| guessed vector:", pct(A["tick_likely_vector"] != ""))
-print("pathogen:", pct(A["path_n"] > 0), "| host group:", pct(A["host_groups"] != ""), "| country:", pct(A["geo_n_countries"] > 0),
+print("pathogen named:", pct(A["path_n"] > 0), "| any pathogen/microbe:", pct(A["path_any"]), "| host group:", pct(A["host_groups"] != ""), "| country:", pct(A["geo_n_countries"] > 0),
       "| study years:", pct(A["time_start"].notna()), "| drivers:", pct(A["drv_n"] > 0), "| control:", pct(A["ctrl_any"]))
 print("\nstudy design:", A["study_design"].value_counts(normalize=True).round(3).to_dict())
 print("unclear design among title-only papers:", pct(A.loc[~A["rec_has_abstract"], "study_design"].eq("unclear")))

@@ -249,6 +249,7 @@ def paper_row(v: dict, lineage: dict | None = None, income: dict | None = None) 
     hosts = [o for o in T if o["type"] == "host"]
     oth = [o for o in T if o["type"] == "other"]
     guess = [o for o in v["organisms"]["taxa"] if o["role"] == "guessed"]
+    named_p = [o for o in paths if o["taxid"] or o["level"] not in ("", "unspecified")]   # not "RNA virus", "rickettsiae"
     ptypes = {pathogen_type(o["name"], o["taxid"], lineage.get(o["taxid"])) for o in paths} - {""}
     pgroups = {o["group"] for o in paths}
     hg = set(v["organisms"]["host_groups"]) | {o["group"] for o in hosts if o["group"]}
@@ -272,8 +273,9 @@ def paper_row(v: dict, lineage: dict | None = None, income: dict | None = None) 
         "tick_soft": any(o["group"] == "soft_tick" for o in ticks) or "Argasidae" in v["organisms"]["tick_groups_mentioned"],
         "tick_likely_vector": _jn(o["name"] for o in guess),
         "tick_stages": _jn(x for x in s["tick_stages"] if x != "not_stated"), "tick_material": _jn(m.get("category") for m in s["tick_material"]),
-        "path_names": _jn(o["name"] for o in paths), "path_genera": _jn(_genus(o["name"]) for o in paths),
-        "path_groups": _jn(pgroups), "path_types": _jn(ptypes), "path_n": len({o["name"] for o in paths}),
+        "path_names": _jn(o["name"] for o in named_p), "path_genera": _jn(_genus(o["name"]) for o in named_p),
+        "path_groups": _jn(pgroups), "path_types": _jn(ptypes), "path_n": len({o["name"] for o in named_p}),
+        "path_any": bool(paths),
         "path_has_tickborne": "tick_borne" in pgroups, "path_has_virus": "virus" in ptypes,
         "path_has_bacteria": "bacteria" in ptypes, "path_has_protozoa": "protozoa" in ptypes,
         "path_diseases": _jn(d["en"] for d in v["organisms"]["diseases"]),

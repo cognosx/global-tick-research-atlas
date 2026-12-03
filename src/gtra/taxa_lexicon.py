@@ -84,9 +84,11 @@ CURATED = [
      r"клещ[а-я]*|кліщ\w*|kene|keneler|ακάρε?ι|кърлеж[а-я]*|kliešt\w*|klíšť\w*|klisť\w*|klist\w*|kullancs\w*|fästing\w*|flått\w*",
      "tick_taxa", "unspecified", "Ixodida", "", ""),
     (r"マダニ|蜱虫?|硬蜱|참진드기|진드기류", "tick_taxa", "unspecified", "Ixodida", "", ""),
-    (r"hard ticks?|ixodids?|ixodid ticks?|schildzecken|carrapatos duros|garrapatas duras|tiques dures|zecche dure",
+    (r"hard ticks?|ixodid(?:s|ae|ea|eans?)?(?: ticks?)?|ixodic ticks?|(?:hematophagous |haematophagous )ixodidae|"
+     r"иксодов\w* клещ\w*|schildzecken|carrapatos duros|garrapatas duras|tiques dures|zecche dure",
      "tick_taxa", "family", "Ixodidae", "", ""),
-    (r"soft ticks?|argasids?|argasid ticks?|lederzecken|carrapatos moles|garrapatas blandas|tiques molles|zecche molli",
+    (r"soft ticks?|argasid(?:s|ae|ea|eans?)?(?: ticks?)?|аргасов\w* клещ\w*|lederzecken|carrapatos moles|"
+     r"garrapatas blandas|tiques molles|zecche molli",
      "tick_taxa", "family", "Argasidae", "", ""),
     # common names, unambiguous
     (r"brown dog ticks?|kennel ticks?|carrapato[- ]vermelho[- ]do[- ]c[ãa]o|garrapata (café|marr[oó]n) del perro|"
@@ -343,6 +345,11 @@ def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
     real = set(t[a["facet"].ne("ignore")])
     old_policy = a["facet"].eq("ignore") & a["note"].str.fullmatch(r"LLM: (?:group_word|protein_or_gene)")
     a = a[~(a["facet"].eq("ignore") & (t.isin(real) | old_policy))]
+    # a tick family word ("ARGASIDEA", "ixodideans") is known by the curated patterns: no ignore / move for it
+    fam = [rx for rx, f, lev, *_ in _CUR if f == "tick_taxa" and lev == "family"]
+    t = a["term"].str.strip()
+    fam_hit = t.map(lambda x: any(rx.fullmatch(x) for rx in fam))
+    a = a[~(fam_hit & a["facet"].isin(["ignore", "stage", "molecule", "place"]))]
     mic = a["facet"].eq("other_organisms") & a["kind"].isin(_MICROBE_KINDS)
     a.loc[mic, ["facet", "kind"]] = ["pathogens", ""]
     a.loc[a["facet"].eq("tick_taxa"), "kind"] = ""
@@ -354,6 +361,10 @@ def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
     org = a["facet"].isin(["tick_taxa", "pathogens", "other_organisms", "hosts"])
     lo = a["term"].str.strip().str.lower()
     a = pd.concat([a[~org], a[org].assign(_t=lo[org]).drop_duplicates("_t", keep="last").drop(columns="_t")])
+    # a reviewed row wins over any other decision for the same term (e.g. "lone star nymphs": tick, not stage)
+    lo = a["term"].str.strip().str.lower()
+    rev = set(lo[a["_k"] >= 2])
+    a = a[~(lo.isin(rev) & a["_k"].lt(2))]
     return a.drop(columns="_k").reset_index(drop=True)
 
 

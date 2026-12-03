@@ -2033,6 +2033,22 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
             q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"group of organisms ({o['organism_kind']}) kept"]
             continue
         move = {"protein_or_gene": "molecule", "life_stage": "stage", "place": "place"}.get(o["kind"])
+        if move == "stage" and r["facet"] == "tick_taxa" and o.get("corrected_name"):
+            # "lone star nymphs": a stage of a named tick -> the tick is kept (the stage comes from the text)
+            ms = [m for m in resolver.resolve_name(clean_llm_name(o["corrected_name"], "tick_taxa"))
+                  if m["facet"] == "tick_taxa" and m["level"] in ("species", "complex", "genus")]
+            if ms:
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = [
+                    "edit", ms[0]["name"], "tick_taxa", ms[0]["level"], ""]
+                q.loc[i, ["verified_by", "note"]] = ["lexicon", "stage of a named tick: tick kept"]
+                continue
+        if r["facet"] == "tick_taxa" and o["kind"] in ("group_word", "not_a_name"):
+            fam = [m for m in resolver.resolve_name(r["cleaned"]) if m["facet"] == "tick_taxa" and m["level"] == "family"]
+            if fam:       # "ARGASIDEA", "ixodideans": a tick family word, kept as the family
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = [
+                    "edit", fam[0]["name"], "tick_taxa", "family", ""]
+                q.loc[i, ["verified_by", "note"]] = ["lexicon", "tick family word"]
+                continue
         if move:          # not an organism, but information: moved to its own field, never dropped
             q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = [
                 "move", o.get("en") or o.get("corrected_name") or r["cleaned"], move, ""]

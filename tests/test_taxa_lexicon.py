@@ -70,3 +70,15 @@ def test_review_fixes(tmp_path):
     p = tmp_path / "lex"
     lex.to_parquet(tmp_path / f"lex_{T.LEXICON_VERSION}.parquet")
     assert len(T.load_or_build(tmp_path / "lex.parquet", tmp_path)) == len(lex)
+
+
+def test_tidy_reviewed_wins_and_tick_family_words():
+    import pandas as pd
+    from gtra import taxa_lexicon as T
+    a = pd.DataFrame([
+        {"term": "lone star nymphs", "facet": "stage", "name": "Amblyomma americanum", "level": "", "kind": "", "taxid": "", "note": "LLM"},
+        {"term": "lone star nymphs", "facet": "tick_taxa", "name": "Amblyomma americanum", "level": "species", "kind": "",
+         "taxid": "", "note": "reviewed 2026-12-03"},
+        {"term": "ARGASIDEA", "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "", "note": "LLM: group_word (no organism to keep)"}])
+    t = T.tidy_additions(a)
+    assert list(t["facet"]) == ["tick_taxa"]
