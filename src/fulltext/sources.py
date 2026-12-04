@@ -89,10 +89,28 @@ _HREF_PDF = re.compile(r"(\.pdf($|[?#])|/pdf/|/pdfdirect/|/epdf/|/doi/pdf/|artic
                        r"downloadpdf|viewcontent\.cgi|/bitstream/|type=printable|/counter/pdf/|blobtype=pdf)", re.I)
 
 
+def follow_doi(client: Client, url: str, hops: int = 4) -> str:
+    """Where a doi.org link leads (Location headers only, nothing downloaded), so a blocked publisher behind it
+    is skipped before any download and refusals are counted for the publisher, not for doi.org."""
+    from .util import host_of
+    cur = url
+    for _ in range(hops):
+        if host_of(cur) not in ("doi.org", "dx.doi.org"):
+            return cur
+        r = client.request("GET", cur, allow_redirects=False, tries=2, timeout=20)
+        if r.status != "redirect" or not r.url:
+            return cur
+        cur = r.url
+    return cur
+
+
 def discover_pdf_links(html: bytes, base_url: str, limit: int = 4) -> list[str]:
     try:
-        from bs4 import BeautifulSoup
-        soup = BeautifulSoup(html, "lxml")
+        import warnings
+        from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", XMLParsedAsHTMLWarning)
+            soup = BeautifulSoup(html, "lxml")
     except Exception:
         return []
     found = []

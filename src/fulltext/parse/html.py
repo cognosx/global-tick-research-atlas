@@ -15,7 +15,7 @@ from ..util import S
 from . import taxonomy as TX
 from .model import document, section
 
-logging.getLogger("trafilatura").setLevel(logging.ERROR)      # "discarding data: None" is harmless noise
+logging.getLogger("trafilatura").setLevel(logging.CRITICAL)   # "discarding data", "empty HTML tree": harmless noise
 
 
 def _meta(soup, *names):

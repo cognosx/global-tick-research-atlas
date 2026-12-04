@@ -350,3 +350,16 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   Preprints.org, Authorea, PeerJ and bioRxiv's own XML files answer 403 / bot check from this machine (kept: Colab
   may pass; refusing hosts are skipped after 25 refusals). Expected gain is modest: 1 of 400 random works without full
   text had a linked preprint; Europe PMC holds the text of 22 tick preprints.
+
+## 2026-12-04 · Full text: doi.org followed before download, refusals counted per site, coverage run reviewed
+- First complete run (notebook 09): full text for 13,693 / 33,259 works (41.2%): JATS 6,669, PDF 6,336, HTML 688;
+  identity confirmed 13,156, uncertain 144, not checkable 393 (scanned PDFs etc.). Missing: no OA copy 12,340,
+  abstract-only pages 2,740, refused 2,302. Coverage by publisher: BMC 100%, PLOS 99%, Frontiers 100%, MDPI 94%,
+  Elsevier 21%, Wiley 23%, Taylor & Francis 15%, Entomological Soc. America 6%.
+- doi.org links took 7,152 attempts at a median of 15 s for a 5% success rate, and a blocking publisher behind
+  doi.org was never skipped. Now: the redirect is read first (Location header only, 8 requests/s allowed), a blocked
+  publisher is skipped before any download, and refusals are counted per registrable site (all wiley.com journal
+  subdomains together). Benchmark (300 works): 129 full texts (128 before), harvest 2.2 min (2.6 before).
+- 1,174 works counted as "papers" are Plazi taxonomic treatments on Zenodo (single species accounts, mostly cut from
+  one checklist); their "full text" is a short treatment.html. Raised with the user as a corpus question.
+- bs4 XMLParsedAsHTMLWarning and trafilatura ERROR lines silenced.

@@ -18,8 +18,9 @@ Modes (speed <-> coverage):
 
 Resume: a work already "ok" is skipped (or only upgraded to JATS when a PMCID appears). A work that
 failed is retried when you run a higher mode, or after RETRY_AFTER_DAYS. Every attempt is logged.
-A host that refuses (403 / bot challenge / timeouts) N times in a row without one success is skipped
-for the rest of the run, so one blocking publisher cannot eat hours.
+A site that refuses (403 / bot challenge / timeouts) N times in a row without one success is skipped
+for the rest of the run, so one blocking publisher cannot eat hours. Sites are counted by registrable domain
+(all wiley.com journal subdomains together), and doi.org links are followed to the publisher first.
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ from . import sources as SRC
 from . import validate as V
 from .net import Client
 from .resolve import candidates, load_cache
-from .util import S, file_key, host_of, norm_doi, now_iso
+from .util import S, file_key, host_of, norm_doi, now_iso, site_of
 
 MODES = {
     "fast": {"rank": 0, "max_cand": 4, "timeout": 20, "landing": False, "work_budget_s": 60},
@@ -265,21 +266,24 @@ class Harvester:
             if time.time() > t_end:
                 reasons.append("time_budget")
                 break
-            host = host_of(c["url"]) or ("zenodo.org" if c["kind"] == "zenodo" else "")
-            if host in self.blocked:
+            url = c["url"]
+            if host_of(url) in ("doi.org", "dx.doi.org"):
+                url = SRC.follow_doi(self.c, url)           # the publisher behind the DOI, before downloading
+            host = host_of(url) or ("zenodo.org" if c["kind"] == "zenodo" else "")
+            if site_of(host) in self.blocked:
                 reasons.append("host_skipped")
                 continue
-            docs, resp = (SRC.zenodo(self.c, c["url"]) if c["kind"] == "zenodo" else SRC.web(self.c, c["url"], c["kind"]))
+            docs, resp = (SRC.zenodo(self.c, url) if c["kind"] == "zenodo" else SRC.web(self.c, url, c["kind"]))
             refused = resp.status in ("denied", "timeout", "ratelimited")
             got_pdf = False
             if not docs:
-                self._log(w, c["source"], c["url"], resp, resp.status)
+                self._log(w, c["source"], url, resp, resp.status)
                 reasons.append(resp.status)
             for kind, content, note in docs:
                 if kind == "html" and (self.s.has(w, "html") or self.s.has(w, "pdf")):
                     continue
                 ok, why = self._accept(w, kind, content, f"{c['source']}:{host}")
-                self._log(w, c["source"], c["url"], resp, why, kind)
+                self._log(w, c["source"], url, resp, why, kind)
                 if ok and kind == "pdf":
                     got_pdf = True
                     self.s.update(w, license=c.get("license") or self.s.get(w).get("license"),
@@ -287,7 +291,7 @@ class Harvester:
                 if not ok:
                     reasons.append(why)
                     refused = refused or why in ("bot_challenge", "paywall")
-            self._host_result(host, got_pdf, refused)
+            self._host_result(site_of(host), got_pdf, refused)
             self.s.add_tried(w, c["source"])
             if got_pdf:
                 return "ok"

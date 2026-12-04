@@ -36,6 +36,8 @@ HOST_LIMITS = {
     "arxiv.org": (0.33, 1),                         # arXiv asks for 1 request / 3 s
     "export.arxiv.org": (0.33, 1),
     "api.core.ac.uk": (1.0, 1),
+    "doi.org": (8.0, 6),                            # the DOI resolver only redirects: it can take more
+    "dx.doi.org": (8.0, 6),
 }
 
 
@@ -151,7 +153,8 @@ class Client:
         return s
 
     def request(self, method: str, url: str, params=None, data=None, json_body=None, headers=None,
-                timeout: float | None = None, max_bytes: int | None = None, tries: int | None = None) -> Resp:
+                timeout: float | None = None, max_bytes: int | None = None, tries: int | None = None,
+                allow_redirects: bool = True) -> Resp:
         host = host_of(url)
         cap = max_bytes or self.max_bytes
         tries = tries or self.tries
@@ -163,8 +166,12 @@ class Client:
                 with _limiter(host):
                     r = self._sess().request(method, url, params=params, data=data, json=json_body,
                                              headers=headers, timeout=(10, timeout or self.timeout),
-                                             allow_redirects=True, stream=True, verify=verify)
+                                             allow_redirects=allow_redirects, stream=True, verify=verify)
                 code = r.status_code
+                if not allow_redirects and code in (301, 302, 303, 307, 308):
+                    loc = r.headers.get("Location", "")
+                    r.close()
+                    return Resp("redirect", code, requests.compat.urljoin(url, loc), ms=int((time.monotonic() - t0) * 1000))
                 if code == 200:
                     buf, size = [], 0
                     for chunk in r.iter_content(65536):

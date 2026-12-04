@@ -96,6 +96,18 @@ def host_of(url: str) -> str:
     return h[4:] if h.startswith("www.") else h
 
 
+def site_of(host: str) -> str:
+    """Registrable site of a host: resjournals.onlinelibrary.wiley.com -> wiley.com, www.scielo.org.co -> scielo.org.co.
+    Used to count refusals per publisher, whatever the journal subdomain."""
+    parts = S(host).lower().split(".")
+    if len(parts) <= 2:
+        return S(host).lower()
+    if parts[-2] in ("co", "ac", "com", "org", "edu", "gov", "net", "gob", "nic", "go", "ne", "or", "mil") \
+            and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
 def now_iso() -> str:
     return pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
 

@@ -178,3 +178,10 @@ def test_preprint_servers_and_candidates():
     assert any(x["url"] == "https://www.researchsquare.com/article/rs-9583918/v1" for x in c)
     own = R.candidates({"doi": "10.64898/2026.08.17.745364"}, {}, "fast")
     assert own[0]["source"] == "biorxiv_jats"
+
+
+def test_site_of():
+    from fulltext.util import site_of
+    assert site_of("resjournals.onlinelibrary.wiley.com") == "wiley.com"
+    assert site_of("www.scielo.org.co") == "scielo.org.co"
+    assert site_of("jstage.jst.go.jp") == "jst.go.jp"

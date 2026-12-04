@@ -30,7 +30,7 @@ _CHALLENGE = re.compile(r"(just a moment|checking your browser|enable javascript
 _HEADINGS = re.compile(r"\b(introduction|background|methods?|materials and methods|results|discussion|"
                        r"conclusions?|references|acknowledg)", re.I)
 
-logging.getLogger("trafilatura").setLevel(logging.ERROR)      # "discarding data: None" is harmless noise
+logging.getLogger("trafilatura").setLevel(logging.CRITICAL)   # "discarding data", "empty HTML tree": harmless noise
 
 
 def _verdict(ok, reason="", **kw):
