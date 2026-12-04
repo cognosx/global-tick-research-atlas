@@ -8,7 +8,7 @@ Canonical section types shared by every parser, so any science-of-science projec
             ethics, consent, abbreviations, supplementary, appendix, references
     extras  table, figure (captions and table text, kept in their own table)
 
-classify(heading)      multilingual heading -> canonical type (EN, FR, ES, PT, IT, DE, plus common
+classify(heading)      multilingual heading -> canonical type (EN, FR, ES, PT, IT, DE, RU, ZH, plus common
                        variants); None when the heading is a topic title like "2.3 Tick collection"
 from_jats(sec_type)    JATS @sec-type / @fn-type -> canonical type
 propagate(sections)    a subsection with a topic title inherits its parent's type
@@ -31,8 +31,8 @@ _NUM = r"^\s*(?:[ivxlc]+[\.\)]|[a-h][\.\)]|\d+(?:\.\d+)*[\.\)]?)?\s*"
 
 # order matters: specific before generic (results_discussion before results / discussion)
 _RULES = [
-    ("abstract", r"(abstract|summary|resume|resumen|resumo|riassunto|zusammenfassung|synopsis)"),
-    ("keywords", r"(key ?words?|mots[- ]cles?|palabras clave|palavras[- ]chave|parole chiave|schlusselworter)"),
+    ("abstract", r"(abstract|summary|resume|resumen|resumo|riassunto|zusammenfassung|synopsis|аннотация|резюме|реферат|摘要)"),
+    ("keywords", r"(key ?words?|mots[- ]cles?|palabras clave|palavras[- ]chave|parole chiave|schlusselworter|ключевые слова|关键词)"),
     ("highlights", r"(highlights|key points|research highlights|significance( statement)?|author summary|"
                    r"plain language summary|graphical abstract)"),
     ("data_availability", r"(data (and (code|materials?|software) )?availability( statement)?|availability of "
@@ -43,44 +43,44 @@ _RULES = [
     ("ethics", r"(ethic(s|al)( (statement|approval|considerations?|declarations?|clearance))?|"
                r"institutional review board( statement)?|irb (statement|approval)|animal (ethics|welfare)|"
                r"compliance with ethical standards|ethique|aspectos eticos|"
-               r"consideracoes eticas|consideraciones eticas)"),
+               r"consideracoes eticas|consideraciones eticas|этическ\w* (одобрение|аспекты|заявление))"),
     ("consent", r"(consent (to participate|for publication)|informed consent( statement)?|patient consent)"),
     ("funding", r"(funding( (statement|information|sources?|details))?|financial (support|disclosure)|grant support|"
                 r"financement|financiacion|financiamiento|financiamento|fundings?|sources? of funding|"
-                r"funding sources? and (the )?role of the funders?)"),
+                r"funding sources? and (the )?role of the funders?|финансирование|источники? финансирования|基金项目|资助)"),
     ("conflicts", r"(conflicts? of interests?( statement)?|competing (financial )?interests?|declaration of "
                   r"(competing )?interests?|disclosures?( statement)?|conflits? d.interets?|conflicto de intereses|"
-                  r"conflito de interesses?)"),
+                  r"conflito de interesses?|конфликт интересов|利益冲突)"),
     ("author_contrib", r"(authors?.? ?contributions?|credit authorship( contribution statement)?|"
                        r"contributions? des auteurs|contribucion de (los )?autores|contribuicoes? dos autores|"
-                       r"author statement)"),
+                       r"author statement|вклад авторов)"),
     ("acknowledgements", r"(acknowledge?ments?|remerciements|agradecimientos|agradecimentos|danksagung|"
-                         r"ringraziamenti)"),
+                         r"ringraziamenti|благодарности?|致谢)"),
     ("abbreviations", r"(abbreviations?|list of abbreviations|nomenclature|glossary)"),
     ("supplementary", r"(supplementary( (materials?|information|data|files?))?|supporting information|"
                       r"additional files?|electronic supplementary material|appendix [a-z0-9]? ?supplementary)"),
     ("appendix", r"(appendix( [a-z0-9]+)?|appendices|annex(es)?|annexe)"),
     ("references", r"(references?( cited)?|bibliography|literature cited|works cited|cited literature|"
                    r"referencias( bibliograficas)?|references bibliographiques|bibliografia|literatur(verzeichnis)?|"
-                   r"riferimenti)"),
+                   r"riferimenti|литература|список литературы|список источников|参考文献)"),
     ("results_discussion", r"((results?|findings) (and|&) discussion|resultats et discussion|"
-                           r"resultados y discusion|resultados e discussao|risultati e discussione)"),
+                           r"resultados y discusion|resultados e discussao|risultati e discussione|результаты и обсуждение|результаты и их обсуждение|结果与讨论|结果和讨论)"),
     ("case_report", r"(case (report|presentation|description|history)|clinical (case|presentation)|"
                     r"presentation of (the )?case|cas clinique|reporte de caso|relato de caso)"),
     ("introduction", r"(introduction|background|introduccion|introducao|einleitung|einfuhrung|hintergrund|"
-                     r"introduzione|rationale|context and objectives)"),
+                     r"introduzione|rationale|context and objectives|введение|предисловие|引言|前言|背景)"),
     ("methods", r"((materials?|patients?|subjects?)( and| &) methods?|methods?|methodology|experimental( section|"
                 r" procedures?| design| methods?)?|study (design|area|site|population)|research design|"
                 r"statistical (analysis|methods)|data (sources?|collection)( and methods?)?|"
                 r"methodes?|materiel(s)? et methodes?|materiales y metodos|metodos?|metodologia|"
-                r"material(es)? e metodos?|methoden|methodik|metodi|materiali e metodi)"),
-    ("results", r"(results?|findings|main results|resultats?|resultados?|ergebnisse|risultati)"),
-    ("discussion", r"(discussion|general discussion|interpretation|discusion|discussao|diskussion|discussione)"),
+                r"material(es)? e metodos?|methoden|methodik|metodi|materiali e metodi|материалы? и методы( исследования)?|методы( исследования)?|методика( исследования)?|материал и методика|材料与方法|材料和方法|方法)"),
+    ("results", r"(results?|findings|main results|resultats?|resultados?|ergebnisse|risultati|результаты( исследования| и их обсуждение)?|结果)"),
+    ("discussion", r"(discussion|general discussion|interpretation|discusion|discussao|diskussion|discussione|обсуждение( результатов)?|讨论)"),
     ("limitations", r"(limitations?( of (the|this) study)?|study limitations|strengths and limitations|"
                     r"limitaciones|limitacoes)"),
     ("conclusion", r"(conclusions?( and (recommendations?|perspectives?|future (work|directions)))?|concluding remarks|"
                    r"summary and conclusions?|final (remarks|considerations)|perspectives?|recommendations?|"
-                   r"conclusiones?|conclusao|conclusoes|consideracoes finais|schlussfolgerung(en)?|conclusioni|implications)"),
+                   r"conclusiones?|conclusao|conclusoes|consideracoes finais|schlussfolgerung(en)?|conclusioni|implications|заключение|выводы?|结论|小结)"),
 ]
 # back-matter headings often carry extra words ("Ethical approval and consent to participate",
 # "Funding sources and role of the funder"): for these, the opening words are enough

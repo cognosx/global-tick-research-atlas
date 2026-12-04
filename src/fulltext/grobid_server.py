@@ -2,8 +2,8 @@
 
     url = connect(KEYS)            "auto": your GROBID_URL secret if it answers (a sleeping Hugging Face Space
                                    is woken: up to 2 min; HF_TOKEN is sent for private Spaces), else start_local()
-    start_local()                  Java 17+ (Colab ships Java 11, too old for GROBID 0.8: the build then fails in
-                                   seconds) + GROBID release + ./gradlew run, port 8070; first time 10-15 min
+    start_local()                  latest GROBID release (0.9+: Gradle 9, runs on Colab's Java 21) + ./gradlew run,
+                                   port 8070; first time 10-15 min. GROBID 0.8.x needs Java 17 (Gradle 7.2 fails on 21)
     headers(token)                 Authorization header for private Spaces (used by parse.tei.grobid_pdf)
 A GPU is not needed. About 1-3 s per PDF with 4 parallel requests.
 """
@@ -59,21 +59,38 @@ def _java_major(java: str = "java") -> int:
     return int(m.group(2) or 0) if major == 1 else major
 
 
-def _java17_home() -> str | None:
-    """A JDK >= 17 home, installing OpenJDK 17 when only an older Java exists (Colab: Java 11)."""
-    cands = sorted(Path("/usr/lib/jvm").glob("java-*-openjdk-*")) if Path("/usr/lib/jvm").exists() else []
-    for c in reversed(cands):
-        if _java_major(str(c / "bin" / "java")) >= 17:
-            return str(c)
-    print("[grobid] installing Java 17 (2-3 min; Colab's Java 11 is too old for GROBID 0.8)...")
-    r = subprocess.run("apt-get -qq update && apt-get -qq install -y openjdk-17-jdk-headless", shell=True,
+def latest_version(default: str = "0.9.1") -> str:
+    """Latest GROBID release tag (GitHub API, else git tags, else default). Since 0.9 GROBID builds with
+    Gradle 9, which runs on Colab's Java 21; 0.8.x (Gradle 7.2) needs Java 17 exactly."""
+    import requests
+    try:
+        t = requests.get("https://api.github.com/repos/grobidOrg/grobid/releases/latest", timeout=20).json()["tag_name"]
+        if re.fullmatch(r"\d+\.\d+\.\d+", t):
+            return t
+    except Exception:
+        pass
+    r = subprocess.run("git ls-remote --tags https://github.com/grobidOrg/grobid.git", shell=True,
+                       capture_output=True, text=True)
+    tags = re.findall(r"refs/tags/(\d+\.\d+\.\d+)$", r.stdout, re.M)
+    return max(tags, key=lambda v: tuple(map(int, v.split(".")))) if tags else default
+
+
+def _jdk_home(major: int) -> str | None:
+    """Home of an installed JDK of that major version, installing OpenJDK <major> if needed."""
+    def find():
+        for c in sorted(Path("/usr/lib/jvm").glob("java-*")) if Path("/usr/lib/jvm").exists() else []:
+            if (c / "bin" / "java").exists() and _java_major(str(c / "bin" / "java")) == major:
+                return str(c)
+        return None
+    home = find()
+    if home:
+        return home
+    print(f"[grobid] installing Java {major} (2-3 min)...")
+    r = subprocess.run(f"apt-get -qq update && apt-get -qq install -y openjdk-{major}-jdk-headless", shell=True,
                        capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stderr[-600:])
-        return None
-    for c in sorted(Path("/usr/lib/jvm").glob("java-17-openjdk-*")):
-        return str(c)
-    return None
+    return find()
 
 
 def _log_summary(log: Path) -> str:
@@ -83,39 +100,84 @@ def _log_summary(log: Path) -> str:
     return "\n".join(part or lines[-15:])
 
 
-def start_local(home: str = "/content/grobid", version: str = "0.8.2", port: int = 8070, wait_min: int = 25):
+def start_local(home: str = "/content/grobid", version: str | None = None, port: int = 8070, wait_min: int = 30,
+                retries: int = 4):
+    """Build and run GROBID in Colab. version=None: the latest release (as notebook 02c did, which worked).
+    Java: the system Java when it is 17+ and GROBID >= 0.9 (Gradle 9); Java 17 for GROBID 0.8.x (Gradle 7.2
+    cannot run on Java 21: "Unsupported class file major version 65")."""
     url = f"http://localhost:{port}"
     if is_alive(url):
         print("[grobid] already running:", url)
         return url
-    jhome = _java17_home()
-    if not jhome:
+    version = version or latest_version()
+    old = tuple(map(int, version.split(".")[:2])) < (0, 9)
+    sys_major = _java_major()
+    if old:
+        jhome = _jdk_home(17)
+    elif sys_major >= 17:
+        jhome = None                                   # the system Java (Colab: 21) is fine
+    else:
+        jhome = _jdk_home(21) or _jdk_home(17)
+    if old and not jhome:
+        print("[grobid] Java 17 is needed for GROBID", version)
         return None
     src = Path(home) / f"grobid-{version}"
     if not src.exists():
         Path(home).mkdir(parents=True, exist_ok=True)
         print(f"[grobid] downloading GROBID {version}...")
-        subprocess.run(f"cd {home} && wget -q https://github.com/grobidOrg/grobid/archive/refs/tags/{version}.zip "
-                       f"-O g.zip && unzip -q -o g.zip && rm g.zip", shell=True)
+        zurl = f"https://github.com/grobidOrg/grobid/archive/refs/tags/{version}.zip"
+        z = Path(home) / "g.zip"
+        subprocess.run(f"wget -q {zurl} -O {z}", shell=True)
+        try:
+            if not z.exists() or z.stat().st_size < 1_000_000:      # wget missing or blocked: Python download
+                import requests
+                with requests.get(zurl, stream=True, timeout=120) as r:
+                    r.raise_for_status()
+                    with open(z, "wb") as fh:
+                        for ch in r.iter_content(1 << 20):
+                            fh.write(ch)
+            import zipfile
+            with zipfile.ZipFile(z) as zf:
+                zf.extractall(home)
+        except Exception:                                            # archive blocked: shallow git clone
+            subprocess.run(f"git clone -q --depth 1 --branch {version} https://github.com/grobidOrg/grobid.git {src}",
+                           shell=True)
+        z.unlink(missing_ok=True)
+        subprocess.run(f"chmod +x {src}/gradlew", shell=True)
         if not src.exists():
             print("[grobid] download failed")
             return None
     log = Path(home) / "grobid.log"
-    env = dict(os.environ, JAVA_HOME=jhome, PATH=f"{jhome}/bin:" + os.environ.get("PATH", ""))
-    print(f"[grobid] building and starting with Java {_java_major(jhome + '/bin/java')} "
-          f"(first time 10-15 min); log: {log}")
-    subprocess.Popen(f"cd {src} && nohup ./gradlew run --no-daemon -Dorg.gradle.java.home={jhome} > {log} 2>&1 &",
-                     shell=True, env=env)
+    env = dict(os.environ)
+    extra = ""
+    if jhome:
+        env.update(JAVA_HOME=jhome, PATH=f"{jhome}/bin:" + os.environ.get("PATH", ""))
+        extra = f" -Dorg.gradle.java.home={jhome}"
+    java_used = _java_major(f"{jhome}/bin/java") if jhome else sys_major
+    print(f"[grobid] building GROBID {version} with Java {java_used} and starting it (first time 10-15 min); log: {log}")
     t0 = time.time()
-    while time.time() - t0 < wait_min * 60:
-        if is_alive(url):
-            print(f"[grobid] ready after {(time.time() - t0) / 60:.1f} min: {url}")
-            return url
-        if log.exists() and "BUILD FAILED" in log.read_text(errors="replace"):
-            print("[grobid] build failed:\n" + _log_summary(log))
+    for attempt in range(1, retries + 1):
+        subprocess.Popen(f"cd {src} && nohup ./gradlew run --no-daemon{extra} > {log} 2>&1 &", shell=True, env=env)
+        while time.time() - t0 < wait_min * 60:
+            time.sleep(20)
+            if is_alive(url):
+                print(f"[grobid] ready after {(time.time() - t0) / 60:.1f} min: {url}")
+                return url
+            txt = log.read_text(errors="replace") if log.exists() else ""
+            if "BUILD FAILED" in txt or "FAILURE:" in txt:
+                break
+        else:
+            print("[grobid] not ready in time:\n" + _log_summary(log))
             return None
-        time.sleep(20)
-    print("[grobid] not ready in time:\n" + _log_summary(log))
+        throttled = re.search(r"status code (429|5\d\d)|Could not GET|Read timed out|Connection reset", txt)
+        if throttled and attempt < retries:
+            # Maven Central throttles busy shared IPs (Colab too): what was downloaded stays in ~/.gradle,
+            # so each retry needs fewer requests
+            print(f"[grobid] library download throttled ({throttled.group(0)}): retry {attempt + 1}/{retries} in 60 s")
+            time.sleep(60)
+            continue
+        print("[grobid] build failed:\n" + _log_summary(log))
+        return None
     return None
 
 

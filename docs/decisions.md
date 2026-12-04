@@ -385,3 +385,16 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   JAVA_HOME; a failed build is reported at once with gradle's "What went wrong" lines.
 - USE_GROBID = "auto": the GROBID_URL secret first (Hugging Face Space woken, HF_TOKEN sent for private Spaces),
   then a local server. split.run(redo_parsers=("pymupdf",)) re-splits PDFs that an earlier run split without GROBID.
+
+## 2026-12-04 · Notebook 10: GROBID build fixed for real (latest release on Java 21), parsers combined, RU/ZH headings
+- Cause of the failure: notebook 02c's starter built the latest GROBID release; the new starter pinned 0.8.2, whose
+  Gradle 7.2 cannot run on Colab's Java 21 ("Unsupported class file major version 65"). Now: latest release (0.9.1,
+  Gradle 9, runs on Java 21); 0.8.x gets Java 17. Source by wget, else Python download, else shallow git clone.
+- Maven Central throttles shared IPs (429 seen here while gradle fetched libraries): the build is retried up to 4
+  times; downloaded libraries stay cached, so each retry needs fewer requests. Verified here: GROBID 0.9.1 built and
+  answered on Java 21.
+- 10 stored PDFs through GROBID: GROBID reads references (9-78 per paper vs 0-3) and tables far better, but often
+  splits sections worse than the layout parser (Portuguese PDFs: no headings found). The document now takes its
+  sections from the best-scoring split and references, tables, funders and keywords from whichever parser found
+  most (column `borrowed`).
+- Russian and Chinese section headings added to the taxonomy (CyberLeninka alone gives 424 works).

@@ -201,3 +201,11 @@ def test_done_ids_redo_parsers(tmp_path):
                  ).to_parquet(parts / "documents_1_00000.parquet")
     assert SP.done_ids(tmp_path) == {"W1", "W2"}
     assert SP.done_ids(tmp_path, exclude_parsers=("pymupdf",)) == {"W1"}      # re-split W2 with GROBID
+
+
+def test_taxonomy_russian_chinese():
+    assert TX.classify("Введение.") == "introduction"
+    assert TX.classify("Материалы и методы") == "methods"
+    assert TX.classify("Результаты и обсуждение") == "results_discussion"
+    assert TX.classify("材料与方法") == "methods"
+    assert TX.classify("参考文献") == "references"

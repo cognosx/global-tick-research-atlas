@@ -85,13 +85,18 @@ def _choose(docs: list[dict]) -> dict | None:
     if not docs:
         return None
     best = max(docs, key=lambda d: (d["quality"]["q_score"], -docs.index(d)))
-    for d in docs:                                       # fill gaps from the other parsers
+    # sections from the best split; the rest from whichever parser found most (GROBID often splits a PDF worse
+    # than the layout parser - e.g. Portuguese headings - but still reads its references and tables far better)
+    for key in ("references", "objects", "funders", "keywords"):
+        richest = max(docs, key=lambda d: len(d[key]))
+        if len(richest[key]) > len(best[key]):
+            best[key] = richest[key]
+            best.setdefault("borrowed", []).append(f"{key}:{richest['parser']}")
+    for d in docs:
         if not best["abstract"] and d["abstract"]:
             best["abstract"] = d["abstract"]
         if not best["title"] and d["title"]:
             best["title"] = d["title"]
-        if not best["references"] and d["references"]:
-            best["references"] = d["references"]
     best["quality"] = quality(best)
     return best
 
@@ -102,7 +107,7 @@ def _rows(doc: dict, tried: list[dict]) -> dict[str, list[dict]]:
     d = {"work_id": w, "parser": doc["parser"], "parser_version": PARSER_VERSION, "source_format": doc["source_format"],
          "language": doc["language"], "title": doc["title"], "abstract": doc["abstract"],
          "keywords": "|".join(doc["keywords"]), "funders": json.dumps(doc["funders"], ensure_ascii=False),
-         "parsers_tried": json.dumps(tried), **q}
+         "parsers_tried": json.dumps(tried), "borrowed": "|".join(doc.get("borrowed", [])), **q}
     secs = [{"work_id": w, **{k: s[k] for k in ("order", "level", "heading", "canonical", "inherited", "source",
                                                  "n_chars", "n_words", "text")}} for s in doc["sections"]]
     refs = [{"work_id": w, **r} for r in doc["references"]]
