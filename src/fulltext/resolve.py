@@ -15,6 +15,9 @@ Lookups (each cached in <store>/ids.parquet, so a rerun does not ask again unles
     pmclink     NCBI E-utilities elink pubmed -> pmc, 50 PMIDs per call: PMCIDs the others missed
     title       Europe PMC title search (near-exact title + year) for works with no DOI and no PMID;
                 gives PMID / PMCID / DOI (max mode)
+    preprints   the preprint of each work still without full text: Europe PMC "Preprint in" links (from
+                Crossref) resolved to DOI and server (Research Square, bioRxiv, medRxiv, Preprints.org,
+                Authorea, SSRN, OSF servers, SciELO Preprints, ...); in max mode also a preprint title search
 
 Candidates are ranked so that the best format is tried first and a work stops as soon as it has one:
     PMC / Europe PMC / bioRxiv JATS  <  published PDF  <  accepted PDF  <  preprint PDF  <  landing page
@@ -28,9 +31,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 
 from .net import Client
-from .util import S, host_of, norm_doi, norm_openalex, norm_pmcid, norm_pmid, now_iso
+from .util import PREPRINT_SERVERS, S, host_of, norm_doi, norm_openalex, norm_pmcid, norm_pmid, now_iso, preprint_server
 
-SERVICES = ["openalex", "idconv", "s2", "unpaywall", "crossref", "core", "epmc", "pmclink", "title"]
+SERVICES = ["openalex", "idconv", "s2", "unpaywall", "crossref", "core", "epmc", "pmclink", "title", "preprints"]
 
 
 def _chunks(xs, n):
@@ -161,6 +164,60 @@ def title_search(client: Client, row: dict) -> dict | None:
     return {}
 
 
+def _ppr_info(h: dict) -> dict:
+    doi = norm_doi(h.get("doi"))
+    pdfs = [S(u.get("url")) for u in (h.get("fullTextUrlList") or {}).get("fullTextUrl", [])
+            if S(u.get("documentStyle")) == "pdf"]
+    return {"id": S(h.get("id")), "doi": doi, "server": preprint_server(doi) or
+            S((h.get("bookOrReportDetails") or {}).get("publisher")), "title": S(h.get("title"))[:300],
+            "year": S(h.get("pubYear")), "pdf": pdfs, "in_epmc": h.get("inEPMC") == "Y"}
+
+
+def preprints(client: Client, wanted: dict[str, list[str]], titles: dict[str, dict] | None = None,
+              size: int = 50) -> dict[str, dict]:
+    """Preprints of works whose published version may be closed.
+    wanted: {work_id: [Europe PMC preprint ids (PPR...)]} from the epmc lookup ("Preprint in" links, which
+            Europe PMC loads from Crossref): resolved 50 ids per query to DOI, server and PDF links.
+    titles: {work_id: {"title", "year"}} for works without such a link (max mode): Europe PMC preprint
+            search on the exact title, accepted on a near-exact title match and a year within 2."""
+    from .util import title_match
+    out = {w: {"preprints": []} for w in wanted}
+    ids = {p: w for w, ps in wanted.items() for p in ps}
+    for ch in _chunks(ids, size):
+        r = client.post("https://www.ebi.ac.uk/europepmc/webservices/rest/searchPOST",
+                        data={"query": "(" + " OR ".join(f"EXT_ID:{p}" for p in ch) + ") AND SRC:PPR",
+                              "format": "json", "resultType": "core", "pageSize": 1000}, timeout=90)
+        if not r.ok:
+            for p in ch:
+                out.pop(ids[p], None)                    # failed: ask again next run
+            continue
+        for h in r.json().get("resultList", {}).get("result", []):
+            w = ids.get(S(h.get("id")))
+            if w and w in out:
+                out[w]["preprints"].append(_ppr_info(h))
+    for w, t in (titles or {}).items():
+        q = re.sub(r'["\[\]():;]', " ", S(t.get("title")))[:180].strip()
+        if len(q.split()) < 5:
+            out[w] = {"preprints": []}
+            continue
+        r = client.get("https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+                       params={"query": f'TITLE:"{q}" AND SRC:PPR', "format": "json", "resultType": "core",
+                               "pageSize": 5}, tries=2, timeout=60)
+        if not r.ok:
+            continue
+        found = []
+        for h in r.json().get("resultList", {}).get("result", []):
+            tm = title_match(t.get("title"), S(h.get("title")))
+            try:
+                yr_ok = abs(int(h.get("pubYear")) - int(float(t.get("year")))) <= 2
+            except (TypeError, ValueError):
+                yr_ok = True
+            if tm is not None and tm >= 0.85 and yr_ok:
+                found.append(_ppr_info(h))
+        out[w] = {"preprints": found}
+    return out
+
+
 def s2(client: Client, rows: list[dict], api_key: str = "") -> dict[str, dict]:
     out, ask = {}, {}
     for r in rows:
@@ -222,8 +279,11 @@ def core(client: Client, doi: str, api_key: str) -> dict | None:
 def _epmc_info(h: dict) -> dict:
     urls = [S(u.get("url")) for u in (h.get("fullTextUrlList") or {}).get("fullTextUrl", [])
             if S(u.get("documentStyle")) == "pdf" and S(u.get("availabilityCode")) in ("OA", "F")]
+    ppr = [S(c.get("id")) for c in (h.get("commentCorrectionList") or {}).get("commentCorrection", [])
+           if S(c.get("type")).lower() == "preprint in" and S(c.get("source")) == "PPR"]
     return {"pmcid": norm_pmcid(h.get("pmcid")), "pmid": norm_pmid(h.get("pmid")), "doi": norm_doi(h.get("doi")),
-            "in_epmc": h.get("inEPMC") == "Y", "is_oa": h.get("isOpenAccess") == "Y", "pdf_urls": urls}
+            "in_epmc": h.get("inEPMC") == "Y", "is_oa": h.get("isOpenAccess") == "Y", "pdf_urls": urls,
+            "preprint_ids": ppr, "epmc_id": S(h.get("id")), "epmc_source": S(h.get("source")), "schema": 2}
 
 
 def epmc_batch(client: Client, rows: list[dict], size: int = 50) -> dict[str, dict]:
@@ -279,13 +339,16 @@ def resolve(store, client: Client, services, mailto: str, keys: dict | None = No
         return {"work_id": w, "doi": S(r.get("doi")), "pmid": S(r.get("pmid")), "pmcid": S(r.get("pmcid")),
                 "openalex": norm_openalex(w)}
 
-    def stale(service, v):
-        # OpenAlex answers cached before 2026-12-04 lost PMCIDs written as .../pmc/articles/123: ask again once
-        return service == "openalex" and isinstance(v, dict) and v and v.get("schema") != 2
+    def stale(service, v, w=None):
+        # OpenAlex answers cached before 2026-12-04 lost PMCIDs written as .../pmc/articles/123; Europe PMC answers
+        # cached before then lack the preprint links (asked again only for works still without a full text)
+        if not isinstance(v, dict) or not v or v.get("schema") == 2:
+            return False
+        return service == "openalex" or (service == "epmc" and w in need)
 
     def todo(service):
         return [row(w) for w in wids if (cache.get(w) or {}).get(service) is None
-                or stale(service, (cache.get(w) or {}).get(service))]
+                or stale(service, (cache.get(w) or {}).get(service), w)]
 
     def put(service, w, val):
         cache.setdefault(w, {s: None for s in SERVICES})[service] = val
@@ -317,6 +380,24 @@ def resolve(store, client: Client, services, mailto: str, keys: dict | None = No
         if verbose:
             print(f"  epmc       {sum(bool(v.get('pmcid')) for v in got.values()):,} PMCIDs, "
                   f"{sum(bool(v.get('pdf_urls')) for v in got.values()):,} open PDF links for {len(rows):,} works")
+    if "preprints" in services:
+        rows = [r for r in todo("preprints") if r["work_id"] in need]
+        wanted = {r["work_id"]: ((cache.get(r["work_id"]) or {}).get("epmc") or {}).get("preprint_ids") or []
+                  for r in rows}
+        linked = {w: p for w, p in wanted.items() if p}
+        titles = ({w: {"title": store.get(w).get("title"), "year": store.get(w).get("year")}
+                   for w, p in wanted.items() if not p} if "title" in services else {})
+        got = preprints(client, linked, titles)
+        for r in rows:                                   # works without a link and no title search: nothing to ask
+            if r["work_id"] not in linked and r["work_id"] not in titles:
+                got.setdefault(r["work_id"], {"preprints": []})
+        for w, v in got.items():
+            put("preprints", w, v)
+        if verbose:
+            n = sum(bool(v.get("preprints")) for v in got.values())
+            srv = pd.Series([p["server"] for v in got.values() for p in v.get("preprints", [])]).value_counts()
+            print(f"  preprints  {n:,} works without full text have a preprint "
+                  f"({', '.join(f'{k} {v}' for k, v in srv.head(6).items())})")
     if "pmclink" in services:
         rows = [row(r["work_id"]) for r in todo("pmclink")]
         rows = [r for r in rows if r["pmid"] and not r["pmcid"]]
@@ -438,6 +519,45 @@ def rewrite(url: str) -> list[str]:
     return [x for x in out if x and x != u]
 
 
+def preprint_urls(doi: str, server: str = "") -> list[tuple[str, str]]:
+    """(kind, url) to try for a preprint DOI, best first. kind: pdf | landing | zenodo | jats_biorxiv."""
+    d = norm_doi(doi)
+    server = server if server in {n for _, n in PREPRINT_SERVERS} else preprint_server(d)
+    tail = d.split("/", 1)[1] if "/" in d else ""
+    land = ("landing", f"https://doi.org/{d}")
+    if server == "biorxiv_medrxiv":
+        return [("jats_biorxiv", d), land]
+    if server == "research_square":
+        m = re.search(r"rs\.3\.(rs-\d+)/(v\d+)", d)
+        return ([("landing", f"https://www.researchsquare.com/article/{m.group(1)}/{m.group(2)}")] if m else []) + [land]
+    if server == "ssrn":
+        m = re.search(r"ssrn\.(\d+)", d)
+        return ([("pdf", f"https://papers.ssrn.com/sol3/Delivery.cfm?abstractid={m.group(1)}"),
+                 ("landing", f"https://papers.ssrn.com/sol3/papers.cfm?abstract_id={m.group(1)}")] if m else [land])
+    if server == "preprints_org":
+        m = re.search(r"preprints(\d{6})\.(\d+)\.(v\d+)", d)
+        return ([("pdf", f"https://www.preprints.org/manuscript/{m.group(1)}.{m.group(2)}/{m.group(3)}/download")]
+                if m else []) + [land]
+    if server == "osf":
+        m = re.search(r"osf\.io/([a-z0-9]+)", d)
+        return ([("pdf", f"https://osf.io/{m.group(1)}/download")] if m else []) + [land]
+    if server == "scielo_preprints":
+        m = re.search(r"scielopreprints\.(\d+)", d)
+        return ([("landing", f"https://preprints.scielo.org/index.php/scielo/preprint/view/{m.group(1)}")] if m else []) + [land]
+    if server == "zenodo":
+        m = re.search(r"zenodo\.(\d+)", d)
+        return [("zenodo", m.group(1))] if m else [land]
+    if server == "arxiv":
+        return [("pdf", f"https://arxiv.org/pdf/{tail.split('.', 1)[1] if '.' in tail else tail}")]
+    if server == "peerj_preprints":
+        m = re.search(r"preprints\.(\d+v\d+)", d)
+        return ([("pdf", f"https://peerj.com/preprints/{m.group(1)}.pdf")] if m else []) + [land]
+    if server == "arpha_preprints":
+        m = re.search(r"arphapreprints\.e(\d+)", d)
+        return ([("pdf", f"https://preprints.arphahub.com/article/{m.group(1)}/download/pdf/")] if m else []) + [land]
+    return [land]
+
+
 def candidates(w: dict, cache: dict, mode: str = "balanced") -> list[dict]:
     """Ranked download candidates for one work (manifest row w, cached lookups)."""
     c = []
@@ -446,8 +566,30 @@ def candidates(w: dict, cache: dict, mode: str = "balanced") -> list[dict]:
     if pmcid:
         c.append({"source": "pmc_jats", "url": pmcid, "kind": "jats", "rank": 0})
         c.append({"source": "epmc_jats", "url": pmcid, "kind": "jats", "rank": 1})
-    if doi.startswith("10.1101/"):
+    ep = cache.get("epmc") or {}
+    if ep.get("epmc_source") == "PPR" and ep.get("in_epmc"):          # the work is a preprint with text in Europe PMC
+        c.append({"source": "epmc_ppr_jats", "url": ep["epmc_id"], "kind": "jats", "rank": 2,
+                  "version": "submittedVersion"})
+    for p in ((cache.get("preprints") or {}).get("preprints") or []):
+        if p.get("in_epmc") and p.get("id"):
+            c.append({"source": "epmc_ppr_jats", "url": p["id"], "kind": "jats", "rank": 4, "version": "preprint"})
+    own = preprint_server(doi)
+    if own == "biorxiv_medrxiv":
         c.append({"source": "biorxiv_jats", "url": doi, "kind": "jats", "rank": 2})
+    elif own and own != "arxiv":                         # the work itself is a preprint: its server's own route
+        for kind, u in preprint_urls(doi, own):
+            c.append({"source": f"preprint_{own}", "url": u, "kind": "pdf" if kind == "pdf" else kind,
+                      "rank": 8 if kind in ("pdf", "zenodo") else 19, "version": "submittedVersion"})
+    for p in ((cache.get("preprints") or {}).get("preprints") or []):   # the work's preprint (other DOI)
+        srv = p.get("server") or preprint_server(p.get("doi"))
+        for u in p.get("pdf") or []:
+            c.append({"source": f"preprint_{srv}", "url": u, "kind": "pdf", "rank": 16, "version": "preprint"})
+        for kind, u in preprint_urls(p.get("doi"), srv):
+            if kind == "jats_biorxiv":
+                c.append({"source": "biorxiv_jats", "url": u, "kind": "jats", "rank": 4, "version": "preprint"})
+            else:
+                c.append({"source": f"preprint_{srv}", "url": u, "kind": "pdf" if kind == "pdf" else kind,
+                          "rank": 16 if kind in ("pdf", "zenodo") else 21, "version": "preprint"})
     if doi.startswith("10.1371/journal."):              # PLOS: JATS for every journal through the plosone path
         c.append({"source": "publisher_jats", "url": f"https://journals.plos.org/plosone/article/file?id={doi}"
                   "&type=manuscript", "kind": "jats", "rank": 3})
@@ -493,7 +635,7 @@ def candidates(w: dict, cache: dict, mode: str = "balanced") -> list[dict]:
         if doi:
             c.append({"source": "doi_landing", "url": f"https://doi.org/{doi}", "kind": "landing", "rank": 25})
     if mode == "fast":
-        c = [x for x in c if x["rank"] < 20]
+        c = [x for x in c if x["rank"] < 20 and x["kind"] != "zenodo"]
     seen, out = set(), []
     for x in sorted(c, key=lambda x: x["rank"]):
         k = (x["source"] if x["kind"] == "jats" else "", x["url"])

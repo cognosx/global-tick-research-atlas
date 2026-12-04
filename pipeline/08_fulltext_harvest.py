@@ -10,10 +10,17 @@
 #    against the title) and copied into the store, so nothing already downloaded is fetched again.
 # 2. **Lookups in batches**: OpenAlex (50 works per call), NCBI ID converter (200 per call), Semantic Scholar
 #    (500 per call), then Unpaywall and Europe PMC per DOI. Cached in `ids.parquet`.
-# 3. **JATS lane**: PMC in batches of 100 articles per request, then Europe PMC, bioRxiv, and the publishers
-#    that serve XML directly (PLOS, Pensoft). Best structure.
+# 3. **JATS lane**: PMC in batches of 100 articles per request, then Europe PMC, bioRxiv / medRxiv, preprints
+#    whose text Europe PMC holds, and the publishers that serve XML directly (PLOS, Pensoft). Best structure.
 # 4. **Web lane**: ranked links per work (published PDF > accepted > preprint > landing page), 16 works in
 #    parallel, at most 2 requests at a time per website, stops at the first valid PDF.
+# 
+# **Preprint servers.** A work that is itself a preprint, or a published work whose preprint is linked in Europe PMC
+# (from Crossref "is preprint of" links), is also tried on its server: bioRxiv and medRxiv (JATS API), Europe PMC
+# (full text of preprints it holds), Research Square, SSRN, Preprints.org, Authorea, OSF servers (OSF Preprints,
+# AfricArXiv, PsyArXiv, SocArXiv...), EcoEvoRxiv, SciELO Preprints, Zenodo, arXiv, PeerJ Preprints, ARPHA Preprints,
+# ScienceOpen, F1000Research / Wellcome Open Research / Open Research Europe, ChemRxiv, TechRxiv, JMIR Preprints.
+# A preprint text is marked `version = preprint` in the manifest (it may differ from the published paper).
 # 
 # **Modes** (`MODE` in cell 2): `fast` (direct PDF links only), `balanced` (adds landing pages, PDF discovery,
 # publisher URL rewrites), `max` (adds Crossref, CORE, doi.org pages; retries earlier failures).
@@ -93,8 +100,9 @@ MODE        = "balanced"   # fast | balanced | max   (speed <-> coverage; see th
 WORKERS     = 16           # parallel works; each website still gets at most 2 requests at a time
 MAX_MINUTES = 240          # time budget for one session; rerun the notebook to continue
 LOOKUPS     = {"fast": ["openalex", "idconv", "epmc", "s2"],
-               "balanced": ["openalex", "idconv", "epmc", "pmclink", "s2", "unpaywall"],
-               "max": ["openalex", "idconv", "epmc", "pmclink", "title", "s2", "unpaywall", "crossref", "core"]}[MODE]
+               "balanced": ["openalex", "idconv", "epmc", "preprints", "pmclink", "s2", "unpaywall"],
+               "max": ["openalex", "idconv", "epmc", "preprints", "pmclink", "title", "s2", "unpaywall", "crossref",
+                       "core"]}[MODE]
 
 # %%
 # 3 · The store and the works
@@ -142,6 +150,8 @@ print(STORE.frame().status.value_counts().to_string())
 # 5 · Lookups: identifiers and open-access locations (batched, cached in ids.parquet; 5-30 min the first time).
 #     Only services not asked yet run again (a new service added to LOOKUPS runs alone). PMCIDs come from
 #     OpenAlex, Europe PMC (by DOI / PMID), NCBI elink (by PMID) and, in max mode, a title search.
+#     "preprints": for works still without full text, their preprint (Research Square, bioRxiv, medRxiv,
+#     Preprints.org, Authorea, SSRN, OSF servers, SciELO Preprints, Zenodo...) via Europe PMC's links.
 REFRESH_LOOKUPS = False     # True to ask the services again (e.g. months later: new OA copies appear)
 ids = R.resolve(STORE, CLIENT, LOOKUPS, MAILTO, KEYS, refresh=REFRESH_LOOKUPS, workers=8)
 STORE.save()

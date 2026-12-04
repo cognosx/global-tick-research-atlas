@@ -55,6 +55,13 @@ def epmc_jats(client: Client, pmcid: str) -> tuple[list, Resp]:
     return ([("jats", r.content, "epmc")] if r.ok and r.kind in ("jats", "xml") else []), r
 
 
+def epmc_fulltext(client: Client, epmc_id: str) -> tuple[list, Resp]:
+    """Europe PMC full text for any of its ids (PMC... or PPR... for preprints it holds the text of)."""
+    r = client.get(f"https://www.ebi.ac.uk/europepmc/webservices/rest/{S(epmc_id).upper()}/fullTextXML",
+                   tries=1, timeout=40)
+    return ([("jats", r.content, "epmc")] if r.ok and r.kind in ("jats", "xml") else []), r
+
+
 def biorxiv_jats(client: Client, doi: str) -> tuple[list, Resp]:
     last = Resp("notfound")
     for server in ("biorxiv", "medrxiv"):
@@ -127,3 +134,23 @@ def web(client: Client, url: str, expect: str = "pdf") -> tuple[list, Resp]:
     elif r.kind in ("jats", "xml"):
         docs.append(("jats", r.content, "xml_link"))
     return docs, r
+
+
+def zenodo(client: Client, record_id: str) -> tuple[list, Resp]:
+    """Zenodo record -> its first PDF file (records often hold data, so non-PDF files are ignored)."""
+    r = client.get(f"https://zenodo.org/api/records/{record_id}", tries=2)
+    if not r.ok:
+        return [], r
+    try:
+        files = r.json().get("files", [])
+    except Exception:
+        return [], r
+    for f in files:
+        key = S(f.get("key") or f.get("filename"))
+        link = S((f.get("links") or {}).get("self") or (f.get("links") or {}).get("download"))
+        if key.lower().endswith(".pdf") and link:
+            p = client.get(link, tries=2)
+            if p.ok and p.kind == "pdf":
+                return [("pdf", p.content, "zenodo")], p
+            return [], p
+    return [], Resp("notfound", 404, r.url, note="no pdf in record")

@@ -126,3 +126,31 @@ def identity(expected_title: str, document_text: str, doi: str = "", window: int
     if tm < 0.2 and title_en and doc_en:
         return tm, "mismatch"
     return tm, "uncertain"
+
+
+# DOI prefix -> preprint server. A work's own DOI, or the DOI of its preprint, is matched here.
+PREPRINT_SERVERS = [
+    (r"^10\.(1101|64898)/", "biorxiv_medrxiv"),        # bioRxiv / medRxiv (10.64898 since 2026)
+    (r"^10\.21203/rs\.", "research_square"),
+    (r"^10\.2139/ssrn\.", "ssrn"),
+    (r"^10\.20944/preprints", "preprints_org"),
+    (r"^10\.22541/(au|authorea)", "authorea"),
+    (r"^10\.31(219|234|222|730|235|223|227|236|224|221|231|233|237|229)/osf\.io/", "osf"),   # OSF family incl. AfricArXiv
+    (r"^10\.32942/", "ecoevorxiv"),
+    (r"^10\.1590/scielopreprints\.", "scielo_preprints"),
+    (r"^10\.5281/zenodo\.", "zenodo"),
+    (r"^10\.48550/arxiv\.", "arxiv"),
+    (r"^10\.7287/peerj\.preprints\.", "peerj_preprints"),
+    (r"^10\.3897/arphapreprints\.", "arpha_preprints"),
+    (r"^10\.14293/", "scienceopen"),
+    (r"^10\.12688/", "f1000_family"),                  # F1000Research, Wellcome Open Res, Open Res Europe, Gates
+    (r"^10\.26434/chemrxiv", "chemrxiv"),
+    (r"^10\.36227/techrxiv", "techrxiv"),
+    (r"^10\.2196/preprints\.", "jmir_preprints"),
+    (r"^10\.1590/scielopreprints", "scielo_preprints"),
+]
+
+
+def preprint_server(doi: str) -> str:
+    d = S(doi).lower()
+    return next((name for rx, name in PREPRINT_SERVERS if re.match(rx, d)), "")

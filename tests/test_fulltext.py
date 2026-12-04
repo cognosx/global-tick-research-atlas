@@ -159,3 +159,22 @@ def test_pmcid_from_openalex_url_and_store_verify(tmp_path):
     (tmp_path / "s" / st.rel("W2", "jats")).unlink()             # lost before reaching Drive
     assert st.verify(verbose=False) == 1
     assert st.get("W1")["status"] == "ok" and st.get("W2")["status"] == "pending" and not st.has("W2", "jats")
+
+
+def test_preprint_servers_and_candidates():
+    from fulltext.util import preprint_server
+    assert preprint_server("10.21203/rs.3.rs-123/v1") == "research_square"
+    assert preprint_server("10.64898/2026.08.17.745364") == "biorxiv_medrxiv"
+    assert preprint_server("10.31730/osf.io/abc12") == "osf"
+    assert preprint_server("10.2139/ssrn.3816043") == "ssrn"
+    assert preprint_server("10.1186/s13071-019-3418-7") == ""
+    assert R.preprint_urls("10.20944/preprints202509.1824.v1")[0] == (
+        "pdf", "https://www.preprints.org/manuscript/202509.1824/v1/download")
+    assert R.preprint_urls("10.2139/ssrn.3816043")[0][1].endswith("abstractid=3816043")
+    cache = {"preprints": {"preprints": [{"id": "PPR1", "doi": "10.21203/rs.3.rs-9583918/v1",
+                                          "server": "research_square", "pdf": [], "in_epmc": True}]}}
+    c = R.candidates({"doi": "10.1186/x"}, cache, "balanced")
+    assert c[0] == {"source": "epmc_ppr_jats", "url": "PPR1", "kind": "jats", "rank": 4, "version": "preprint"}
+    assert any(x["url"] == "https://www.researchsquare.com/article/rs-9583918/v1" for x in c)
+    own = R.candidates({"doi": "10.64898/2026.08.17.745364"}, {}, "fast")
+    assert own[0]["source"] == "biorxiv_jats"

@@ -189,19 +189,44 @@ class Harvester:
         with ThreadPoolExecutor(min(self.workers, 8)) as ex:
             list(ex.map(do_epmc, rest))
         n2 = sum(self.s.has(w, "jats") for w in rest)
-        pre = [w for w in ids if norm_doi(self.s.get(w).get("doi")).startswith("10.1101/") and not self.s.has(w, "jats")]
+        pre = [(w, c["url"], c.get("version") or "") for w in ids if not self.s.has(w, "jats")
+               for c in candidates(self.s.get(w), self.cache.get(w) or {}, self.mode) if c["source"] == "biorxiv_jats"]
 
-        def do_bx(w):
-            docs, resp = SRC.biorxiv_jats(self.c, norm_doi(self.s.get(w)["doi"]))
+        def do_bx(item):
+            w, doi, version = item
+            if self.s.has(w, "jats"):
+                return
+            docs, resp = SRC.biorxiv_jats(self.c, doi)
             self.s.add_tried(w, "biorxiv_jats")
             why = "not_found"
             for kind, content, note in docs:
-                ok, why = self._accept(w, kind, content, f"{note}_jats")
+                ok, why = self._accept(w, kind, content, f"{note}_jats" + (":preprint" if version == "preprint" else ""))
+                if ok and version:
+                    self.s.update(w, version=version)
             self._log(w, "biorxiv_jats", "api.biorxiv.org", resp, why, "jats")
 
         with ThreadPoolExecutor(2) as ex:
             list(ex.map(do_bx, pre))
-        n3 = sum(self.s.has(w, "jats") for w in pre)
+        n3 = len({w for w, _, _ in pre if self.s.has(w, "jats")})
+        ppr = [(w, c) for w in ids if not self.s.has(w, "jats")
+               for c in candidates(self.s.get(w), self.cache.get(w) or {}, self.mode) if c["source"] == "epmc_ppr_jats"]
+
+        def do_ppr(wc):
+            w, c = wc
+            if self.s.has(w, "jats"):
+                return
+            docs, resp = SRC.epmc_fulltext(self.c, c["url"])
+            self.s.add_tried(w, "epmc_ppr_jats")
+            why = "not_found"
+            for kind, content, note in docs:
+                ok, why = self._accept(w, kind, content, "epmc_preprint_xml")
+                if ok:
+                    self.s.update(w, version=c.get("version"))
+            self._log(w, "epmc_ppr_jats", "ebi.ac.uk", resp, why, "jats")
+
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(do_ppr, ppr))
+        n5 = len({w for w, _ in ppr if self.s.has(w, "jats")})
         pub = [(w, c) for w in ids if not self.s.has(w, "jats")
                for c in candidates(self.s.get(w), self.cache.get(w) or {}, self.mode) if c["source"] == "publisher_jats"]
 
@@ -220,8 +245,8 @@ class Harvester:
         n4 = sum(self.s.has(w, "jats") for w, _ in pub)
         self.s.sync(verbose=False)
         if self.verbose:
-            print(f"  JATS lane: PMC {n1:,} + Europe PMC {n2:,} + bioRxiv {n3:,} + publishers {n4:,} "
-                  f"of {len(need) + len(pre) + len(pub):,} tried "
+            print(f"  JATS lane: PMC {n1:,} + Europe PMC {n2:,} + bioRxiv {n3:,} + preprints in Europe PMC {n5:,} "
+                  f"+ publishers {n4:,} of {len(need) + len(pre) + len(ppr) + len(pub):,} tried "
                   f"| {(time.time() - t0) / 60:.1f} min")
 
     # ------------------------------------------------------------------ lane 2: web
@@ -240,11 +265,11 @@ class Harvester:
             if time.time() > t_end:
                 reasons.append("time_budget")
                 break
-            host = host_of(c["url"])
+            host = host_of(c["url"]) or ("zenodo.org" if c["kind"] == "zenodo" else "")
             if host in self.blocked:
                 reasons.append("host_skipped")
                 continue
-            docs, resp = SRC.web(self.c, c["url"], c["kind"])
+            docs, resp = (SRC.zenodo(self.c, c["url"]) if c["kind"] == "zenodo" else SRC.web(self.c, c["url"], c["kind"]))
             refused = resp.status in ("denied", "timeout", "ratelimited")
             got_pdf = False
             if not docs:

@@ -336,3 +336,17 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
 - Legacy import of the first run checked on Drive: XML files are copies (same size) in files/jats/<xx>/; old folders
   untouched. 28,251 legacy files were duplicates ("already_have"), 1,840 rejected by the checks (abstract pages 1,050,
   paywall pages 365, wrong paper 176, one-page stubs 169, bot pages 52, XML without body 23, unknown 7).
+
+## 2026-12-04 · Full text: preprint servers
+- New lookup `preprints` (balanced and max modes): for works still without full text, Europe PMC's "Preprint in" links
+  (loaded from Crossref; already inside the batched epmc answers) are resolved 50 per query to the preprint's DOI,
+  server and PDF links; in max mode also a preprint title search (near-exact title, year within 2).
+- Direct routes per server, for a work that is itself a preprint or for its linked preprint: bioRxiv / medRxiv (JATS
+  API, new 10.64898 prefix included), Europe PMC preprint full text (JATS, no bot wall), Research Square, SSRN,
+  Preprints.org, Authorea, OSF family (OSF Preprints, AfricArXiv, PsyArXiv, SocArXiv...), EcoEvoRxiv, SciELO
+  Preprints, Zenodo (API, PDF files only), arXiv, PeerJ Preprints, ARPHA Preprints, ScienceOpen, F1000 family,
+  ChemRxiv, TechRxiv, JMIR Preprints. Text from a preprint is marked version = preprint / submittedVersion.
+- Tested here: Research Square, EcoEvoRxiv, SciELO Preprints, Zenodo and Europe PMC preprint XML download; SSRN,
+  Preprints.org, Authorea, PeerJ and bioRxiv's own XML files answer 403 / bot check from this machine (kept: Colab
+  may pass; refusing hosts are skipped after 25 refusals). Expected gain is modest: 1 of 400 random works without full
+  text had a linked preprint; Europe PMC holds the text of 22 tick preprints.

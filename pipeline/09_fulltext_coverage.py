@@ -66,8 +66,9 @@ MODE        = "balanced"   # fast | balanced | max   (speed <-> coverage; see th
 WORKERS     = 16           # parallel works; each website still gets at most 2 requests at a time
 MAX_MINUTES = 240          # time budget for one session; rerun the notebook to continue
 LOOKUPS     = {"fast": ["openalex", "idconv", "epmc", "s2"],
-               "balanced": ["openalex", "idconv", "epmc", "pmclink", "s2", "unpaywall"],
-               "max": ["openalex", "idconv", "epmc", "pmclink", "title", "s2", "unpaywall", "crossref", "core"]}[MODE]
+               "balanced": ["openalex", "idconv", "epmc", "preprints", "pmclink", "s2", "unpaywall"],
+               "max": ["openalex", "idconv", "epmc", "preprints", "pmclink", "title", "s2", "unpaywall", "crossref",
+                       "core"]}[MODE]
 
 # %%
 # 3 · Load the store and the covariates
