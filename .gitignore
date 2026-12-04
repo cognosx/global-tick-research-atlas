@@ -16,6 +16,7 @@ data/processed/
 
 # full texts (never shared)
 fulltext/
+!src/fulltext/
 
 # python / notebooks
 __pycache__/

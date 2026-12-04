@@ -289,3 +289,26 @@ Rerunning cell 9 alone reused the old code in Colab (cell 1 does the `git pull`)
 - `org_label_en`: a trailing "(Latin name)" is removed ("moose (Alces alces)" -> "moose"); a label naming another class of animal is dropped (e.g. "indigenous cattle" on a bird), with a short list of false friends kept (guinea pig, prairie dog, flying fox...).
 - Guessed vector ticks get `org_basis = llm_guess` (they were blank: 2,151 rows).
 - "Indigenous" (and other bare adjectives: native, local, crossbred, feral...) can no longer become a global host name. One paper on indigenous layer chickens had taught "Indigenous" -> Gallus gallus, which then put chickens in ~35 cattle/goat/horse papers.
+
+## 2026-12-04 · Full-text toolkit (`src/fulltext`) and notebooks 08-10
+A new, project-agnostic package replaces harvesters v2-v5 (which mixed downloading and parsing, ran one paper at a
+time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_harvest`, `09_fulltext_coverage`,
+`10_fulltext_sections`.
+- One store per project (`ticks_research/fulltext_store`): raw files once, `manifest.parquet`, cached lookups,
+  attempt logs, an inbox for files fetched by hand.
+- The three old folders (`RESEARCH/TICKS/ticks/fulltext`, `fulltext2`, `fulltext3`) are imported first: each file is
+  re-sniffed (old runs saved HTML as .bin), re-validated and matched to the current works by OpenAlex id, else
+  DOI / PMID / PMCID. Old section JSON is kept only for works whose raw file was lost.
+- Speed: batched lookups (OpenAlex 50/call, Europe PMC 50 DOIs/query, Semantic Scholar 500/call), PMC full text 100
+  articles per request, 16 works in parallel with per-website limits, blocking websites skipped after 25 refusals.
+- Coverage: ranked candidates (JATS > published PDF > accepted > preprint > landing page), 12 publisher URL
+  rewrites, PDF discovery in landing pages, three modes (fast / balanced / max).
+- Quality: every file validated (PDF text layer, JATS body, HTML full text vs abstract page / paywall / bot check)
+  and identity-checked against the title; language-aware, so a paper in Spanish with an English title in OpenAlex
+  is kept as "uncertain", not rejected (found on the live test).
+- NCBI's ID converter refuses scripted clients from some machines (403 seen here); Europe PMC batch search gives
+  the same PMCIDs plus open PDF links, so it is the main route and the converter only a bonus.
+- Parsing: one canonical section vocabulary (front / body / back, 6 languages) for all projects; JATS > GROBID TEI
+  > PyMuPDF layout parser > HTML > old JSON; subsections inherit their parent's label.
+- Live test (40 random included papers, balanced then max): 19 full texts (7 JATS, 11 PDF, 1 HTML), all identity
+  checks passed; failures were closed-access papers, bot checks and login walls.

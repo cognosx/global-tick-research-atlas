@@ -1,0 +1,141 @@
+"""Tests for the reusable full-text toolkit (no network)."""
+import json
+
+import pandas as pd
+
+from fulltext import coverage as CV
+from fulltext import legacy as LG
+from fulltext import resolve as R
+from fulltext import validate as V
+from fulltext.net import sniff
+from fulltext.parse import jats as PJ
+from fulltext.parse import split as SP
+from fulltext.parse import taxonomy as TX
+from fulltext.store import Store
+from fulltext.util import file_key, identity, norm_doi, norm_pmcid, norm_pmid, shard
+
+JATS = b"""<?xml version="1.0"?><!DOCTYPE article PUBLIC "-//NLM//DTD JATS" "x.dtd">
+<article xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="en"><front><article-meta>
+<article-id pub-id-type="pmc">PMC123</article-id>
+<title-group><article-title>Ixodes ricinus ticks carry Borrelia in urban parks of Vienna</article-title></title-group>
+<abstract><p>We sampled ticks in parks.</p></abstract>
+<kwd-group><kwd>ticks</kwd><kwd>Borrelia</kwd></kwd-group>
+<funding-group><award-group><funding-source>Austrian Science Fund<institution-id>10.13039/501100002428</institution-id></funding-source>
+<award-id>P 36130</award-id></award-group></funding-group></article-meta></front>
+<body><sec sec-type="intro"><title>Introduction</title><p>""" + b"Ticks matter. " * 80 + b"""</p></sec>
+<sec sec-type="materials|methods"><title>Materials and methods</title>
+<sec><title>2.1 Tick collection</title><p>""" + b"We dragged blankets. " * 60 + b"""</p>
+<table-wrap><label>Table 1</label><caption><p>Ticks per park</p></caption><table><tr><td>Park</td><td>n</td></tr>
+<tr><td>A</td><td>12</td></tr></table></table-wrap></sec></sec>
+<sec><title>Results</title><p>""" + b"We found many ticks. " * 60 + b"""</p></sec>
+<sec><title>Discussion</title><p>""" + b"This is important. " * 40 + b"""</p></sec></body>
+<back><ack><p>We thank the park staff.</p></ack>
+<fn-group><fn fn-type="conflict"><p>The authors declare no conflict of interest.</p></fn></fn-group>
+<sec sec-type="data-availability"><title>Data availability</title><p>Data are on Zenodo.</p></sec>
+<ref-list><ref id="r1"><mixed-citation>Smith J. Ticks. 2019. <pub-id pub-id-type="doi">10.1000/ABC</pub-id></mixed-citation></ref></ref-list>
+</back></article>"""
+TITLE = "Ixodes ricinus ticks carry Borrelia in urban parks of Vienna"
+
+
+def test_identifiers():
+    assert norm_doi("https://doi.org/10.1186/S13071-019-3418-7.") == "10.1186/s13071-019-3418-7"
+    assert norm_doi("not a doi") == ""
+    assert norm_pmid("12345.0") == "12345" and norm_pmid("0") == ""
+    assert norm_pmcid("6444572") == "PMC6444572" and norm_pmcid("PMC1") == "PMC1"
+    assert file_key("https://openalex.org/W123") == "W123" and file_key("10.1/a b") == "10.1_a_b"
+    assert len(shard("W123")) == 2
+
+
+def test_identity_is_language_aware():
+    assert identity(TITLE, "Ixodes ricinus ticks carry Borrelia in urban parks of Vienna. Abstract")[1] == "confirmed"
+    # English title stored for a Spanish paper: uncertain, never a mismatch
+    es = "Evaluación de los garrapaticidas actualmente disponibles en Uruguay para su utilización en los despachos"
+    assert identity("Evaluation of currently available acaricides in Uruguay for use in troops", es)[1] != "mismatch"
+    other = "The economics of the housing market in the United States of America and the role of interest rates"
+    assert identity(TITLE, other)[1] == "mismatch"
+    assert identity(TITLE, "doi 10.1/xyz nothing else", doi="10.1/xyz")[1] == "confirmed"
+
+
+def test_sniff_and_validate():
+    assert sniff(b"%PDF-1.7 ...") == "pdf"
+    assert sniff(JATS) == "jats"
+    assert sniff(b"<!DOCTYPE html><html><body>x</body></html>") == "html"
+    assert V.jats(JATS, TITLE)["ok"]
+    shell = JATS.split(b"<body>")[0] + b"<body></body></article>"
+    assert V.jats(shell, TITLE)["reason"] == "jats_no_body"
+    pay = b"<html><body><h1>" + TITLE.encode() + b"</h1><p>Access through your institution. Buy article.</p></body></html>"
+    v = V.html(pay, TITLE)
+    assert not v["ok"] and v["html_kind"] in ("paywall", "abstract_page")
+
+
+def test_taxonomy():
+    assert TX.classify("2. Materials and Methods") == "methods"
+    assert TX.classify("RESULTS AND DISCUSSION") == "results_discussion"
+    assert TX.classify("Matériel et méthodes") == "methods"
+    assert TX.classify("Ethical approval and consent to participate") == "ethics"
+    assert TX.classify("3.2 Tick collection") is None
+    assert TX.classify("Funding of tick control programmes in Africa") is None
+    assert TX.classify_prefix("Funding: This work was supported by the NIH.") == "funding"
+    secs = TX.propagate([{"level": 1, "canonical": "methods"}, {"level": 2, "canonical": None},
+                         {"level": 1, "canonical": None}])
+    assert [s["canonical"] for s in secs] == ["methods", "methods", "other"] and secs[1]["inherited"]
+
+
+def test_jats_parser():
+    d = PJ.parse(JATS, "W1")
+    cats = [s["canonical"] for s in d["sections"]]
+    assert {"introduction", "methods", "results", "discussion", "acknowledgements", "conflicts",
+            "data_availability"} <= set(cats)
+    sub = next(s for s in d["sections"] if "Tick collection" in s["heading"])
+    assert sub["canonical"] == "methods" and sub["inherited"] and "Park" not in sub["text"]   # table kept out
+    assert d["objects"][0]["kind"] == "table" and "A\t12" in d["objects"][0]["text"]
+    assert d["funders"][0] == {"name": "Austrian Science Fund", "funder_id": "10.13039/501100002428", "award": "P 36130"}
+    assert d["references"][0]["doi"] == "10.1000/abc" and d["references"][0]["year"] == 2019
+    assert d["abstract"].startswith("We sampled") and d["keywords"] == ["ticks", "Borrelia"]
+
+
+def test_candidates_rank_and_rewrite():
+    w = {"pmcid": "PMC1", "doi": "10.1101/2020.01.01.123"}
+    cache = {"openalex": {"locations": [
+        {"pdf": "", "landing": "https://link.springer.com/article/10.1007/x", "version": "publishedVersion", "is_oa": True},
+        {"pdf": "https://repo.org/a.pdf", "landing": "", "version": "acceptedVersion", "is_oa": True},
+        {"pdf": "https://closed.org/a.pdf", "landing": "", "version": "publishedVersion", "is_oa": False}]}}
+    c = R.candidates(w, cache, "balanced")
+    assert [x["source"] for x in c[:3]] == ["pmc_jats", "epmc_jats", "biorxiv_jats"]
+    urls = [x["url"] for x in c]
+    assert "https://link.springer.com/content/pdf/10.1007/x.pdf" in urls
+    assert "https://closed.org/a.pdf" not in urls                       # not open: never tried
+    assert all(x["kind"] != "landing" for x in R.candidates(w, cache, "fast"))
+    assert R.rewrite("https://arxiv.org/abs/2101.00001") == ["https://arxiv.org/pdf/2101.00001"]
+
+
+def test_store_legacy_and_split(tmp_path):
+    st = Store(tmp_path / "store", stage=str(tmp_path / "stage"))
+    st.register(pd.DataFrame([{"work_id": "W1", "doi": "10.1/a", "title": TITLE, "year": 2020},
+                              {"work_id": "W2", "doi": "10.1/b", "title": "Another tick paper on Dermacentor in Spain"}]))
+    old = tmp_path / "old"
+    (old / "raw").mkdir(parents=True)
+    (old / "sections").mkdir()
+    (old / "raw" / "W1.bin").write_bytes(JATS)                       # old runs saved odd extensions
+    (old / "raw" / "OLD9.pdf").write_bytes(b"%PDF-1.4 junk")
+    (old / "sections" / "W2.json").write_text(json.dumps({"sections": [
+        {"type": "methods", "title": "2. Methods", "text": "We sampled. " * 80}], "refs": []}))
+    files = LG.scan([old], verbose=False)
+    xw = LG.crosswalk(st, files.legacy_id.unique(), [pd.DataFrame({"oa_id": ["OLD9"], "doi": ["10.1/b"]})], verbose=False)
+    assert xw == {"W1": "W1", "W2": "W2", "OLD9": "W2"}
+    v = LG.import_files(st, files, xw, verbose=False)
+    assert set(v.verdict) <= {"imported", "pdf_unreadable", "not_pdf", "pdf_too_small"}
+    LG.import_sections(st, files, xw, verbose=False)
+    st.sync(verbose=False)
+    m = st.frame().set_index("work_id")
+    assert m.loc["W1", "status"] == "ok" and m.loc["W1", "best_format"] == "jats"
+    assert m.loc["W2", "status"] == "partial"
+    assert (tmp_path / "store" / st.rel("W1", "jats")).exists()       # synced from the stage
+    res = SP.run(st, tmp_path / "parsed", workers=1, verbose=False)
+    D = res["documents"].set_index("work_id")
+    assert D.loc["W1", "parser"] == "jats" and bool(D.loc["W1", "has_methods"])
+    assert D.loc["W2", "parser"] == "legacy_json"
+    assert SP.done_ids(tmp_path / "parsed") == {"W1", "W2"}               # resume
+    d = CV.joined(st.frame(), None)
+    assert d.covered.sum() == 1
+    assert CV.publisher_of("10.1016/j.x") == "Elsevier"

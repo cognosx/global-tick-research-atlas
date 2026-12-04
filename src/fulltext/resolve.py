@@ -1,0 +1,427 @@
+"""
+Where can each work's full text be found? Batched lookups first (cheap, fast), then ranked candidates.
+
+Lookups (each cached in <store>/ids.parquet, so a rerun does not ask again unless refresh=True):
+
+    openalex    50 works per call (by OpenAlex id or DOI): PMID, PMCID, OA status, licence,
+                every location's pdf_url / landing_page_url / version
+    idconv      NCBI PMC ID converter, 200 ids per call: DOI / PMID -> PMCID
+    s2          Semantic Scholar batch, 500 per call: openAccessPdf (works without a key, slowly)
+    unpaywall   one call per DOI: every OA location (not only the best one)
+    crossref    one call per DOI: publisher full-text links (text-mining / similarity-checking)
+    core        one call per DOI (needs CORE_API_KEY): repository copies
+    epmc        Europe PMC search, 50 DOIs / PMIDs per query: PMCID, PMID, OA flag, open PDF links
+                (the NCBI converter can refuse scripted clients; Europe PMC then does its job)
+
+Candidates are ranked so that the best format is tried first and a work stops as soon as it has one:
+    PMC / Europe PMC / bioRxiv JATS  <  published PDF  <  accepted PDF  <  preprint PDF  <  landing page
+"""
+from __future__ import annotations
+
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+import pandas as pd
+
+from .net import Client
+from .util import S, host_of, norm_doi, norm_openalex, norm_pmcid, norm_pmid, now_iso
+
+SERVICES = ["openalex", "idconv", "s2", "unpaywall", "crossref", "core", "epmc"]
+
+
+def _chunks(xs, n):
+    xs = list(xs)
+    for i in range(0, len(xs), n):
+        yield xs[i:i + n]
+
+
+# ---------------------------------------------------------------------------------------- lookups
+def openalex(client: Client, rows: list[dict], api_key: str = "", mailto: str = "") -> dict[str, dict]:
+    """rows: dicts with work_id, doi, openalex (W id or ''). Returns {work_id: info}."""
+    out = {}
+    sel = "id,doi,ids,title,publication_year,type,language,open_access,best_oa_location,locations"
+    base = {"select": sel, "per-page": 50}
+    if api_key:
+        base["api_key"] = api_key
+    elif mailto:
+        base["mailto"] = mailto
+
+    def fetch(filter_name, keys):
+        r = client.get("https://api.openalex.org/works", params=base | {"filter": f"{filter_name}:" + "|".join(keys)})
+        return r.json().get("results", []) if r.ok else None
+
+    def info(w):
+        ids = w.get("ids") or {}
+        oa = w.get("open_access") or {}
+        locs = []
+        for l in (w.get("locations") or []):
+            src = l.get("source") or {}
+            locs.append({"pdf": S(l.get("pdf_url")), "landing": S(l.get("landing_page_url")),
+                         "version": S(l.get("version")), "license": S(l.get("license")),
+                         "is_oa": bool(l.get("is_oa")), "host": S(src.get("type")),
+                         "name": S(src.get("display_name"))[:80]})
+        best = w.get("best_oa_location") or {}
+        return {"openalex": norm_openalex(w.get("id")), "doi": norm_doi(w.get("doi")),
+                "pmid": norm_pmid(ids.get("pmid")), "pmcid": norm_pmcid(ids.get("pmcid")),
+                "title": S(w.get("title")), "year": w.get("publication_year"), "type": S(w.get("type")),
+                "language": S(w.get("language")), "is_oa": bool(oa.get("is_oa")),
+                "oa_status": S(oa.get("oa_status")), "license": S(best.get("license")),
+                "version": S(best.get("version")), "locations": locs}
+
+    by_oa = {r["openalex"]: r["work_id"] for r in rows if r.get("openalex")}
+    for ch in _chunks(by_oa, 50):
+        res = fetch("openalex", ch)
+        for w in res or []:
+            i = info(w)
+            if i["openalex"] in by_oa:
+                out[by_oa[i["openalex"]]] = i
+    by_doi = {r["doi"]: r["work_id"] for r in rows if r.get("doi") and r["work_id"] not in out}
+    for ch in _chunks(by_doi, 50):
+        res = fetch("doi", ch)
+        for w in res or []:
+            i = info(w)
+            if i["doi"] in by_doi:
+                out[by_doi[i["doi"]]] = i
+    return out
+
+
+def idconv(client: Client, rows: list[dict], mailto: str, api_key: str = "") -> dict[str, dict]:
+    """DOI / PMID -> PMCID with the NCBI converter (200 ids per call)."""
+    out, ask = {}, {}
+    for r in rows:
+        k = r.get("pmid") or r.get("doi")
+        if k and not r.get("pmcid"):
+            ask[k.lower()] = r["work_id"]
+    for ch in _chunks(ask, 200):
+        p = {"ids": ",".join(ch), "format": "json", "tool": "sos-fulltext", "email": mailto}
+        if api_key:
+            p["api_key"] = api_key
+        r = client.get("https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/", params=p)
+        if r.status == "denied":
+            print("  idconv     refused by NCBI from this machine: Europe PMC batches are used instead")
+            return out
+        if not r.ok:
+            continue
+        for rec in r.json().get("records", []):
+            key = S(rec.get("requested-id")).lower()
+            wid = ask.get(key) or ask.get(norm_doi(rec.get("doi"))) or ask.get(S(rec.get("pmid")))
+            if wid and norm_pmcid(rec.get("pmcid")):
+                out[wid] = {"pmcid": norm_pmcid(rec.get("pmcid")), "pmid": norm_pmid(rec.get("pmid")),
+                            "doi": norm_doi(rec.get("doi"))}
+    return out
+
+
+def s2(client: Client, rows: list[dict], api_key: str = "") -> dict[str, dict]:
+    out, ask = {}, {}
+    for r in rows:
+        if r.get("doi"):
+            ask[f"DOI:{r['doi']}"] = r["work_id"]
+    h = {"x-api-key": api_key} if api_key else None
+    for ch in _chunks(ask, 500):
+        r = client.post("https://api.semanticscholar.org/graph/v1/paper/batch",
+                        params={"fields": "openAccessPdf,externalIds,isOpenAccess"},
+                        json_body={"ids": ch}, headers=h, timeout=90, tries=5)
+        if not r.ok:
+            continue
+        for key, p in zip(ch, r.json()):
+            if p:
+                pdf = (p.get("openAccessPdf") or {}).get("url") or ""
+                ext = p.get("externalIds") or {}
+                out[ask[key]] = {"pdf": S(pdf), "pmcid": norm_pmcid(ext.get("PubMedCentral")),
+                                 "arxiv": S(ext.get("ArXiv")), "is_oa": bool(p.get("isOpenAccess"))}
+    return out
+
+
+def unpaywall(client: Client, doi: str, mailto: str) -> dict | None:
+    r = client.get(f"https://api.unpaywall.org/v2/{doi}", params={"email": mailto}, tries=2)
+    if r.status == "notfound":
+        return {"is_oa": False, "oa_status": "", "locations": []}
+    if not r.ok:
+        return None
+    d = r.json()
+    locs = [{"pdf": S(l.get("url_for_pdf")), "landing": S(l.get("url_for_landing_page")),
+             "version": S(l.get("version")), "license": S(l.get("license")),
+             "host": S(l.get("host_type")), "is_oa": True} for l in d.get("oa_locations") or []]
+    return {"is_oa": bool(d.get("is_oa")), "oa_status": S(d.get("oa_status")), "locations": locs}
+
+
+def crossref(client: Client, doi: str, mailto: str) -> dict | None:
+    r = client.get(f"https://api.crossref.org/works/{doi}", params={"mailto": mailto}, tries=2)
+    if r.status == "notfound":
+        return {"links": [], "license": ""}
+    if not r.ok:
+        return None
+    m = r.json().get("message", {})
+    links = [{"url": S(l.get("URL")), "ctype": S(l.get("content-type")), "version": S(l.get("content-version")),
+              "app": S(l.get("intended-application"))} for l in m.get("link") or []]
+    lic = "|".join(S(l.get("URL")) for l in m.get("license") or [])
+    return {"links": links, "license": lic, "publisher": S(m.get("publisher"))}
+
+
+def core(client: Client, doi: str, api_key: str) -> dict | None:
+    if not api_key:
+        return None
+    r = client.get("https://api.core.ac.uk/v3/search/works", params={"q": f'doi:"{doi}"', "limit": 3},
+                   headers={"Authorization": f"Bearer {api_key}"}, tries=2)
+    if not r.ok:
+        return None
+    urls = [S(x.get("downloadUrl")) for x in r.json().get("results", []) if S(x.get("downloadUrl"))]
+    return {"urls": urls}
+
+
+def _epmc_info(h: dict) -> dict:
+    urls = [S(u.get("url")) for u in (h.get("fullTextUrlList") or {}).get("fullTextUrl", [])
+            if S(u.get("documentStyle")) == "pdf" and S(u.get("availabilityCode")) in ("OA", "F")]
+    return {"pmcid": norm_pmcid(h.get("pmcid")), "pmid": norm_pmid(h.get("pmid")), "doi": norm_doi(h.get("doi")),
+            "in_epmc": h.get("inEPMC") == "Y", "is_oa": h.get("isOpenAccess") == "Y", "pdf_urls": urls}
+
+
+def epmc_batch(client: Client, rows: list[dict], size: int = 50) -> dict[str, dict]:
+    """Europe PMC search, 50 DOIs or PMIDs per query: PMCID, PMID, OA flag and open PDF links.
+    Works without a PMCID get {} (asked, nothing found) so they are not asked again."""
+    out = {}
+    by_doi = {r["doi"]: r["work_id"] for r in rows if r.get("doi")}
+    by_pmid = {r["pmid"]: r["work_id"] for r in rows if r.get("pmid") and not r.get("doi")}
+    queries = [(" OR ".join(f'DOI:"{d}"' for d in ch), "doi") for ch in _chunks(by_doi, size)]
+    queries += [(" OR ".join(f"EXT_ID:{p}" for p in ch) + " AND SRC:MED", "pmid") for ch in _chunks(by_pmid, size)]
+    asked = set()
+
+    def run(q):
+        r = client.post("https://www.ebi.ac.uk/europepmc/webservices/rest/searchPOST",
+                        data={"query": q[0], "format": "json", "resultType": "core", "pageSize": 1000}, timeout=90)
+        return q, (r.json().get("resultList", {}).get("result", []) if r.ok else None)
+
+    with ThreadPoolExecutor(4) as ex:
+        for (q, kind), hits in ex.map(run, queries):
+            ids = re.findall(r'DOI:"([^"]+)"', q) if kind == "doi" else re.findall(r"EXT_ID:(\d+)", q)
+            if hits is None:
+                continue                                   # failed: ask again next run
+            asked.update((by_doi if kind == "doi" else by_pmid)[i] for i in ids)
+            for h in hits:
+                info = _epmc_info(h)
+                w = by_doi.get(info["doi"]) if kind == "doi" else by_pmid.get(info["pmid"])
+                if w and (info["pmcid"] or info["pdf_urls"] or w not in out):
+                    if not out.get(w, {}).get("pmcid"):
+                        out[w] = info
+    for w in asked:
+        out.setdefault(w, {})
+    return out
+
+
+# ---------------------------------------------------------------------------------------- the step
+def resolve(store, client: Client, services, mailto: str, keys: dict | None = None, refresh: bool = False,
+            work_ids=None, workers: int = 8, verbose: bool = True) -> pd.DataFrame:
+    """Run the lookups, cache them, fill ids in the manifest. Batched services (OpenAlex, ID converter,
+    Semantic Scholar) cover every work: they are cheap and give the coverage notebook OA status and type for
+    all. Per-DOI services (Unpaywall, Crossref, CORE, Europe PMC) only ask for works without a full text."""
+    keys = keys or {}
+    path = store.root / "ids.parquet"
+    cache = {}
+    if path.exists() and not refresh:
+        for r in pd.read_parquet(path).to_dict("records"):
+            cache[r["work_id"]] = {s: json.loads(r[s]) if S(r.get(s)) else None for s in SERVICES}
+    all_ids = list(work_ids) if work_ids is not None else list(store.rows)
+    need = {w for w in all_ids if store.get(w).get("status") != "ok"}
+    wids = all_ids
+
+    def row(w):
+        r = store.get(w)
+        return {"work_id": w, "doi": S(r.get("doi")), "pmid": S(r.get("pmid")), "pmcid": S(r.get("pmcid")),
+                "openalex": norm_openalex(w)}
+
+    def todo(service):
+        return [row(w) for w in wids if (cache.get(w) or {}).get(service) is None]
+
+    def put(service, w, val):
+        cache.setdefault(w, {s: None for s in SERVICES})[service] = val
+
+    t = pd.Timestamp.now()
+    if "openalex" in services:
+        rows = todo("openalex")
+        got = openalex(client, rows, keys.get("OPENALEX_API_KEY", ""), mailto)
+        for r in rows:
+            put("openalex", r["work_id"], got.get(r["work_id"], {}))
+        _fill_ids(store, {w: v for w, v in got.items()})
+        if verbose:
+            print(f"  openalex   {len(got):,} of {len(rows):,} found")
+    if "idconv" in services:
+        rows = [r for r in todo("idconv") if not store.get(r["work_id"]).get("pmcid")]
+        rows = [row(r["work_id"]) for r in rows]
+        got = idconv(client, rows, mailto, keys.get("NCBI_API_KEY", ""))
+        for r in rows:
+            put("idconv", r["work_id"], got.get(r["work_id"], {}))
+        _fill_ids(store, got)
+        if verbose:
+            print(f"  idconv     {len(got):,} PMCIDs found for {len(rows):,} works without one")
+    if "epmc" in services:
+        rows = [row(r["work_id"]) for r in todo("epmc") if r["doi"] or r["pmid"]]
+        got = epmc_batch(client, rows)
+        for w, v in got.items():
+            put("epmc", w, v)
+        _fill_ids(store, {w: v for w, v in got.items() if v})
+        if verbose:
+            print(f"  epmc       {sum(bool(v.get('pmcid')) for v in got.values()):,} PMCIDs, "
+                  f"{sum(bool(v.get('pdf_urls')) for v in got.values()):,} open PDF links for {len(rows):,} works")
+    if "s2" in services:
+        rows = [r for r in todo("s2") if r["doi"]]
+        got = s2(client, rows, keys.get("S2_API_KEY", ""))
+        for r in rows:
+            put("s2", r["work_id"], got.get(r["work_id"], {}))
+        _fill_ids(store, {w: {"pmcid": v.get("pmcid")} for w, v in got.items() if v.get("pmcid")})
+        if verbose:
+            print(f"  s2         {sum(bool(v.get('pdf')) for v in got.values()):,} PDF links for {len(rows):,} DOIs")
+
+    def per_work(service, fn, cond):
+        rows = [r for r in todo(service) if r["work_id"] in need and cond(r)]
+        if not rows:
+            return
+        with ThreadPoolExecutor(workers) as ex:
+            res = list(ex.map(fn, rows))
+        n = 0
+        for r, v in zip(rows, res):
+            if v is not None:                    # None = lookup failed: ask again next run
+                put(service, r["work_id"], v)
+                n += bool(v)
+        if service == "epmc":
+            _fill_ids(store, {r["work_id"]: v for r, v in zip(rows, res) if v and v.get("pmcid")})
+        if verbose:
+            print(f"  {service:10s} {n:,} answers for {len(rows):,} works")
+
+    if "unpaywall" in services:
+        per_work("unpaywall", lambda r: unpaywall(client, r["doi"], mailto), lambda r: bool(r["doi"]))
+    if "crossref" in services:
+        per_work("crossref", lambda r: crossref(client, r["doi"], mailto), lambda r: bool(r["doi"]))
+    if "core" in services and keys.get("CORE_API_KEY"):
+        per_work("core", lambda r: core(client, r["doi"], keys["CORE_API_KEY"]), lambda r: bool(r["doi"]))
+
+    df = pd.DataFrame([{"work_id": w, **{s: json.dumps(v) if v is not None else None for s, v in d.items()}}
+                       for w, d in cache.items()])
+    if not df.empty:
+        df["updated"] = now_iso()
+        df.to_parquet(path, index=False)
+    if verbose:
+        print(f"  lookups done in {(pd.Timestamp.now() - t).total_seconds() / 60:.1f} min")
+    return df
+
+
+def _fill_ids(store, found: dict):
+    with store.lock:
+        for w, v in found.items():
+            r = store.rows.get(w)
+            if not r or not v:
+                continue
+            for c in ("doi", "pmid", "pmcid"):
+                if v.get(c) and not S(r.get(c)):
+                    r[c] = v[c]
+            if v.get("title") and not S(r.get("title")):
+                r["title"] = v["title"][:500]
+            if v.get("year") and not S(r.get("year")):
+                r["year"] = v["year"]
+            for c in ("oa_status", "license", "version"):
+                if v.get(c) and not S(r.get(c)):
+                    r[c] = v[c]
+            if "is_oa" in v and not S(r.get("is_oa")):
+                r["is_oa"] = str(bool(v["is_oa"]))
+
+
+def load_cache(store) -> dict[str, dict]:
+    path = store.root / "ids.parquet"
+    if not path.exists():
+        return {}
+    return {r["work_id"]: {s: json.loads(r[s]) if S(r.get(s)) else None for s in SERVICES}
+            for r in pd.read_parquet(path).to_dict("records")}
+
+
+# ---------------------------------------------------------------------------------------- candidates
+_VERSION_RANK = {"publishedVersion": 0, "acceptedVersion": 1, "submittedVersion": 2, "": 1}
+
+
+def rewrite(url: str) -> list[str]:
+    """Known URL patterns that turn a landing page into the PDF (first) - the original stays last."""
+    u = S(url)
+    h = host_of(u)
+    out = []
+    if "arxiv.org" in h and "/abs/" in u:
+        out.append(re.sub(r"/abs/([^?#]+)", r"/pdf/\1", u))
+    if h.endswith("ncbi.nlm.nih.gov") and re.search(r"/(pmc/)?articles/PMC\d+/?$", u):
+        out.append(u.rstrip("/") + "/pdf/")
+    if "onlinelibrary.wiley.com" in h and re.search(r"/doi/(abs|full|epdf)/", u):
+        out.append(re.sub(r"/doi/(abs|full|epdf)/", "/doi/pdfdirect/", u))
+    if "mdpi.com" in h and not u.rstrip("/").endswith("/pdf") and re.search(r"/\d+/\d+/\d+/?$", u):
+        out.append(u.rstrip("/") + "/pdf")
+    if "frontiersin.org" in h and "/full" in u:
+        out.append(u.replace("/full", "/pdf"))
+    if "tandfonline.com" in h and "/doi/full/" in u:
+        out.append(u.replace("/doi/full/", "/doi/pdf/"))
+    if "link.springer.com" in h and "/article/" in u:
+        out.append(u.replace("/article/", "/content/pdf/") + ".pdf")
+    if ("biomedcentral.com" in h or "springeropen.com" in h) and "/articles/" in u:
+        out.append(re.sub(r"https?://([^/]+)/articles/(.+)$", r"https://\1/counter/pdf/\2.pdf", u))
+    if "nature.com" in h and "/articles/" in u and not u.endswith(".pdf"):
+        out.append(u.rstrip("/") + ".pdf")
+    if ("biorxiv.org" in h or "medrxiv.org" in h) and "/content/" in u and not u.endswith(".pdf"):
+        out.append(re.sub(r"(v\d+)?(\.full|\.abstract)?/?$", "", u) + ".full.pdf")
+    if "journals.plos.org" in h and "article?id=" in u:
+        out.append(u.replace("article?id=", "article/file?id=") + "&type=printable")
+    if "scielo" in h and "script=sci_arttext" in u:
+        out.append(u.replace("sci_arttext", "sci_pdf"))
+    return [x for x in out if x and x != u]
+
+
+def candidates(w: dict, cache: dict, mode: str = "balanced") -> list[dict]:
+    """Ranked download candidates for one work (manifest row w, cached lookups)."""
+    c = []
+    pmcid = norm_pmcid(w.get("pmcid"))
+    doi = norm_doi(w.get("doi"))
+    if pmcid:
+        c.append({"source": "pmc_jats", "url": pmcid, "kind": "jats", "rank": 0})
+        c.append({"source": "epmc_jats", "url": pmcid, "kind": "jats", "rank": 1})
+    if doi.startswith("10.1101/"):
+        c.append({"source": "biorxiv_jats", "url": doi, "kind": "jats", "rank": 2})
+    m = re.search(r"10\.48550/arxiv\.(.+)$", doi)
+    if m:
+        c.append({"source": "arxiv_pdf", "url": f"https://arxiv.org/pdf/{m.group(1)}", "kind": "pdf", "rank": 9})
+
+    def locs(service):
+        return ((cache.get(service) or {}).get("locations")) or []
+
+    for service in ("openalex", "unpaywall"):
+        for l in locs(service):
+            if service == "openalex" and not l.get("is_oa"):
+                continue
+            vr = _VERSION_RANK.get(l.get("version", ""), 1)
+            if l.get("pdf"):
+                c.append({"source": f"{service}_pdf", "url": l["pdf"], "kind": "pdf", "rank": 10 + 2 * vr,
+                          "version": l.get("version"), "license": l.get("license")})
+            if l.get("landing"):
+                for ru in rewrite(l["landing"]):
+                    c.append({"source": f"{service}_rewrite", "url": ru, "kind": "pdf", "rank": 11 + 2 * vr,
+                              "version": l.get("version"), "license": l.get("license")})
+                c.append({"source": f"{service}_landing", "url": l["landing"], "kind": "landing",
+                          "rank": 20 + vr, "version": l.get("version"), "license": l.get("license")})
+    s2v = cache.get("s2") or {}
+    if s2v.get("pdf"):
+        c.append({"source": "s2_pdf", "url": s2v["pdf"], "kind": "pdf", "rank": 15})
+    for u in (cache.get("epmc") or {}).get("pdf_urls", []) or []:
+        c.append({"source": "epmc_pdf", "url": u, "kind": "pdf", "rank": 13})
+    if mode == "max":
+        for l in (cache.get("crossref") or {}).get("links", []) or []:
+            if any(h in l.get("url", "") for h in ("api.elsevier.com", "api.wiley.com")):
+                continue                    # text-and-data-mining APIs that need a publisher token
+            if "pdf" in l.get("ctype", "") or l.get("app") in ("text-mining", "similarity-checking"):
+                c.append({"source": "crossref_link", "url": l["url"], "kind": "pdf" if "pdf" in l.get("ctype", "")
+                          else "landing", "rank": 17, "version": l.get("version")})
+        for u in (cache.get("core") or {}).get("urls", []) or []:
+            c.append({"source": "core_pdf", "url": u, "kind": "pdf", "rank": 18})
+        if doi:
+            c.append({"source": "doi_landing", "url": f"https://doi.org/{doi}", "kind": "landing", "rank": 25})
+    if mode == "fast":
+        c = [x for x in c if x["rank"] < 20]
+    seen, out = set(), []
+    for x in sorted(c, key=lambda x: x["rank"]):
+        k = (x["source"] if x["kind"] == "jats" else "", x["url"])
+        if x["url"] and k not in seen:
+            seen.add(k)
+            out.append(x)
+    return out

@@ -1,0 +1,129 @@
+"""
+Fetchers. Each returns a list of (kind, content, note) documents found, best first, or [] with a reason.
+
+    pmc_batch(pmcids)      NCBI efetch db=pmc, up to 100 articles per request (JATS) - the fast lane
+    epmc_jats(pmcid)       Europe PMC fullTextXML (open-access subset; also some PMC gaps)
+    biorxiv_jats(doi)      bioRxiv / medRxiv JATS via api.biorxiv.org
+    web(url, expect)       any URL: a PDF, or an HTML page from which the PDF link is discovered
+                           (citation_pdf_url meta tags, <link type=application/pdf>, PDF-looking anchors);
+                           the HTML itself is returned too, in case it holds the full text
+"""
+from __future__ import annotations
+
+import re
+from urllib.parse import urljoin
+
+from .net import Client, Resp
+from .util import S, norm_pmcid
+
+
+def pmc_batch(client: Client, pmcids: list[str], api_key: str = "") -> tuple[dict[str, bytes], Resp]:
+    """{PMCID: JATS bytes} for one efetch call (<= 100 ids). Articles without a body are still returned:
+    the validator decides."""
+    from lxml import etree
+    ids = [norm_pmcid(p)[3:] for p in pmcids if norm_pmcid(p)]
+    data = {"db": "pmc", "id": ",".join(ids), "retmode": "xml", "tool": "sos-fulltext"}
+    if api_key:
+        data["api_key"] = api_key
+    r = client.post("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi", data=data, timeout=120,
+                    max_bytes=400_000_000)
+    out = {}
+    if not r.ok:
+        return out, r
+    try:
+        root = etree.fromstring(re.sub(rb"<!DOCTYPE[^>]*>", b"", r.content),
+                                parser=etree.XMLParser(recover=True, resolve_entities=False, huge_tree=True))
+    except Exception:
+        return out, r
+    arts = [root] if etree.QName(root).localname == "article" else list(root.iterchildren("{*}article", "article"))
+    for a in arts:
+        pid = ""
+        for el in a.iter("{*}article-id", "article-id"):
+            if S(el.get("pub-id-type")) in ("pmc", "pmcid", "pmcaid"):
+                pid = norm_pmcid(el.text)
+                if pid:
+                    break
+        if pid:
+            out[pid] = etree.tostring(a, encoding="utf-8", xml_declaration=True)
+    return out, r
+
+
+def epmc_jats(client: Client, pmcid: str) -> tuple[list, Resp]:
+    # Europe PMC answers 500 after ~20 s for articles outside its open-access subset: one try only
+    r = client.get(f"https://www.ebi.ac.uk/europepmc/webservices/rest/{norm_pmcid(pmcid)}/fullTextXML",
+                   tries=1, timeout=40)
+    return ([("jats", r.content, "epmc")] if r.ok and r.kind in ("jats", "xml") else []), r
+
+
+def biorxiv_jats(client: Client, doi: str) -> tuple[list, Resp]:
+    last = Resp("notfound")
+    for server in ("biorxiv", "medrxiv"):
+        r = client.get(f"https://api.biorxiv.org/details/{server}/{doi}")
+        last = r
+        if not r.ok:
+            continue
+        try:
+            coll = r.json().get("collection", [])
+        except Exception:
+            coll = []
+        if coll:
+            url = S(coll[-1].get("jatsxml"))
+            if url:
+                x = client.get(url)
+                if x.ok and x.kind in ("jats", "xml"):
+                    return [("jats", x.content, server)], x
+                last = x
+    return [], last
+
+
+_META_PDF = ("citation_pdf_url", "wkhealth_pdf_url", "bepress_citation_pdf_url", "eprints.document_url",
+             "dc.identifier.pdf")
+_HREF_PDF = re.compile(r"(\.pdf($|[?#])|/pdf/|/pdfdirect/|/epdf/|/doi/pdf/|article/download|/download/pdf|"
+                       r"downloadpdf|viewcontent\.cgi|/bitstream/|type=printable|/counter/pdf/|blobtype=pdf)", re.I)
+
+
+def discover_pdf_links(html: bytes, base_url: str, limit: int = 4) -> list[str]:
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "lxml")
+    except Exception:
+        return []
+    found = []
+    for m in soup.find_all("meta"):
+        if S(m.get("name")).lower() in _META_PDF or S(m.get("property")).lower() in ("og:pdf",):
+            if m.get("content"):
+                found.append(urljoin(base_url, m["content"]))
+    for l in soup.find_all("link", href=True):
+        if "pdf" in S(l.get("type")).lower():
+            found.append(urljoin(base_url, l["href"]))
+    for a in soup.find_all("a", href=True):
+        h = a["href"].strip()
+        label = (a.get_text(" ") or "").lower()
+        if _HREF_PDF.search(h) or ("pdf" in label and len(label) < 40 and not h.startswith("#")):
+            found.append(urljoin(base_url, h))
+    seen, out = set(), []
+    for u in found:
+        if u.startswith("http") and u not in seen and u != base_url:
+            seen.add(u)
+            out.append(u)
+    return out[:limit]
+
+
+def web(client: Client, url: str, expect: str = "pdf") -> tuple[list, Resp]:
+    """Returns documents found at url: [("pdf", bytes, note)] and/or [("html", bytes, note)]."""
+    r = client.get(url, tries=2)                 # publisher sites: one retry; APIs keep their own
+    if not r.ok:
+        return [], r
+    if r.kind == "pdf":
+        return [("pdf", r.content, "direct")], r
+    docs = []
+    if r.kind == "html":
+        for link in discover_pdf_links(r.content, r.url):
+            p = client.get(link, tries=2)
+            if p.ok and p.kind == "pdf":
+                docs.append(("pdf", p.content, "discovered"))
+                break
+        docs.append(("html", r.content, "page"))
+    elif r.kind in ("jats", "xml"):
+        docs.append(("jats", r.content, "xml_link"))
+    return docs, r

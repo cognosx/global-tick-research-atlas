@@ -1,0 +1,200 @@
+"""
+Split every stored full text into sections, references and objects, with the best parser available.
+
+    parse_work(store, work_id, grobid_url)   -> (document, tried)   one work
+    run(store, out_dir, ...)                 -> all works, in chunks, resumable
+    consolidate(out_dir)                     -> one parquet per table
+
+Parser ladder per work (strategy "first_good": stop at the first document scoring >= min_q;
+strategy "best": run every parser the files allow and keep the best score):
+
+    JATS  >  GROBID TEI (stored, or made now from the PDF when a GROBID server is given)
+          >  PyMuPDF layout parser on the PDF  >  HTML  >  old section JSON
+
+A missing abstract or title in the chosen document is filled from another parser's output.
+
+Output folder:
+    documents.parquet   one row per work: parser, quality flags (has_methods, has_results, ...), title,
+                        abstract, keywords, funders (JSON), body size, scores of every parser tried
+    sections.parquet    one row per section: order, level, heading, canonical, inherited, source, text
+    references.parquet  one row per reference: text, doi, pmid, year, title
+    objects.parquet     one row per table / figure / supplementary item: label, caption, table text (TSV)
+    parts/              chunk files (resume); consolidate() rebuilds the four tables from them
+"""
+from __future__ import annotations
+
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+
+from ..util import S
+from . import html as P_HTML
+from . import jats as P_JATS
+from . import legacy as P_LEG
+from . import pdf as P_PDF
+from . import tei as P_TEI
+from .model import PARSER_VERSION, quality
+
+TABLES = ("documents", "sections", "references", "objects")
+
+
+def parse_work(store, w: str, grobid_url: str | None = None, strategy: str = "first_good", min_q: float = 0.6,
+               keep_tei: bool = True) -> tuple[dict | None, list[dict]]:
+    tried, docs = [], []
+
+    def take(doc, fmt):
+        if not doc:
+            tried.append({"parser": fmt, "q_score": 0.0})
+            return False
+        q = quality(doc)
+        doc["quality"] = q
+        doc["source_format"] = fmt
+        docs.append(doc)
+        tried.append({"parser": doc["parser"], "q_score": q["q_score"]})
+        return strategy == "first_good" and q["q_score"] >= min_q
+
+    def safe(fn, content):
+        try:
+            return fn(content, w)
+        except Exception:
+            return None
+
+    if store.has(w, "jats") and take(safe(P_JATS.parse, store.read(w, "jats")), "jats"):
+        return _choose(docs), tried
+    pdf = store.read(w, "pdf") if store.has(w, "pdf") else None
+    tei = store.read(w, "tei") if store.has(w, "tei") else None
+    if tei is None and pdf and grobid_url:
+        tei = P_TEI.grobid_pdf(pdf, grobid_url)
+        if tei and keep_tei:
+            store.put(w, "tei", tei, "grobid")
+    if tei and take(safe(P_TEI.parse, tei), "tei"):
+        return _choose(docs), tried
+    if pdf and take(safe(P_PDF.parse, pdf), "pdf"):
+        return _choose(docs), tried
+    if store.has(w, "html") and take(safe(P_HTML.parse, store.read(w, "html")), "html"):
+        return _choose(docs), tried
+    if store.has(w, "legacy_sections"):
+        take(safe(P_LEG.parse, store.read(w, "legacy_sections")), "legacy_sections")
+    return _choose(docs), tried
+
+
+def _choose(docs: list[dict]) -> dict | None:
+    if not docs:
+        return None
+    best = max(docs, key=lambda d: (d["quality"]["q_score"], -docs.index(d)))
+    for d in docs:                                       # fill gaps from the other parsers
+        if not best["abstract"] and d["abstract"]:
+            best["abstract"] = d["abstract"]
+        if not best["title"] and d["title"]:
+            best["title"] = d["title"]
+        if not best["references"] and d["references"]:
+            best["references"] = d["references"]
+    best["quality"] = quality(best)
+    return best
+
+
+def _rows(doc: dict, tried: list[dict]) -> dict[str, list[dict]]:
+    w = doc["work_id"]
+    q = doc["quality"]
+    d = {"work_id": w, "parser": doc["parser"], "parser_version": PARSER_VERSION, "source_format": doc["source_format"],
+         "language": doc["language"], "title": doc["title"], "abstract": doc["abstract"],
+         "keywords": "|".join(doc["keywords"]), "funders": json.dumps(doc["funders"], ensure_ascii=False),
+         "parsers_tried": json.dumps(tried), **q}
+    secs = [{"work_id": w, **{k: s[k] for k in ("order", "level", "heading", "canonical", "inherited", "source",
+                                                 "n_chars", "n_words", "text")}} for s in doc["sections"]]
+    refs = [{"work_id": w, **r} for r in doc["references"]]
+    objs = [{"work_id": w, "order": i, **o} for i, o in enumerate(doc["objects"])]
+    return {"documents": [d], "sections": secs, "references": refs, "objects": objs}
+
+
+def done_ids(out_dir) -> set[str]:
+    parts = Path(out_dir) / "parts"
+    ids = set()
+    for f in parts.glob("documents_*.parquet"):
+        try:
+            df = pd.read_parquet(f, columns=["work_id", "parser_version"])
+            ids |= set(df.loc[df.parser_version == PARSER_VERSION, "work_id"])
+        except Exception:
+            pass
+    return ids
+
+
+def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: int = 4, chunk: int = 500,
+        strategy: str = "first_good", min_q: float = 0.6, rerun: bool = False, verbose: bool = True) -> dict:
+    out = Path(out_dir)
+    (out / "parts").mkdir(parents=True, exist_ok=True)
+    ids = list(work_ids) if work_ids is not None else list(store.rows)
+    has_file = [w for w in ids if S(store.get(w).get("formats"))]
+    done = set() if rerun else done_ids(out)
+    todo = [w for w in has_file if w not in done]
+    if verbose:
+        print(f"  {len(has_file):,} works with a file | {len(done & set(has_file)):,} already split | {len(todo):,} to do"
+              + (f" | GROBID {grobid_url}" if grobid_url else " | no GROBID: PDFs go to the PyMuPDF parser"))
+    run_id = time.strftime("%Y%m%d%H%M%S")
+    t0 = time.time()
+    n_ok = 0
+    for i in range(0, len(todo), chunk):
+        part = todo[i:i + chunk]
+
+        def one(w):
+            try:
+                return parse_work(store, w, grobid_url, strategy, min_q)
+            except Exception as e:
+                return None, [{"parser": "error", "q_score": 0.0, "error": type(e).__name__}]
+
+        with ThreadPoolExecutor(workers) as ex:
+            res = list(ex.map(one, part))
+        tabs = {t: [] for t in TABLES}
+        for w, (doc, tried) in zip(part, res):
+            if doc is None:
+                tabs["documents"].append({"work_id": w, "parser": "none", "parser_version": PARSER_VERSION,
+                                          "parsers_tried": json.dumps(tried), "q_score": 0.0})
+                continue
+            n_ok += 1
+            for t, rows in _rows(doc, tried).items():
+                tabs[t].extend(rows)
+        for t, rows in tabs.items():
+            if rows:
+                df = pd.DataFrame(rows)
+                obj = [c for c in df.columns if df[c].dtype == object]
+                df[obj] = df[obj].astype("string")
+                df.to_parquet(out / "parts" / f"{t}_{run_id}_{i // chunk:05d}.parquet", index=False)
+        store.sync(verbose=False)
+        if verbose:
+            el = (time.time() - t0) / 60
+            k = i + len(part)
+            print(f"  {k:,}/{len(todo):,} split | {n_ok:,} parsed | {el:.1f} min | ETA "
+                  f"{el / k * (len(todo) - k):.0f} min")
+    return consolidate(out, verbose)
+
+
+def consolidate(out_dir, verbose: bool = True) -> dict:
+    out = Path(out_dir)
+    res = {}
+    docs = []
+    for f in sorted((out / "parts").glob("documents_*.parquet")):
+        d = pd.read_parquet(f)
+        d["_part"] = f.name
+        docs.append(d)
+    if not docs:
+        return res
+    D = pd.concat(docs, ignore_index=True)
+    D = D.sort_values("_part").drop_duplicates("work_id", keep="last")
+    keep_parts = dict(zip(D.work_id, D._part.str.replace("documents_", "", regex=False)))
+    res["documents"] = D.drop(columns="_part")
+    for t in TABLES[1:]:
+        frames = []
+        for f in sorted((out / "parts").glob(f"{t}_*.parquet")):
+            x = pd.read_parquet(f)
+            suffix = f.name.replace(f"{t}_", "")
+            x = x[x.work_id.map(keep_parts).eq(suffix)]          # only the latest parse of each work
+            frames.append(x)
+        res[t] = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    for t, df in res.items():
+        df.to_parquet(out / f"{t}.parquet", index=False)
+    if verbose:
+        print("  tables: " + " | ".join(f"{t} {len(df):,}" for t, df in res.items()))
+    return res
