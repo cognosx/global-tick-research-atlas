@@ -86,9 +86,26 @@ def pathogen_type(name: str, taxid=None, lineage: dict | None = None) -> str:
 
 # ------------------------------------------------------------------ nine-block record
 
-def _short(label: str) -> str:
-    """A name label (≤ 5 words), never a phrase from the abstract."""
-    return label if 0 < len(G.S(label).split()) <= 5 else ""
+_FALSE_FRIENDS = re.compile(r"guinea\s*pig|prairie\s*dog|raccoon\s*dog|sea\s*(cow|lion)|cattle\s*egret|"
+                            r"flying\s*fox|fox\s*sparrow|horseshoe\s*bat|camel\s*cricket|dog\s*whelk", re.I)
+
+
+_CLASS = {"birds": "bird", "reptiles": "reptile", "amphibians": "amphibian", "humans": "human"}
+
+
+def _short(label: str, group: str = "") -> str:
+    """A name label (≤ 5 words), never a phrase from the abstract. A trailing "(Latin name)" is dropped, and so is
+    a label that names another class of animal (e.g. "indigenous cattle" on a bird)."""
+    label = re.sub(r"\s*\([^()]*\)\s*$", "", G.S(label)).strip()
+    if not 0 < len(label.split()) <= 5:
+        return ""
+    if group and not _FALSE_FRIENDS.search(label):
+        own = E.HOSTS.get(group)
+        cls = _CLASS.get(group, "mammal")
+        if not (own and re.search(own, label, re.I)) and any(
+                _CLASS.get(g, "mammal") != cls and re.search(rx, label, re.I) for g, rx in E.HOSTS.items()):
+            return ""
+    return label
 
 
 def org_basis(e: dict) -> str:
@@ -126,7 +143,7 @@ def organisms(j: dict) -> list[dict]:
         out.append({"type": "tick", "name": G.S(v.get("name")), "taxid": None, "level": "unspecified",
                     "group": {"Ixodidae": "hard_tick", "Argasidae": "soft_tick"}.get(tick_family(v.get("genus")), ""),
                     "role": "guessed", "as_written": [], "sources": ["llm"], "confirmed": False,
-                    "note": G.S(v.get("reason"))})
+                    "note": G.S(v.get("reason")), "basis": "llm_guess", "label_en": G.S(v.get("name"))})
     for p in j["pathogens"]:
         out.append(_org(p, "pathogen", G.S(p.get("group"))))
     en_of = {G.S(w.get("as_written")).lower(): G.S(w.get("en") or w.get("as_written"))
@@ -134,7 +151,7 @@ def organisms(j: dict) -> list[dict]:
     covered = set()
     for h in j["hosts"]["taxa"]:
         lab = next((en_of[a.lower()] for a in h.get("as_written", []) if a.lower() in en_of), "")
-        o = _org(dict(h, label_en=_short(lab)), "host", G.S(h.get("host_group")))
+        o = _org(dict(h, label_en=_short(lab, G.S(h.get("host_group")))), "host", G.S(h.get("host_group")))
         out.append(o)
         if o["role"] == "studied" and o["group"]:
             covered.add(o["group"])

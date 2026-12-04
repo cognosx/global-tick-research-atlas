@@ -97,3 +97,11 @@ def test_short_curated_terms_only_for_names_given_alone(tmp_path):
     assert [m["name"] for m in R.resolve_name("Ir")] == ["Ixodes ricinus"]
     free = [m for m in R.resolve("I found Ir here", "") if m["facet"] == "tick_taxa"]
     assert not free                                   # "I" dropped, "Ir" not matched in free text
+
+
+def test_bare_adjectives_never_global_host_names():
+    from gtra.taxa_lexicon import GENERIC_HOST_RX
+    for t in ["Indigenous", "native", "Crossbred", "local breeds", "Animal"]:
+        assert GENERIC_HOST_RX.match(t), t
+    for t in ["Indians", "Muturu", "Gallus gallus"]:
+        assert not GENERIC_HOST_RX.match(t), t

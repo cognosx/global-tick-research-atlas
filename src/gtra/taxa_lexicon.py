@@ -337,7 +337,9 @@ _MICROBE_KINDS = {"bacteria", "virus", "protozoa", "fungus"}
 GENERIC_HOST_RX = re.compile(r"^(the |domestic |wild |farm |small |large |other )?(animals?|livestock|offspring|mammals?|"
                              r"mammalia|hosts?|wildlife|vertebrates?|people|persons?|patients?|humans?|pastoralists?|"
                              r"foresters?|farmers?|workers?|residents?|population|bovines?|canines?|equines?|felines?|"
-                             r"ovines?|caprines?|ruminants?|reptilia|aves|birds?|rodents?|fowls?|poultry)$", re.I)
+                             r"ovines?|caprines?|ruminants?|reptilia|aves|birds?|rodents?|fowls?|poultry)$"
+                             r"|^(indigenous|native|local|exotic|crossbred|cross-bred|purebred|hybrids?|imported|"
+                             r"endemic|feral|stray|captive|domestic|wild|indigenous breeds?|local breeds?)$", re.I)
 _PATHOGEN_GROUPS = {"tick_borne", "tick_symbiont", "tick_associated_virus", "other_microbe", "unknown"}
 
 

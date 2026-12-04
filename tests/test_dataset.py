@@ -116,3 +116,12 @@ def test_host_detail_and_group_rows():
     assert det == "cattle: Bos indicus (Nelore cattle) | humans: group word only"
     B = D.build_long([v])
     assert {"org_basis", "org_label_en"} <= set(B["paper_organisms"].columns)
+
+
+def test_short_label_cleaning():
+    from gtra import dataset as D
+    assert D._short("moose (Alces alces)", "wild_mammals") == "moose"
+    assert D._short("indigenous cattle", "birds") == ""
+    assert D._short("chickens", "birds") == "chickens"
+    assert D._short("guinea pigs", "rodents") == "guinea pigs"
+    assert D._short("prairie dogs", "rodents") == "prairie dogs"

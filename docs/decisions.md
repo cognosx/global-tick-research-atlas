@@ -284,3 +284,8 @@ Every threshold and scope choice, with date and reason. Newest first.
 
 ## 2026-12-04 · Notebook 07 cell 9 fetches the latest code itself
 Rerunning cell 9 alone reused the old code in Colab (cell 1 does the `git pull`), so the host-group columns did not appear (papers stayed 90 columns, paper_organisms 148,997 rows). Cell 9 now pulls, reloads the modules and stops with a clear message if the code is still old.
+
+## 2026-12-04 · Host labels and bare adjectives
+- `org_label_en`: a trailing "(Latin name)" is removed ("moose (Alces alces)" -> "moose"); a label naming another class of animal is dropped (e.g. "indigenous cattle" on a bird), with a short list of false friends kept (guinea pig, prairie dog, flying fox...).
+- Guessed vector ticks get `org_basis = llm_guess` (they were blank: 2,151 rows).
+- "Indigenous" (and other bare adjectives: native, local, crossbred, feral...) can no longer become a global host name. One paper on indigenous layer chickens had taught "Indigenous" -> Gallus gallus, which then put chickens in ~35 cattle/goat/horse papers.
