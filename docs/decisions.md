@@ -281,3 +281,6 @@ Every threshold and scope choice, with date and reason. Newest first.
   - a group with no named species gets its own row (`org_level = group`, basis group_word), so no group is unexplained;
   - the papers table gets `host_detail`: "cattle: Bos indicus (Nelore cattle) | humans: group word only".
 - Post-processing only: rerun cell 9 of notebook 07.
+
+## 2026-12-04 · Notebook 07 cell 9 fetches the latest code itself
+Rerunning cell 9 alone reused the old code in Colab (cell 1 does the `git pull`), so the host-group columns did not appear (papers stayed 90 columns, paper_organisms 148,997 rows). Cell 9 now pulls, reloads the modules and stops with a clear message if the code is still old.

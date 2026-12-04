@@ -182,7 +182,8 @@ print(PRIV, "|", f"{n:,} records (with the name decisions)")
 
 
 # 9 · Dataset layers (data dictionary): papers (wide), long tables, reference tables. Public = no verbatim text.
-import gtra.dataset as D; importlib.reload(D)
+# !git -C /content/gtra pull -q   (in Colab: fetch the latest code even if cell 1 was not rerun)
+for mod in (G, E, TX, LL, D): importlib.reload(mod)
 if ADD_LOCAL.exists() and ADD_LOCAL.stat().st_mtime > PRIV.stat().st_mtime:
     raise RuntimeError("Your name decisions (8b) are newer than the records: run cell 8c first, then this cell.")
 records = [json.loads(l) for l in open(PRIV)]
