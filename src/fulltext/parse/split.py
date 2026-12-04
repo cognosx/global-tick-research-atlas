@@ -140,16 +140,20 @@ def _rows(doc: dict, tried: list[dict]) -> dict[str, list[dict]]:
 
 def done_ids(out_dir, exclude_parsers=()) -> set[str]:
     """Works already split with this parser version (latest part wins), minus those split by exclude_parsers."""
+    # a work is redone only if it was split by an excluded parser WITHOUT GROBID having been tried on it
+    # (when GROBID was tried and the layout parser still scored better, the split stands)
     parts = Path(out_dir) / "parts"
     last = {}
     for f in sorted(parts.glob("documents_*.parquet")):
         try:
-            df = pd.read_parquet(f, columns=["work_id", "parser_version", "parser"])
+            df = pd.read_parquet(f)
         except Exception:
             continue
-        for w, v, p in zip(df.work_id, df.parser_version, df.parser):
-            last[w] = (v, p)
-    return {w for w, (v, p) in last.items() if v == PARSER_VERSION and p not in set(exclude_parsers)}
+        tried = df["parsers_tried"].astype("string").fillna("") if "parsers_tried" in df else pd.Series("", index=df.index)
+        for w, v, p, t in zip(df.work_id, df.parser_version, df.parser, tried):
+            last[w] = (v, p, "grobid" in t)
+    ex = set(exclude_parsers)
+    return {w for w, (v, p, g) in last.items() if v == PARSER_VERSION and not (p in ex and not g)}
 
 
 def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: int = 4, chunk: int = 500,
