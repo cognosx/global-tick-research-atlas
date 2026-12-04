@@ -272,3 +272,12 @@ Every threshold and scope choice, with date and reason. Newest first.
   "Livestock" -> cattle, "Offspring", "Pastoralists"): 2,729 + 2,360 false host mentions. `GENERIC_HOST_RX`: such
   words are never stored as names (dropped from the curated lists when read), never queued, and in a record they only
   add their group when the word names one. Host breeds/local names without a species are used for LLM names only.
+
+## 2026-12-04 · What is behind each host group (user question)
+
+- Every host group of a paper is explained in the public data:
+  - `paper_organisms` gets `org_basis` (scientific_name, common_name, breed_or_local_name, group_word, llm_name) and
+    `org_label_en` (the English name used in the paper, ≤ 5 words, e.g. "Nelore cattle", "patients");
+  - a group with no named species gets its own row (`org_level = group`, basis group_word), so no group is unexplained;
+  - the papers table gets `host_detail`: "cattle: Bos indicus (Nelore cattle) | humans: group word only".
+- Post-processing only: rerun cell 9 of notebook 07.

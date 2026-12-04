@@ -86,6 +86,26 @@ def pathogen_type(name: str, taxid=None, lineage: dict | None = None) -> str:
 
 # ------------------------------------------------------------------ nine-block record
 
+def _short(label: str) -> str:
+    """A name label (≤ 5 words), never a phrase from the abstract."""
+    return label if 0 < len(G.S(label).split()) <= 5 else ""
+
+
+def org_basis(e: dict) -> str:
+    """How the organism is named in the paper: scientific_name, common_name, breed_or_local_name, group_word,
+    llm_name (only the LLM's name; no list matched it)."""
+    m = set(e.get("methods") or [])
+    if e.get("level") == "breed":
+        return "breed_or_local_name"
+    if m & {"scientific", "synonym", "abbreviation", "abbreviation+rule", "acronym"}:
+        return "scientific_name"
+    if m & {"common_name", "common_name+rule"}:
+        return "common_name"
+    if "group_word" in m or e.get("level") in ("group", "unspecified"):
+        return "group_word"
+    return "llm_name"
+
+
 def _org(e: dict, typ: str, group: str = "") -> dict:
     note = G.S(e.get("note"))
     confirmed = e.get("confirmed_tick")
@@ -93,7 +113,8 @@ def _org(e: dict, typ: str, group: str = "") -> dict:
         confirmed = bool(e.get("taxid")) or ("not in lexicon" not in note and bool(e.get("name")))
     return {"type": typ, "name": G.S(e.get("name")), "taxid": e.get("taxid"), "level": G.S(e.get("level")),
             "group": group, "role": G.S(e.get("role")) or "studied", "as_written": list(e.get("as_written") or []),
-            "sources": list(e.get("sources") or []), "confirmed": bool(confirmed), "note": note}
+            "sources": list(e.get("sources") or []), "confirmed": bool(confirmed), "note": note,
+            "basis": org_basis(e), "label_en": G.S(e.get("label_en")) or G.S(e.get("name"))}
 
 
 def organisms(j: dict) -> list[dict]:
@@ -108,8 +129,22 @@ def organisms(j: dict) -> list[dict]:
                     "note": G.S(v.get("reason"))})
     for p in j["pathogens"]:
         out.append(_org(p, "pathogen", G.S(p.get("group"))))
+    en_of = {G.S(w.get("as_written")).lower(): G.S(w.get("en") or w.get("as_written"))
+             for w in j["hosts"].get("as_written", []) if isinstance(w, dict)}
+    covered = set()
     for h in j["hosts"]["taxa"]:
-        out.append(_org(h, "host", G.S(h.get("host_group"))))
+        lab = next((en_of[a.lower()] for a in h.get("as_written", []) if a.lower() in en_of), "")
+        o = _org(dict(h, label_en=_short(lab)), "host", G.S(h.get("host_group")))
+        out.append(o)
+        if o["role"] == "studied" and o["group"]:
+            covered.add(o["group"])
+    for g in j["hosts"].get("groups", []):   # a group the paper studies with no named species behind it
+        if g in covered:
+            continue
+        words = [w for a, w in en_of.items() if re.search(E.HOSTS.get(g, r"$^"), a + " " + w, re.I)]
+        out.append({"type": "host", "name": g, "taxid": None, "level": "group", "group": g, "role": "studied",
+                    "as_written": [], "sources": ["llm"], "confirmed": True, "note": "host group without a named species",
+                    "basis": "group_word", "label_en": "; ".join(dict.fromkeys(_short(w) for w in words if _short(w))) or g})
     for o in j["other_organisms"]:
         out.append(_org(o, "other", G.S(o.get("kind"))))
     return out
@@ -241,6 +276,22 @@ def _jn(xs) -> str:
     return "|".join(sorted({G.S(x) for x in xs if G.S(x)}))
 
 
+def host_detail(hosts: list[dict]) -> str:
+    """What is behind each host group of one paper: "cattle: Bos taurus, Bos indicus (Nelore) | dogs: group word" """
+    by = {}
+    for o in hosts:
+        g = o["group"] or "unassigned"
+        if o["level"] == "group":
+            by.setdefault(g, [])
+            continue
+        lab = o["name"]
+        if o["basis"] == "breed_or_local_name" or (o.get("label_en") and o["label_en"].lower() not in lab.lower()
+                                                     and o["basis"] != "scientific_name"):
+            lab += f" ({o['label_en']})" if o.get("label_en") and o["label_en"] != o["name"] else ""
+        by.setdefault(g, []).append(lab)
+    return " | ".join(f"{g}: {', '.join(dict.fromkeys(v)) or 'group word only'}" for g, v in sorted(by.items()))
+
+
 def paper_row(v: dict, lineage: dict | None = None, income: dict | None = None) -> dict:
     lineage, income = lineage or {}, income or {}
     T = [o for o in v["organisms"]["taxa"] if o["role"] == "studied"]
@@ -280,6 +331,7 @@ def paper_row(v: dict, lineage: dict | None = None, income: dict | None = None) 
         "path_has_bacteria": "bacteria" in ptypes, "path_has_protozoa": "protozoa" in ptypes,
         "path_diseases": _jn(d["en"] for d in v["organisms"]["diseases"]),
         "host_groups": _jn(hg), "host_species": _jn(o["name"] for o in hosts if o["level"] in ("species", "genus")),
+        "host_detail": host_detail(hosts),
         "host_humans": "humans" in hg, "host_livestock": bool(hg & LIVESTOCK),
         "host_companion": bool(hg & COMPANION), "host_wildlife": bool(hg & WILDLIFE),
         "oth_names": _jn(o["name"] for o in oth), "oth_kinds": _jn(okinds),
@@ -349,7 +401,8 @@ def build_long(v3: list[dict], public: bool = True) -> dict[str, pd.DataFrame]:
             r = {"rec_oa_id": i, "org_type": o["type"], "org_name": o["name"], "org_taxid": o["taxid"],
                  "org_level": o["level"], "org_genus": _genus(o["name"]),
                  "org_family": tick_family(o["name"]) if o["type"] == "tick" else "",
-                 "org_group": o["group"], "org_role": o["role"], "org_sources": _jn(o["sources"]),
+                 "org_group": o["group"], "org_role": o["role"], "org_basis": o.get("basis", ""),
+                 "org_label_en": o.get("label_en", ""), "org_sources": _jn(o["sources"]),
                  "org_confirmed": o["confirmed"], "org_note": o["note"]}
             if not public:
                 r["org_as_written"] = _jn(o["as_written"])

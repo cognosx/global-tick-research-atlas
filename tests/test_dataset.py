@@ -100,3 +100,19 @@ def test_write_records_smoke(tmp_path):
                                                         "level": "species"}], "study_design": "field_survey"})}
     n = E.write_records(recs, llm, T.Resolver(LEX), tmp_path / "r.jsonl", E.ENTITY_VERSION_V11)
     assert n == 1 and (tmp_path / "r.jsonl").read_text().count("\n") == 1
+
+
+def test_host_detail_and_group_rows():
+    r = rec()
+    r["hosts"] = {"groups": ["cattle", "humans"], "as_written": [{"as_written": "Nelore", "en": "Nelore cattle"},
+                                                                  {"as_written": "pacientes", "en": "patients"}],
+                  "taxa": [{"name": "Bos indicus", "taxid": 9915, "level": "species", "host_group": "cattle",
+                            "as_written": ["Nelore"], "methods": [], "sources": ["llm"], "note": "", "role": "studied"}]}
+    v = D.to_v3(r)
+    hosts = [o for o in v["organisms"]["taxa"] if o["type"] == "host"]
+    grp = [o for o in hosts if o["level"] == "group"]
+    assert [o["name"] for o in grp] == ["humans"] and grp[0]["label_en"] == "patients"
+    det = D.paper_row(v)["host_detail"]
+    assert det == "cattle: Bos indicus (Nelore cattle) | humans: group word only"
+    B = D.build_long([v])
+    assert {"org_basis", "org_label_en"} <= set(B["paper_organisms"].columns)
