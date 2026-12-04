@@ -350,6 +350,12 @@ def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
     t = a["term"].str.strip()
     fam_hit = t.map(lambda x: any(rx.fullmatch(x) for rx in fam))
     a = a[~(fam_hit & a["facet"].isin(["ignore", "stage", "molecule", "place"]))]
+    kk = a["term"].map(_key)
+    letters = kk.str.replace(" ", "", regex=False).str.len()
+    a = a[~((letters <= 1) & ~kk.map(lambda x: bool(_CJK.search(x))))]          # "I", "R.", "H.": never a name
+    kk = a["term"].map(_key)
+    a = a[~(a["facet"].eq("ignore") & ~kk.str.contains(" ") & (kk.str.len() <= 4)
+            & ~kk.map(lambda x: bool(_CJK.search(x))))]                           # "Rh.", "LST": too short to ignore
     mic = a["facet"].eq("other_organisms") & a["kind"].isin(_MICROBE_KINDS)
     a.loc[mic, ["facet", "kind"]] = ["pathogens", ""]
     a.loc[a["facet"].eq("tick_taxa"), "kind"] = ""
@@ -375,9 +381,13 @@ def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for r in add.itertuples():
         hit = by_name.loc[r.name] if r.name in by_name.index else None
-        rows.append({"key": _key(r.term), "name": r.term,
+        k = _key(r.term)
+        short = (" " not in k and len(k) <= 4 and not _CJK.search(k)    # "Ir", "BDT", "Man": per-paper acronyms
+                 or (r.level == "unspecified" and r.facet in ("pathogens", "hosts")))   # "RNA virus", "febrile patients"
+        rows.append({"key": k, "name": r.term,
                      "taxid": int(r.taxid) if str(r.taxid).isdigit() else (int(hit["taxid"]) if hit is not None else None),
-                     "facet": r.facet, "cls": "curated", "rank": r.level or (hit["rank"] if hit is not None else ""),
+                     "facet": r.facet, "cls": "curated_short" if short else "curated",
+                     "rank": r.level or (hit["rank"] if hit is not None else ""),
                      "level": r.level or (hit["level"] if hit is not None else "species"),
                      "accepted": r.name, "display": r.name,
                      "genus": (hit["genus"] if hit is not None else (r.name.split()[0] if r.name else "")),
@@ -494,9 +504,12 @@ class Resolver:
                                                 and not written[:1].isupper()
                                                 and not (n >= 2 and c["facet"] != "hosts"))]
                 ok = [c for c in ok if not (c["cls"] == "acronym" and written != c["name"])]
+                # short curated terms come from one paper's own acronyms ("Ir", "BDT", "H."): only for a name given
+                # alone (an LLM name), never matched in free text
+                ok = [c for c in ok if not (c["cls"] == "curated_short" and not (standalone and len(toks) == n))]
                 ok = [c for c in ok if not (c["facet"] in ("hosts", "other_organisms") and n == 1
                                             and not c["host_group"].startswith("biocontrol")
-                                            and c["cls"] != "curated"
+                                            and c["cls"] not in ("curated", "curated_short")
                                             and not (standalone and len(toks) == 1 and written[:1].isupper())
                                             and c["cls"] != "common name"
                                             and c["cls"] != "genbank common name"
@@ -520,7 +533,7 @@ class Resolver:
                     and written.lower() in ("human", "humans", "animal", "animals", "veterinary"):
                 i += n
                 continue                       # "human pathogens", "human health": not a host studied
-            ok.sort(key=lambda c: (c["cls"] != "curated", c["cls"] != "scientific name", c["facet"] != "tick_taxa"))
+            ok.sort(key=lambda c: (not c["cls"].startswith("curated"), c["cls"] != "scientific name", c["facet"] != "tick_taxa"))
             e = ok[0]
             method = {"scientific name": "scientific", "synonym": "synonym", "equivalent name": "synonym",
                       "acronym": "acronym"}.get(e["cls"], "common_name")

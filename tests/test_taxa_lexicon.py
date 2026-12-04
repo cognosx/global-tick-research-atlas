@@ -82,3 +82,18 @@ def test_tidy_reviewed_wins_and_tick_family_words():
         {"term": "ARGASIDEA", "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "", "note": "LLM: group_word (no organism to keep)"}])
     t = T.tidy_additions(a)
     assert list(t["facet"]) == ["tick_taxa"]
+
+
+def test_short_curated_terms_only_for_names_given_alone(tmp_path):
+    import pandas as pd
+    from gtra import taxa_lexicon as T
+    f = tmp_path / "a.csv"
+    pd.DataFrame([
+        {"term": "Ir", "facet": "tick_taxa", "name": "Ixodes ricinus", "level": "species", "kind": "", "taxid": "", "note": "LLM"},
+        {"term": "H. spp.", "facet": "ignore", "name": "", "level": "", "kind": "", "taxid": "", "note": "LLM: group_word"},
+        {"term": "I", "facet": "tick_taxa", "name": "Ixodes", "level": "genus", "kind": "", "taxid": "", "note": "LLM"},
+    ]).to_csv(f, index=False)
+    R = T.Resolver(LEX, additions=[f])
+    assert [m["name"] for m in R.resolve_name("Ir")] == ["Ixodes ricinus"]
+    free = [m for m in R.resolve("I found Ir here", "") if m["facet"] == "tick_taxa"]
+    assert not free                                   # "I" dropped, "Ir" not matched in free text

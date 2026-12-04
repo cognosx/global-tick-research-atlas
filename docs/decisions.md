@@ -250,3 +250,15 @@ Every threshold and scope choice, with date and reason. Newest first.
 - Notebook 07 runs top to bottom ("Run all"): 7 records (first pass) -> 8 names step -> 8b apply decisions ->
   8c records rebuilt with the decisions (`E.write_records`) -> 9 layers -> 10 checks. Cell 8 keeps the decisions
   typed earlier in names_to_review_full.xlsx (never erased by a rerun). `RUN_LLM = False` keeps Run all free.
+
+## 2026-12-03 · Full run, second pass (Run all) — short curated terms
+
+- Second full pass applied ~5,600 automatic name decisions: unconfirmed names 12,102 -> 3,285; organisms table
+  146,893 -> 168,653 rows. But distinct confirmed tick taxa fell 985 -> 665 and some species lost papers
+  (H. marginatum -121, H. anatolicum -111, R. turanicus -78, I. hexagonus -60): the names step had stored one paper's
+  abbreviations as global terms — "H." / "H. spp." as ignore (blocked every "H. marginatum"), "R." / "I" as ticks,
+  "Man" / "Doe" as hosts, "CNS", "NOD", "HIV" as pathogens — and they matched in every abstract.
+- Fix: curated terms of one token ≤ 4 characters, and pathogen/host group words (level unspecified), are used only for
+  a name given alone (an LLM name, `resolve_name`), never in free text; 1-letter terms are dropped; short ignores
+  ("Rh.", "LST") are dropped. Pilot check after the fix: tick species 66.9 %, pathogen 33.4 %, host species 40.1 %
+  (same as before the full run).
