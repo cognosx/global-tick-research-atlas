@@ -210,6 +210,40 @@ class Store:
         elif have:
             r["status"] = "partial"
 
+    def verify(self, verbose: bool = True) -> int:
+        """Drop manifest paths whose file is missing (e.g. Colab disconnected between a download and its copy
+        to Drive). Lists the store folders once, so it is fast even for tens of thousands of files."""
+        present = set()
+        for fmt in FORMATS:
+            base = self.root / "files" / fmt
+            if base.is_dir():
+                for sub in os.scandir(base):
+                    if sub.is_dir():
+                        present.update(f"files/{fmt}/{sub.name}/{e.name}" for e in os.scandir(sub.path))
+        if self.stage and (self.stage / "files").is_dir():
+            for p in (self.stage / "files").rglob("*"):
+                if p.is_file():
+                    present.add(str(p.relative_to(self.stage)))
+        lost = 0
+        with self.lock:
+            for w, r in self.rows.items():
+                changed = False
+                for fmt in FORMATS:
+                    rel = S(r.get(f"path_{fmt}"))
+                    if rel and rel not in present:
+                        r[f"path_{fmt}"], r[f"source_{fmt}"] = None, None
+                        lost += 1
+                        changed = True
+                if changed:
+                    r["status"] = "pending"
+                    self.refresh_status(w)
+        if verbose:
+            print(f"  [verify] {len(present):,} files in the store" + (f" | {lost:,} lost files: their works go back "
+                  "to 'pending'" if lost else " | every manifest entry has its file"))
+        if lost:
+            self.save()
+        return lost
+
     # ------------------------------------------------------------------ sync + logs
     def log(self, **rec):
         with self.lock:

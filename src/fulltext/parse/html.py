@@ -8,11 +8,14 @@ HTML full-text page -> Document.
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from ..util import S
 from . import taxonomy as TX
 from .model import document, section
+
+logging.getLogger("trafilatura").setLevel(logging.ERROR)      # "discarding data: None" is harmless noise
 
 
 def _meta(soup, *names):

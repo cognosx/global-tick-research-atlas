@@ -105,6 +105,7 @@ def _merge_tiny(secs, min_chars: int = 80):
 def parse(content: bytes, work_id: str = "") -> dict | None:
     try:
         import pymupdf as fitz
+        fitz.TOOLS.mupdf_display_errors(False)        # broken colour profiles etc.: harmless, very noisy
     except ImportError:
         import fitz
     try:

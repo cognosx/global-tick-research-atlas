@@ -67,6 +67,7 @@ def openalex(client: Client, rows: list[dict], api_key: str = "", mailto: str = 
         best = w.get("best_oa_location") or {}
         return {"openalex": norm_openalex(w.get("id")), "doi": norm_doi(w.get("doi")),
                 "pmid": norm_pmid(ids.get("pmid")), "pmcid": norm_pmcid(ids.get("pmcid")),
+                "pmcid_raw": S(ids.get("pmcid")), "schema": 2,
                 "title": S(w.get("title")), "year": w.get("publication_year"), "type": S(w.get("type")),
                 "language": S(w.get("language")), "is_oa": bool(oa.get("is_oa")),
                 "oa_status": S(oa.get("oa_status")), "license": S(best.get("license")),
@@ -278,8 +279,13 @@ def resolve(store, client: Client, services, mailto: str, keys: dict | None = No
         return {"work_id": w, "doi": S(r.get("doi")), "pmid": S(r.get("pmid")), "pmcid": S(r.get("pmcid")),
                 "openalex": norm_openalex(w)}
 
+    def stale(service, v):
+        # OpenAlex answers cached before 2026-12-04 lost PMCIDs written as .../pmc/articles/123: ask again once
+        return service == "openalex" and isinstance(v, dict) and v and v.get("schema") != 2
+
     def todo(service):
-        return [row(w) for w in wids if (cache.get(w) or {}).get(service) is None]
+        return [row(w) for w in wids if (cache.get(w) or {}).get(service) is None
+                or stale(service, (cache.get(w) or {}).get(service))]
 
     def put(service, w, val):
         cache.setdefault(w, {s: None for s in SERVICES})[service] = val

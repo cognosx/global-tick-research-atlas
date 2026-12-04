@@ -146,3 +146,16 @@ def test_publisher_jats_candidates():
     assert c[0]["source"] == "publisher_jats" and "plosone/article/file?id=10.1371/journal.pntd.0003779" in c[0]["url"]
     c = R.candidates({"doi": "10.3897/zookeys.569.7221"}, {}, "fast")
     assert c[0]["url"] == "https://zookeys.pensoft.net/article/7221/download/xml/"
+
+
+def test_pmcid_from_openalex_url_and_store_verify(tmp_path):
+    assert norm_pmcid("https://www.ncbi.nlm.nih.gov/pmc/articles/7900554") == "PMC7900554"
+    assert norm_pmcid("https://pmc.ncbi.nlm.nih.gov/articles/PMC55/pdf/") == "PMC55"
+    assert norm_pmcid("https://doi.org/10.1/123") == ""
+    st = Store(tmp_path / "s", stage=None)
+    st.register(pd.DataFrame([{"work_id": "W1", "title": TITLE}, {"work_id": "W2", "title": TITLE}]))
+    st.put("W1", "jats", JATS, "test")
+    st.put("W2", "jats", JATS, "test")
+    (tmp_path / "s" / st.rel("W2", "jats")).unlink()             # lost before reaching Drive
+    assert st.verify(verbose=False) == 1
+    assert st.get("W1")["status"] == "ok" and st.get("W2")["status"] == "pending" and not st.has("W2", "jats")

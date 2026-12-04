@@ -326,3 +326,13 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   Small gain (6 PLOS + 9 Pensoft works lacked XML) because these journals already deposit in PMC.
 - Notebook 08 cell 4 runs the legacy import once and writes `legacy_import_done.json`; an import done before the
   marker existed is detected from the manifest. FORCE_LEGACY = True to run it again.
+
+## 2026-12-04 · Full text: OpenAlex PMCIDs fixed, quieter logs, store check after disconnects
+- Bug: OpenAlex writes PMCIDs as https://www.ncbi.nlm.nih.gov/pmc/articles/7900554 (no "PMC"); norm_pmcid rejected
+  that form, so every OpenAlex PMCID was lost (the run still had 7,571 from Europe PMC). Fixed; OpenAlex answers
+  cached with the old rule are asked again once (cache schema 2). Works that gain a PMCID get the PMC XML upgrade.
+- MuPDF colour-profile errors and trafilatura "discarding data: None" warnings silenced (harmless).
+- Store.verify() (notebook 08 cell 3): manifest paths whose file is missing on Drive go back to 'pending'.
+- Legacy import of the first run checked on Drive: XML files are copies (same size) in files/jats/<xx>/; old folders
+  untouched. 28,251 legacy files were duplicates ("already_have"), 1,840 rejected by the checks (abstract pages 1,050,
+  paywall pages 365, wrong paper 176, one-page stubs 169, bot pages 52, XML without body 23, unknown 7).

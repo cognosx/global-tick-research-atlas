@@ -103,6 +103,7 @@ CLIENT = Client(MAILTO, user_agent=f"sos-fulltext/{fulltext.__version__} ({PROJE
 set_ncbi_key(bool(KEYS.get("NCBI_API_KEY")))
 works = load_works()
 STORE.register(works)
+STORE.verify()          # after a Colab disconnect: works whose file never reached Drive go back to 'pending'
 STORE.save()
 m = STORE.frame()
 print(f"{len(works):,} works | in the store: {len(m):,} | ids: DOI {m.doi.notna().mean():.0%}, "

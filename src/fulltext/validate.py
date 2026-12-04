@@ -14,6 +14,7 @@ Only "mismatch" rejects the file ("wrong_doc"); "uncertain" is kept and flagged 
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from .util import S, identity
@@ -28,6 +29,8 @@ _CHALLENGE = re.compile(r"(just a moment|checking your browser|enable javascript
                         r"are you a robot|access denied|request unsuccessful|cf-browser-verification)", re.I)
 _HEADINGS = re.compile(r"\b(introduction|background|methods?|materials and methods|results|discussion|"
                        r"conclusions?|references|acknowledg)", re.I)
+
+logging.getLogger("trafilatura").setLevel(logging.ERROR)      # "discarding data: None" is harmless noise
 
 
 def _verdict(ok, reason="", **kw):
@@ -64,6 +67,7 @@ def pdf(content: bytes, title: str = "", doi: str = "") -> dict:
         return _verdict(False, "not_pdf")
     try:
         import pymupdf as fitz
+        fitz.TOOLS.mupdf_display_errors(False)        # broken colour profiles etc.: harmless, very noisy
     except ImportError:
         # cannot look inside: accept a non-trivial PDF, flag it unchecked
         return _verdict(len(content) > 20_000, "" if len(content) > 20_000 else "pdf_too_small",

@@ -34,7 +34,13 @@ def norm_pmid(x) -> str:
 
 def norm_pmcid(x) -> str:
     s = S(x).upper().replace("PMCID:", "").strip()
-    s = re.sub(r"^HTTPS?://.*?/(PMC\d+).*$", r"\1", s)
+    if s.startswith("HTTP"):
+        # .../PMC123/... anywhere, or OpenAlex style https://www.ncbi.nlm.nih.gov/pmc/articles/123 (no prefix);
+        # only NCBI / Europe PMC links count, never a DOI or publisher URL
+        if not re.match(r"^HTTPS?://([A-Z0-9.-]*\.)?(NCBI\.NLM\.NIH\.GOV|EUROPEPMC\.ORG)/", s):
+            return ""
+        m = re.search(r"/(PMC\d+)(?=[/?#]|$)", s) or re.search(r"/ARTICLES/(\d+)(?=[/?#]|$)", s)
+        s = (m.group(1) if m else "")
     if s.isdigit():
         s = "PMC" + s
     return s if re.fullmatch(r"PMC\d+", s) else ""
