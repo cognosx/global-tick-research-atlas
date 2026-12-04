@@ -39,6 +39,29 @@ from . import tei as P_TEI
 from .model import PARSER_VERSION, quality
 
 TABLES = ("documents", "sections", "references", "objects")
+_NUMERIC = ("q_score", "body_chars", "other_share", "n_sections", "n_references", "n_tables", "n_figures", "order",
+            "level", "n_chars", "n_words", "year")
+
+
+def _tidy(df: pd.DataFrame) -> pd.DataFrame:
+    """One type per column in every part file: flags as nullable booleans, counts as numbers, the rest text.
+    (A part holding a 'none' row gets NaN in its flags, which pandas then stores as text: parts stopped merging.)"""
+    df = df.copy()
+    for c in df.columns:
+        if c.startswith("has_") or c == "inherited":
+            def flag(v):
+                if v is None or v is pd.NA or (isinstance(v, float) and v != v):
+                    return None
+                if isinstance(v, (bool,)) or type(v).__name__ == "bool_":
+                    return bool(v)
+                t = str(v).strip().lower()
+                return None if t in ("", "<na>", "nan", "none") else t in ("true", "1")
+            df[c] = df[c].astype(object).map(flag).astype("boolean")
+        elif c in _NUMERIC:
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        elif df[c].dtype == object or str(df[c].dtype) == "string":
+            df[c] = df[c].astype("string")
+    return df
 
 
 def parse_work(store, w: str, grobid_url: str | None = None, strategy: str = "first_good", min_q: float = 0.6,
@@ -168,9 +191,7 @@ def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: i
                 tabs[t].extend(rows)
         for t, rows in tabs.items():
             if rows:
-                df = pd.DataFrame(rows)
-                obj = [c for c in df.columns if df[c].dtype == object]
-                df[obj] = df[obj].astype("string")
+                df = _tidy(pd.DataFrame(rows))
                 df.to_parquet(out / "parts" / f"{t}_{run_id}_{i // chunk:05d}.parquet", index=False)
         store.sync(verbose=False)
         if verbose:
@@ -186,7 +207,7 @@ def consolidate(out_dir, verbose: bool = True) -> dict:
     res = {}
     docs = []
     for f in sorted((out / "parts").glob("documents_*.parquet")):
-        d = pd.read_parquet(f)
+        d = _tidy(pd.read_parquet(f))
         d["_part"] = f.name
         docs.append(d)
     if not docs:
@@ -198,13 +219,13 @@ def consolidate(out_dir, verbose: bool = True) -> dict:
     for t in TABLES[1:]:
         frames = []
         for f in sorted((out / "parts").glob(f"{t}_*.parquet")):
-            x = pd.read_parquet(f)
+            x = _tidy(pd.read_parquet(f))
             suffix = f.name.replace(f"{t}_", "")
             x = x[x.work_id.map(keep_parts).eq(suffix)]          # only the latest parse of each work
             frames.append(x)
         res[t] = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     for t, df in res.items():
-        df.to_parquet(out / f"{t}.parquet", index=False)
+        _tidy(df).to_parquet(out / f"{t}.parquet", index=False)
     if verbose:
         print("  tables: " + " | ".join(f"{t} {len(df):,}" for t, df in res.items()))
     return res

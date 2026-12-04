@@ -398,3 +398,9 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   sections from the best-scoring split and references, tables, funders and keywords from whichever parser found
   most (column `borrowed`).
 - Russian and Chinese section headings added to the taxonomy (CyberLeninka alone gives 424 works).
+
+## 2026-12-04 · Notebook 10: part files merge again (one type per column)
+- First GROBID run: 6,333 PDFs split in 50 min (GROBID 0.9.1 built in 4.3 min). The final merge failed
+  (ArrowTypeError on has_introduction): a part holding a 'none' row had its flags stored as text, the others as
+  booleans. Parts and merged tables now go through one tidy step (flags nullable boolean, counts numeric, rest text),
+  also when reading old parts, so rerunning cell 4 merges what is already split without parsing again.

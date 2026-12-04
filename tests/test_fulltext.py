@@ -209,3 +209,19 @@ def test_taxonomy_russian_chinese():
     assert TX.classify("Результаты и обсуждение") == "results_discussion"
     assert TX.classify("材料与方法") == "methods"
     assert TX.classify("参考文献") == "references"
+
+
+def test_consolidate_mixed_part_types(tmp_path):
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    a = pd.DataFrame({"work_id": ["W1"], "parser": ["jats"], "parser_version": ["1.0"], "has_introduction": [True],
+                      "q_score": [0.9]})
+    b = pd.DataFrame({"work_id": ["W2", "W3"], "parser": ["pymupdf", "none"], "parser_version": ["1.0", "1.0"],
+                      "has_introduction": [False, None], "q_score": [0.5, 0.0]})
+    b["has_introduction"] = b.has_introduction.astype(object).astype("string")     # how the old code stored it
+    a.to_parquet(parts / "documents_1_00000.parquet")
+    b.to_parquet(parts / "documents_1_00001.parquet")
+    res = SP.consolidate(tmp_path, verbose=False)
+    d = pd.read_parquet(tmp_path / "documents.parquet").set_index("work_id")
+    assert d.loc["W1", "has_introduction"] == True and d.loc["W2", "has_introduction"] == False   # noqa: E712
+    assert pd.isna(d.loc["W3", "has_introduction"]) and len(res["documents"]) == 3
