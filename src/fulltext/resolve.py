@@ -12,6 +12,9 @@ Lookups (each cached in <store>/ids.parquet, so a rerun does not ask again unles
     core        one call per DOI (needs CORE_API_KEY): repository copies
     epmc        Europe PMC search, 50 DOIs / PMIDs per query: PMCID, PMID, OA flag, open PDF links
                 (the NCBI converter can refuse scripted clients; Europe PMC then does its job)
+    pmclink     NCBI E-utilities elink pubmed -> pmc, 50 PMIDs per call: PMCIDs the others missed
+    title       Europe PMC title search (near-exact title + year) for works with no DOI and no PMID;
+                gives PMID / PMCID / DOI (max mode)
 
 Candidates are ranked so that the best format is tried first and a work stops as soon as it has one:
     PMC / Europe PMC / bioRxiv JATS  <  published PDF  <  accepted PDF  <  preprint PDF  <  landing page
@@ -27,7 +30,7 @@ import pandas as pd
 from .net import Client
 from .util import S, host_of, norm_doi, norm_openalex, norm_pmcid, norm_pmid, now_iso
 
-SERVICES = ["openalex", "idconv", "s2", "unpaywall", "crossref", "core", "epmc"]
+SERVICES = ["openalex", "idconv", "s2", "unpaywall", "crossref", "core", "epmc", "pmclink", "title"]
 
 
 def _chunks(xs, n):
@@ -110,6 +113,51 @@ def idconv(client: Client, rows: list[dict], mailto: str, api_key: str = "") -> 
                 out[wid] = {"pmcid": norm_pmcid(rec.get("pmcid")), "pmid": norm_pmid(rec.get("pmid")),
                             "doi": norm_doi(rec.get("doi"))}
     return out
+
+
+def pmclink(client: Client, rows: list[dict], api_key: str = "", size: int = 50) -> dict[str, dict]:
+    """PMID -> PMCID through NCBI E-utilities (elink pubmed -> pmc), 50 PMIDs per call, one linkset per PMID.
+    Catches PMC records that OpenAlex and Europe PMC did not link (about 2% of PMIDs without a PMCID)."""
+    out = {}
+    ask = {r["pmid"]: r["work_id"] for r in rows if r.get("pmid") and not r.get("pmcid")}
+    for ch in _chunks(ask, size):
+        data = [("dbfrom", "pubmed"), ("db", "pmc"), ("linkname", "pubmed_pmc"), ("retmode", "json"),
+                ("tool", "sos-fulltext")] + [("id", p) for p in ch] + ([("api_key", api_key)] if api_key else [])
+        r = client.post("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi", data=data, timeout=120)
+        if not r.ok:
+            continue
+        try:
+            sets = r.json().get("linksets", [])
+        except Exception:
+            continue
+        for p in ch:
+            out[ask[p]] = {}
+        for l in sets:
+            dbs = l.get("linksetdbs") or []
+            ids = l.get("ids") or []
+            if ids and dbs and dbs[0].get("links"):
+                out[ask.get(str(ids[0]), "")] = {"pmcid": norm_pmcid(dbs[0]["links"][0])}
+    out.pop("", None)
+    return out
+
+
+def title_search(client: Client, row: dict) -> dict | None:
+    """Europe PMC title search for works with neither DOI nor PMID; accepted only on a near-exact title match."""
+    from .util import title_match
+    t = re.sub(r'["\[\]():;]', " ", S(row.get("title")))[:180].strip()
+    if len(t.split()) < 5:
+        return {}
+    r = client.get("https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+                   params={"query": f'TITLE:"{t}"', "format": "json", "pageSize": 3, "resultType": "lite"},
+                   tries=2, timeout=60)
+    if not r.ok:
+        return None
+    for h in r.json().get("resultList", {}).get("result", []):
+        tm = title_match(row.get("title"), S(h.get("title")))
+        yr_ok = not row.get("year") or not h.get("pubYear") or abs(int(row["year"]) - int(h["pubYear"])) <= 1
+        if tm is not None and tm >= 0.9 and yr_ok:
+            return {"pmcid": norm_pmcid(h.get("pmcid")), "pmid": norm_pmid(h.get("pmid")), "doi": norm_doi(h.get("doi"))}
+    return {}
 
 
 def s2(client: Client, rows: list[dict], api_key: str = "") -> dict[str, dict]:
@@ -263,6 +311,15 @@ def resolve(store, client: Client, services, mailto: str, keys: dict | None = No
         if verbose:
             print(f"  epmc       {sum(bool(v.get('pmcid')) for v in got.values()):,} PMCIDs, "
                   f"{sum(bool(v.get('pdf_urls')) for v in got.values()):,} open PDF links for {len(rows):,} works")
+    if "pmclink" in services:
+        rows = [row(r["work_id"]) for r in todo("pmclink")]
+        rows = [r for r in rows if r["pmid"] and not r["pmcid"]]
+        got = pmclink(client, rows, keys.get("NCBI_API_KEY", ""))
+        for w, v in got.items():
+            put("pmclink", w, v)
+        _fill_ids(store, {w: v for w, v in got.items() if v})
+        if verbose:
+            print(f"  pmclink    {sum(bool(v) for v in got.values()):,} more PMCIDs from {len(rows):,} PMIDs (NCBI elink)")
     if "s2" in services:
         rows = [r for r in todo("s2") if r["doi"]]
         got = s2(client, rows, keys.get("S2_API_KEY", ""))
@@ -294,6 +351,12 @@ def resolve(store, client: Client, services, mailto: str, keys: dict | None = No
         per_work("crossref", lambda r: crossref(client, r["doi"], mailto), lambda r: bool(r["doi"]))
     if "core" in services and keys.get("CORE_API_KEY"):
         per_work("core", lambda r: core(client, r["doi"], keys["CORE_API_KEY"]), lambda r: bool(r["doi"]))
+
+    if "title" in services:
+        per_work("title", lambda r: title_search(client, {**row(r["work_id"]), "title": store.get(r["work_id"]).get("title"),
+                                                          "year": store.get(r["work_id"]).get("year")}),
+                 lambda r: not r["doi"] and not r["pmid"] and not store.get(r["work_id"]).get("pmcid"))
+        _fill_ids(store, {w: c["title"] for w, c in cache.items() if (c.get("title") or {})})
 
     df = pd.DataFrame([{"work_id": w, **{s: json.dumps(v) if v is not None else None for s, v in d.items()}}
                        for w, d in cache.items()])
@@ -379,6 +442,13 @@ def candidates(w: dict, cache: dict, mode: str = "balanced") -> list[dict]:
         c.append({"source": "epmc_jats", "url": pmcid, "kind": "jats", "rank": 1})
     if doi.startswith("10.1101/"):
         c.append({"source": "biorxiv_jats", "url": doi, "kind": "jats", "rank": 2})
+    if doi.startswith("10.1371/journal."):              # PLOS: JATS for every journal through the plosone path
+        c.append({"source": "publisher_jats", "url": f"https://journals.plos.org/plosone/article/file?id={doi}"
+                  "&type=manuscript", "kind": "jats", "rank": 3})
+    pm = re.match(r"10\.3897/([a-z]+)\.\d+\.e?(\d+)$", doi)
+    if pm:                                               # Pensoft (ZooKeys, Parasite journals...): TaxPub/JATS
+        c.append({"source": "publisher_jats", "url": f"https://{pm.group(1)}.pensoft.net/article/{pm.group(2)}"
+                  "/download/xml/", "kind": "jats", "rank": 3})
     m = re.search(r"10\.48550/arxiv\.(.+)$", doi)
     if m:
         c.append({"source": "arxiv_pdf", "url": f"https://arxiv.org/pdf/{m.group(1)}", "kind": "pdf", "rank": 9})

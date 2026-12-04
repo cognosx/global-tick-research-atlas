@@ -10,7 +10,8 @@
 #    against the title) and copied into the store, so nothing already downloaded is fetched again.
 # 2. **Lookups in batches**: OpenAlex (50 works per call), NCBI ID converter (200 per call), Semantic Scholar
 #    (500 per call), then Unpaywall and Europe PMC per DOI. Cached in `ids.parquet`.
-# 3. **JATS lane**: PMC in batches of 100 articles per request, then Europe PMC, then bioRxiv. Best structure.
+# 3. **JATS lane**: PMC in batches of 100 articles per request, then Europe PMC, bioRxiv, and the publishers
+#    that serve XML directly (PLOS, Pensoft). Best structure.
 # 4. **Web lane**: ranked links per work (published PDF > accepted > preprint > landing page), 16 works in
 #    parallel, at most 2 requests at a time per website, stops at the first valid PDF.
 # 
@@ -92,8 +93,8 @@ MODE        = "balanced"   # fast | balanced | max   (speed <-> coverage; see th
 WORKERS     = 16           # parallel works; each website still gets at most 2 requests at a time
 MAX_MINUTES = 240          # time budget for one session; rerun the notebook to continue
 LOOKUPS     = {"fast": ["openalex", "idconv", "epmc", "s2"],
-               "balanced": ["openalex", "idconv", "epmc", "s2", "unpaywall"],
-               "max": ["openalex", "idconv", "epmc", "s2", "unpaywall", "crossref", "core"]}[MODE]
+               "balanced": ["openalex", "idconv", "epmc", "pmclink", "s2", "unpaywall"],
+               "max": ["openalex", "idconv", "epmc", "pmclink", "title", "s2", "unpaywall", "crossref", "core"]}[MODE]
 
 # %%
 # 3 · The store and the works
@@ -109,9 +110,19 @@ print(f"{len(works):,} works | in the store: {len(m):,} | ids: DOI {m.doi.notna(
 print(m.status.value_counts().to_string())
 
 # %%
-# 4 · Import the old harvests (safe to rerun: files already in the store are skipped)
-DO_LEGACY = True
-if DO_LEGACY and LEGACY_DIRS:
+# 4 · Import the old harvests. Runs once: afterwards a marker file makes this cell skip itself
+#     (the import reads ~11,000 files from Drive, about 3 hours). FORCE_LEGACY = True to run it again,
+#     e.g. after adding a new old folder to LEGACY_DIRS; files already in the store are never copied twice.
+FORCE_LEGACY = False
+MARK = STORE_DIR / "legacy_import_done.json"
+_m = STORE.frame()
+_n_leg = int(sum(_m[f"source_{f}"].astype("string").fillna("").str.startswith("legacy").sum()
+                 for f in ("jats", "pdf", "html", "legacy_sections")))
+if not MARK.exists() and _n_leg and not FORCE_LEGACY:      # imported before this marker existed
+    MARK.write_text(json.dumps({"done": "before marker", "files_imported": _n_leg}))
+if MARK.exists() and not FORCE_LEGACY:
+    print("old harvests already imported:", json.loads(MARK.read_text()))
+elif LEGACY_DIRS:
     t = time.time()
     files = LG.scan(LEGACY_DIRS)
     olds = LG.old_manifests(LEGACY_DIRS)
@@ -121,10 +132,15 @@ if DO_LEGACY and LEGACY_DIRS:
     print(f"legacy import: {(time.time() - t) / 60:.1f} min")
     if len(verdicts):
         display(verdicts.groupby(["origin", "kind", "verdict"]).size().unstack(fill_value=0))
+    MARK.write_text(json.dumps({"done": time.strftime("%Y-%m-%d %H:%M"), "folders": [str(d) for d in LEGACY_DIRS],
+                                "matched_ids": len(xwalk), "files_imported": int((verdicts.verdict == "imported").sum())
+                                if len(verdicts) else 0}))
 print(STORE.frame().status.value_counts().to_string())
 
 # %%
-# 5 · Lookups: identifiers and open-access locations (batched, cached in ids.parquet; 5-30 min the first time)
+# 5 · Lookups: identifiers and open-access locations (batched, cached in ids.parquet; 5-30 min the first time).
+#     Only services not asked yet run again (a new service added to LOOKUPS runs alone). PMCIDs come from
+#     OpenAlex, Europe PMC (by DOI / PMID), NCBI elink (by PMID) and, in max mode, a title search.
 REFRESH_LOOKUPS = False     # True to ask the services again (e.g. months later: new OA copies appear)
 ids = R.resolve(STORE, CLIENT, LOOKUPS, MAILTO, KEYS, refresh=REFRESH_LOOKUPS, workers=8)
 STORE.save()

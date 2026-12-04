@@ -24,6 +24,7 @@ for the rest of the run, so one blocking publisher cannot eat hours.
 from __future__ import annotations
 
 import collections
+import re
 import shutil
 import threading
 import time
@@ -87,7 +88,9 @@ class Harvester:
                 continue
             if self._due(r):
                 out.append(w)
-            elif self.upgrade and S(r.get("pmcid")) and not self.s.has(w, "jats") and "pmc_jats" not in S(r.get("tried")):
+            elif self.upgrade and not self.s.has(w, "jats") and (
+                    (S(r.get("pmcid")) and "pmc_jats" not in S(r.get("tried"))) or
+                    (re.match(r"10\.(1371/journal|3897/)", S(r.get("doi"))) and "publisher_jats" not in S(r.get("tried")))):
                 out.append(w)
         return out
 
@@ -155,8 +158,6 @@ class Harvester:
     # ------------------------------------------------------------------ lane 1: JATS
     def jats_lane(self, ids: list[str]):
         need = [w for w in ids if S(self.s.get(w).get("pmcid")) and not self.s.has(w, "jats")]
-        if not need:
-            return
         t0 = time.time()
         key = self.keys.get("NCBI_API_KEY", "")
         batches = [need[i:i + 100] for i in range(0, len(need), 100)]
@@ -201,9 +202,26 @@ class Harvester:
         with ThreadPoolExecutor(2) as ex:
             list(ex.map(do_bx, pre))
         n3 = sum(self.s.has(w, "jats") for w in pre)
+        pub = [(w, c) for w in ids if not self.s.has(w, "jats")
+               for c in candidates(self.s.get(w), self.cache.get(w) or {}, self.mode) if c["source"] == "publisher_jats"]
+
+        def do_pub(wc):
+            w, c = wc
+            docs, resp = SRC.web(self.c, c["url"], "jats")
+            self.s.add_tried(w, "publisher_jats")
+            why = resp.status if not docs else "not_jats"
+            for kind, content, note in docs:
+                if kind == "jats":
+                    ok, why = self._accept(w, kind, content, f"publisher_jats:{host_of(c['url'])}")
+            self._log(w, "publisher_jats", c["url"], resp, why, "jats")
+
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(do_pub, pub))
+        n4 = sum(self.s.has(w, "jats") for w, _ in pub)
         self.s.sync(verbose=False)
         if self.verbose:
-            print(f"  JATS lane: PMC {n1:,} + Europe PMC {n2:,} + bioRxiv {n3:,} of {len(need) + len(pre):,} tried "
+            print(f"  JATS lane: PMC {n1:,} + Europe PMC {n2:,} + bioRxiv {n3:,} + publishers {n4:,} "
+                  f"of {len(need) + len(pre) + len(pub):,} tried "
                   f"| {(time.time() - t0) / 60:.1f} min")
 
     # ------------------------------------------------------------------ lane 2: web

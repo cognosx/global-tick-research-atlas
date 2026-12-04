@@ -139,3 +139,10 @@ def test_store_legacy_and_split(tmp_path):
     d = CV.joined(st.frame(), None)
     assert d.covered.sum() == 1
     assert CV.publisher_of("10.1016/j.x") == "Elsevier"
+
+
+def test_publisher_jats_candidates():
+    c = R.candidates({"doi": "10.1371/journal.pntd.0003779"}, {}, "fast")
+    assert c[0]["source"] == "publisher_jats" and "plosone/article/file?id=10.1371/journal.pntd.0003779" in c[0]["url"]
+    c = R.candidates({"doi": "10.3897/zookeys.569.7221"}, {}, "fast")
+    assert c[0]["url"] == "https://zookeys.pensoft.net/article/7221/download/xml/"

@@ -312,3 +312,17 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   > PyMuPDF layout parser > HTML > old JSON; subsections inherit their parent's label.
 - Live test (40 random included papers, balanced then max): 19 full texts (7 JATS, 11 PDF, 1 HTML), all identity
   checks passed; failures were closed-access papers, bot checks and login walls.
+
+## 2026-12-04 · Full text: first run checked; PMCID lookups widened; publisher XML; one-time legacy import
+- First real run: old folders imported for 11,150 works (fulltext 9.4k files, fulltext2 1.4k, fulltext3 0.4k:
+  fulltext3 is almost a copy of fulltext, duplicates skipped). XML: 6,211 from old folders + 458 new from PMC;
+  PMC returned "no body" for 973 (publisher allows reading on PMC but not XML download). The session stopped after
+  1 h 50 of harvesting with 9,380 works pending (Colab disconnect, not the time budget).
+- PMCIDs cannot be computed from other ids: NCBI assigns them. They can only be looked up. Sources now: OpenAlex,
+  Europe PMC batch (DOI / PMID), NCBI elink pubmed -> pmc (new `pmclink`, 50 PMIDs per call; ~1.7% more of the
+  PMIDs still without one, i.e. ~190 works), Europe PMC title search for works with no DOI and no PMID (new `title`,
+  max mode only; 0 of 8 found in a test: these are mostly local journals outside PubMed).
+- Publisher JATS: PLOS (all journals through the plosone path) and Pensoft (ZooKeys etc.) in the JATS lane.
+  Small gain (6 PLOS + 9 Pensoft works lacked XML) because these journals already deposit in PMC.
+- Notebook 08 cell 4 runs the legacy import once and writes `legacy_import_done.json`; an import done before the
+  marker existed is detected from the manifest. FORCE_LEGACY = True to run it again.
