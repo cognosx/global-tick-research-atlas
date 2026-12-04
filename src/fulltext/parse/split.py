@@ -42,7 +42,7 @@ TABLES = ("documents", "sections", "references", "objects")
 
 
 def parse_work(store, w: str, grobid_url: str | None = None, strategy: str = "first_good", min_q: float = 0.6,
-               keep_tei: bool = True) -> tuple[dict | None, list[dict]]:
+               keep_tei: bool = True, grobid_token: str | None = None) -> tuple[dict | None, list[dict]]:
     tried, docs = [], []
 
     def take(doc, fmt):
@@ -67,7 +67,7 @@ def parse_work(store, w: str, grobid_url: str | None = None, strategy: str = "fi
     pdf = store.read(w, "pdf") if store.has(w, "pdf") else None
     tei = store.read(w, "tei") if store.has(w, "tei") else None
     if tei is None and pdf and grobid_url:
-        tei = P_TEI.grobid_pdf(pdf, grobid_url)
+        tei = P_TEI.grobid_pdf(pdf, grobid_url, token=grobid_token)
         if tei and keep_tei:
             store.put(w, "tei", tei, "grobid")
     if tei and take(safe(P_TEI.parse, tei), "tei"):
@@ -110,25 +110,30 @@ def _rows(doc: dict, tried: list[dict]) -> dict[str, list[dict]]:
     return {"documents": [d], "sections": secs, "references": refs, "objects": objs}
 
 
-def done_ids(out_dir) -> set[str]:
+def done_ids(out_dir, exclude_parsers=()) -> set[str]:
+    """Works already split with this parser version (latest part wins), minus those split by exclude_parsers."""
     parts = Path(out_dir) / "parts"
-    ids = set()
-    for f in parts.glob("documents_*.parquet"):
+    last = {}
+    for f in sorted(parts.glob("documents_*.parquet")):
         try:
-            df = pd.read_parquet(f, columns=["work_id", "parser_version"])
-            ids |= set(df.loc[df.parser_version == PARSER_VERSION, "work_id"])
+            df = pd.read_parquet(f, columns=["work_id", "parser_version", "parser"])
         except Exception:
-            pass
-    return ids
+            continue
+        for w, v, p in zip(df.work_id, df.parser_version, df.parser):
+            last[w] = (v, p)
+    return {w for w, (v, p) in last.items() if v == PARSER_VERSION and p not in set(exclude_parsers)}
 
 
 def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: int = 4, chunk: int = 500,
-        strategy: str = "first_good", min_q: float = 0.6, rerun: bool = False, verbose: bool = True) -> dict:
+        strategy: str = "first_good", min_q: float = 0.6, rerun: bool = False, verbose: bool = True,
+        grobid_token: str | None = None, redo_parsers: tuple = ()) -> dict:
+    """redo_parsers: works already split by one of these parsers are split again (e.g. ("pymupdf",) once a
+    GROBID server is available, to replace the PyMuPDF splits of PDFs by GROBID ones)."""
     out = Path(out_dir)
     (out / "parts").mkdir(parents=True, exist_ok=True)
     ids = list(work_ids) if work_ids is not None else list(store.rows)
     has_file = [w for w in ids if S(store.get(w).get("formats"))]
-    done = set() if rerun else done_ids(out)
+    done = set() if rerun else done_ids(out, exclude_parsers=redo_parsers)
     todo = [w for w in has_file if w not in done]
     if verbose:
         print(f"  {len(has_file):,} works with a file | {len(done & set(has_file)):,} already split | {len(todo):,} to do"
@@ -141,7 +146,7 @@ def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: i
 
         def one(w):
             try:
-                return parse_work(store, w, grobid_url, strategy, min_q)
+                return parse_work(store, w, grobid_url, strategy, min_q, grobid_token=grobid_token)
             except Exception as e:
                 return None, [{"parser": "error", "q_score": 0.0, "error": type(e).__name__}]
 

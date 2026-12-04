@@ -18,7 +18,7 @@ from .model import document, section
 NS = {"t": "http://www.tei-c.org/ns/1.0"}
 
 
-def grobid_pdf(pdf: bytes, url: str, timeout: int = 180, session=None) -> bytes | None:
+def grobid_pdf(pdf: bytes, url: str, timeout: int = 180, session=None, token: str | None = None) -> bytes | None:
     import requests
     s = session or requests
     try:
@@ -26,7 +26,8 @@ def grobid_pdf(pdf: bytes, url: str, timeout: int = 180, session=None) -> bytes 
                    files={"input": ("paper.pdf", pdf, "application/pdf")},
                    data={"consolidateHeader": "0", "consolidateCitations": "0", "includeRawCitations": "1",
                          "segmentSentences": "0", "teiCoordinates": ""},
-                   headers={"Accept": "application/xml"}, timeout=timeout)
+                   headers={"Accept": "application/xml", **({"Authorization": f"Bearer {token}"} if token else {})},
+                   timeout=timeout)
         return r.content if r.status_code == 200 and b"<TEI" in r.content[:3000] else None
     except Exception:
         return None

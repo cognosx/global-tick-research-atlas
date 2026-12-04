@@ -37,7 +37,7 @@ else:
     !git -C /content/gtra pull -q
 sys.path.insert(0, '/content/gtra/src')
 from gtra.secrets import load_keys
-KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL",
+KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL", "HF_TOKEN",
                   "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])
 import fulltext, fulltext.util, fulltext.net, fulltext.store, fulltext.validate, fulltext.resolve
 import fulltext.sources, fulltext.harvest, fulltext.legacy, fulltext.coverage, fulltext.rxiv_meca
@@ -89,23 +89,24 @@ LOOKUPS     = {"fast": ["openalex", "idconv", "epmc", "s2"],
                        "core"]}[MODE]
 
 # %%
-# 3 · GROBID (optional but recommended for PDFs). "local" = start one in this Colab (first time 10-15 min)
-USE_GROBID = "local"        # "local" | "secret" (your GROBID_URL) | "" (PyMuPDF only: fast, a bit less precise)
+# 3 · GROBID (recommended for PDFs). "auto": your GROBID_URL secret if it answers (a sleeping Hugging Face Space is
+#     woken; HF_TOKEN is sent for a private Space), else a server started in this Colab (Java 17 installed if
+#     needed; first time 10-15 min). "secret" | "local" | "off" (PyMuPDF only: fast, a bit less precise).
+USE_GROBID = "auto"
 from fulltext import grobid_server as GS
 importlib.reload(GS)
-GROBID = None
-if USE_GROBID == "local":
-    GROBID = GS.start_local()
-elif USE_GROBID == "secret" and GS.is_alive(KEYS.get("GROBID_URL")):
-    GROBID = KEYS["GROBID_URL"]
-print("GROBID:", GROBID or "not used")
+GROBID, GROBID_TOKEN = GS.connect(KEYS, USE_GROBID)
+print("GROBID:", GROBID or "not used: PDFs go to the PyMuPDF layout parser")
 
 # %%
 # 4 · Split (resumable; ~0.2 s per JATS/PDF without GROBID, 1-3 s per PDF with GROBID)
 STORE = Store(STORE_DIR, stage=STAGE_DIR)
 OUT = STORE_DIR / "parsed"
 STRATEGY = "first_good"      # or "best": run every parser the files allow and keep the best score (slower)
-T = SP.run(STORE, OUT, grobid_url=GROBID, workers=4 if GROBID else 2, chunk=500, strategy=STRATEGY)
+# with GROBID, PDFs that an earlier run split with PyMuPDF (no GROBID then) are split again with GROBID
+REDO = ("pymupdf",) if GROBID else ()
+T = SP.run(STORE, OUT, grobid_url=GROBID, grobid_token=GROBID_TOKEN, workers=4 if GROBID else 2, chunk=500,
+           strategy=STRATEGY, redo_parsers=REDO)
 
 # %%
 # 5 · How well did it split?

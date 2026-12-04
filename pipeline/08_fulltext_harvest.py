@@ -68,7 +68,7 @@ else:
     !git -C /content/gtra pull -q
 sys.path.insert(0, '/content/gtra/src')
 from gtra.secrets import load_keys
-KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL",
+KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL", "HF_TOKEN",
                   "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])
 import fulltext, fulltext.util, fulltext.net, fulltext.store, fulltext.validate, fulltext.resolve
 import fulltext.sources, fulltext.harvest, fulltext.legacy, fulltext.coverage, fulltext.rxiv_meca

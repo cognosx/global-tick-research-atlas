@@ -192,3 +192,12 @@ def test_meca_zip_reader_and_arxiv_host():
     assert zip_selftest()
     c = R.candidates({"doi": "10.48550/arxiv.2101.00001"}, {}, "fast")
     assert c[0]["url"] == "https://export.arxiv.org/pdf/2101.00001"
+
+
+def test_done_ids_redo_parsers(tmp_path):
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    pd.DataFrame({"work_id": ["W1", "W2"], "parser_version": ["1.0", "1.0"], "parser": ["jats", "pymupdf"]}
+                 ).to_parquet(parts / "documents_1_00000.parquet")
+    assert SP.done_ids(tmp_path) == {"W1", "W2"}
+    assert SP.done_ids(tmp_path, exclude_parsers=("pymupdf",)) == {"W1"}      # re-split W2 with GROBID

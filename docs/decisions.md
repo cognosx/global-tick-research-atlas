@@ -378,3 +378,10 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   bucket from here (no AWS account); the ranged zip reader is unit-tested. In the corpus: 93 bioRxiv/medRxiv works,
   41 still without full text.
 - arXiv: PDFs from export.arxiv.org (the host arXiv asks automated clients to use), 1 request / 3 s.
+
+## 2026-12-04 · Notebook 10: GROBID start fixed, own server first, PyMuPDF splits redone with GROBID
+- The local GROBID build failed in 10 s: Colab ships Java 11, the starter only installed Java when none existed,
+  and GROBID 0.8 needs Java 17+. Now a JDK >= 17 is found or OpenJDK 17 installed, and gradle runs with that
+  JAVA_HOME; a failed build is reported at once with gradle's "What went wrong" lines.
+- USE_GROBID = "auto": the GROBID_URL secret first (Hugging Face Space woken, HF_TOKEN sent for private Spaces),
+  then a local server. split.run(redo_parsers=("pymupdf",)) re-splits PDFs that an earlier run split without GROBID.
