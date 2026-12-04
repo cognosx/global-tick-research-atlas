@@ -493,7 +493,7 @@ def rewrite(url: str) -> list[str]:
     h = host_of(u)
     out = []
     if "arxiv.org" in h and "/abs/" in u:
-        out.append(re.sub(r"/abs/([^?#]+)", r"/pdf/\1", u))
+        out.append(re.sub(r"https?://[^/]+/abs/([^?#]+)", r"https://export.arxiv.org/pdf/\1", u))
     if h.endswith("ncbi.nlm.nih.gov") and re.search(r"/(pmc/)?articles/PMC\d+/?$", u):
         out.append(u.rstrip("/") + "/pdf/")
     if "onlinelibrary.wiley.com" in h and re.search(r"/doi/(abs|full|epdf)/", u):
@@ -547,8 +547,8 @@ def preprint_urls(doi: str, server: str = "") -> list[tuple[str, str]]:
     if server == "zenodo":
         m = re.search(r"zenodo\.(\d+)", d)
         return [("zenodo", m.group(1))] if m else [land]
-    if server == "arxiv":
-        return [("pdf", f"https://arxiv.org/pdf/{tail.split('.', 1)[1] if '.' in tail else tail}")]
+    if server == "arxiv":                               # arXiv asks scripts to use export.arxiv.org
+        return [("pdf", f"https://export.arxiv.org/pdf/{tail.split('.', 1)[1] if '.' in tail else tail}")]
     if server == "peerj_preprints":
         m = re.search(r"preprints\.(\d+v\d+)", d)
         return ([("pdf", f"https://peerj.com/preprints/{m.group(1)}.pdf")] if m else []) + [land]
@@ -599,7 +599,7 @@ def candidates(w: dict, cache: dict, mode: str = "balanced") -> list[dict]:
                   "/download/xml/", "kind": "jats", "rank": 3})
     m = re.search(r"10\.48550/arxiv\.(.+)$", doi)
     if m:
-        c.append({"source": "arxiv_pdf", "url": f"https://arxiv.org/pdf/{m.group(1)}", "kind": "pdf", "rank": 9})
+        c.append({"source": "arxiv_pdf", "url": f"https://export.arxiv.org/pdf/{m.group(1)}", "kind": "pdf", "rank": 9})
 
     def locs(service):
         return ((cache.get(service) or {}).get("locations")) or []

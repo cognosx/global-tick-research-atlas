@@ -36,6 +36,7 @@ HOST_LIMITS = {
     "arxiv.org": (0.33, 1),                         # arXiv asks for 1 request / 3 s
     "export.arxiv.org": (0.33, 1),
     "api.core.ac.uk": (1.0, 1),
+    "pmc-oa-opendata.s3.amazonaws.com": (10.0, 8),  # PMC cloud copy (Amazon S3)
     "doi.org": (8.0, 6),                            # the DOI resolver only redirects: it can take more
     "dx.doi.org": (8.0, 6),
 }

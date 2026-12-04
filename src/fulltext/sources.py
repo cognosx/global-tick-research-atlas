@@ -62,11 +62,10 @@ def epmc_fulltext(client: Client, epmc_id: str) -> tuple[list, Resp]:
     return ([("jats", r.content, "epmc")] if r.ok and r.kind in ("jats", "xml") else []), r
 
 
-def biorxiv_jats(client: Client, doi: str) -> tuple[list, Resp]:
-    last = Resp("notfound")
+def biorxiv_details(client: Client, doi: str) -> dict:
+    """{server, date, version, jatsxml} of the latest version, from api.biorxiv.org ({} when unknown)."""
     for server in ("biorxiv", "medrxiv"):
-        r = client.get(f"https://api.biorxiv.org/details/{server}/{doi}")
-        last = r
+        r = client.get(f"https://api.biorxiv.org/details/{server}/{doi}", tries=2)
         if not r.ok:
             continue
         try:
@@ -74,13 +73,57 @@ def biorxiv_jats(client: Client, doi: str) -> tuple[list, Resp]:
         except Exception:
             coll = []
         if coll:
-            url = S(coll[-1].get("jatsxml"))
-            if url:
-                x = client.get(url)
-                if x.ok and x.kind in ("jats", "xml"):
-                    return [("jats", x.content, server)], x
-                last = x
+            c = coll[-1]
+            return {"server": server, "date": S(c.get("date")), "version": S(c.get("version")),
+                    "jatsxml": S(c.get("jatsxml")), "license": S(c.get("license"))}
+    return {}
+
+
+def biorxiv_jats(client: Client, doi: str, meca=None) -> tuple[list, Resp]:
+    """bioRxiv / medRxiv: 1) the JATS file named by the API (often behind a bot wall for scripts),
+    2) the official text-mining archive (.meca on S3) when a Meca reader (AWS keys) is given."""
+    d = biorxiv_details(client, doi)
+    if not d:
+        return [], Resp("notfound", 404, note="not in the bioRxiv/medRxiv API")
+    last = Resp("notfound")
+    if d.get("jatsxml"):
+        x = client.get(d["jatsxml"], tries=1)
+        if x.ok and x.kind in ("jats", "xml"):
+            return [("jats", x.content, d["server"])], x
+        last = x
+    if meca is not None:
+        try:
+            docs = meca.fetch(d["server"], doi, d["date"])
+            if docs:
+                return [(k, c, f"{d['server']}_meca") for k, c, _ in docs], Resp("ok", 200, f"s3://{d['server']}-src-monthly")
+            last = Resp("notfound", 404, note="not in the month's archive")
+        except Exception as e:
+            last = Resp("error", 0, note=f"meca: {type(e).__name__}: {str(e)[:80]}")
     return [], last
+
+
+def pmc_cloud(client: Client, pmcid: str) -> tuple[list, Resp]:
+    """PMC Article Datasets on AWS (s3://pmc-oa-opendata, world-readable, no account): XML and PDF of every
+    version of the open-access and author-manuscript articles. The official bulk route since PMC retired its FTP
+    service (Aug 2026); also a second chance when efetch returns a record without body."""
+    p = norm_pmcid(pmcid)
+    r = client.get("https://pmc-oa-opendata.s3.amazonaws.com/", params={"list-type": "2", "prefix": p + ".",
+                                                                     "max-keys": "100"}, tries=2)
+    if not r.ok:
+        return [], r
+    keys = re.findall(r"<Key>([^<]+)</Key>", r.text())
+    versions = sorted({k.split("/")[0] for k in keys}, key=lambda v: int(v.rsplit(".", 1)[-1]) if v.rsplit(".", 1)[-1].isdigit() else 0)
+    if not versions:
+        return [], Resp("notfound", 404, r.url, note="not in the PMC open-data bucket")
+    v = versions[-1]
+    docs = []
+    for ext, kind in (("xml", "jats"), ("pdf", "pdf")):
+        if f"{v}/{v}.{ext}" in keys:
+            x = client.get(f"https://pmc-oa-opendata.s3.amazonaws.com/{v}/{v}.{ext}", tries=2)
+            if x.ok and (x.kind == kind or (kind == "jats" and x.kind == "xml")):
+                docs.append((kind, x.content, f"pmc_cloud:{v}"))
+                last = x
+    return docs, (last if docs else Resp("notfound", 404, r.url))
 
 
 _META_PDF = ("citation_pdf_url", "wkhealth_pdf_url", "bepress_citation_pdf_url", "eprints.document_url",

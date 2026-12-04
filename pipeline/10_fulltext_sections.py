@@ -29,7 +29,7 @@
 # 1 · Setup (rerun after every change in the repo: it pulls and reloads the code)
 from google.colab import drive, userdata
 drive.mount('/content/drive')
-!pip -q install pymupdf trafilatura lxml beautifulsoup4 pyarrow requests scipy
+!pip -q install pymupdf trafilatura lxml beautifulsoup4 pyarrow requests scipy boto3
 import os, sys, importlib, json, time
 if not os.path.exists('/content/gtra'):
     !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
@@ -37,9 +37,10 @@ else:
     !git -C /content/gtra pull -q
 sys.path.insert(0, '/content/gtra/src')
 from gtra.secrets import load_keys
-KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL"])
+KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL",
+                  "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])
 import fulltext, fulltext.util, fulltext.net, fulltext.store, fulltext.validate, fulltext.resolve
-import fulltext.sources, fulltext.harvest, fulltext.legacy, fulltext.coverage
+import fulltext.sources, fulltext.harvest, fulltext.legacy, fulltext.coverage, fulltext.rxiv_meca
 import fulltext.parse.taxonomy, fulltext.parse.model, fulltext.parse.jats, fulltext.parse.tei
 import fulltext.parse.pdf, fulltext.parse.html, fulltext.parse.legacy, fulltext.parse.split
 for m in [m for n, m in list(sys.modules.items()) if n.startswith("fulltext")]:
@@ -78,6 +79,8 @@ LEGACY_DIRS = [OLD / "fulltext", OLD / "fulltext2", OLD / "fulltext3"]
 LEGACY_ID_TABLES = []      # e.g. [pd.read_parquet(".../screened_llm.parquet", columns=["oa_id", "oa_doi", "oa_pmid"])]
 
 MODE        = "balanced"   # fast | balanced | max   (speed <-> coverage; see the note above)
+RXIV_ARCHIVE = "auto"      # bioRxiv / medRxiv official text-mining archive on AWS: "auto" = used when the secrets
+                           # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY exist (requester pays: a few cents), "off"
 WORKERS     = 16           # parallel works; each website still gets at most 2 requests at a time
 MAX_MINUTES = 240          # time budget for one session; rerun the notebook to continue
 LOOKUPS     = {"fast": ["openalex", "idconv", "epmc", "s2"],

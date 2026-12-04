@@ -6,7 +6,9 @@ The harvest orchestrator.
 
 Order of work (cheapest and best first):
     0. inbox      files you dropped by hand
-    1. JATS lane  PMC efetch in batches of 100, then Europe PMC, then bioRxiv   (APIs, very fast)
+    1. JATS lane  PMC efetch in batches of 100, Europe PMC, the PMC cloud copy (s3://pmc-oa-opendata, XML or
+                  PDF), bioRxiv / medRxiv (API file, else the official .meca archive with AWS keys), preprints
+                  whose text Europe PMC holds, PLOS / Pensoft XML                       (APIs, very fast)
     2. web lane   ranked candidates per work, in parallel; per-host rate limits; stops at the first
                   valid PDF (or HTML full text in "fast" mode)
 
@@ -50,12 +52,13 @@ QUALITY_KEYS = ("title_match", "identity", "pdf_pages", "pdf_chars", "pdf_scanne
 class Harvester:
     def __init__(self, store, client: Client, keys: dict | None = None, mailto: str = "", mode: str = "balanced",
                  workers: int = 16, retry_after_days: int = 14, block_after: int = 25, upgrade_to_jats: bool = True,
-                 keep_html_with_pdf: bool = False, verbose: bool = True):
+                 keep_html_with_pdf: bool = False, verbose: bool = True, meca=None):
         assert mode in MODES, f"mode must be one of {list(MODES)}"
         self.s, self.c, self.keys, self.mailto = store, client, keys or {}, mailto
         self.mode, self.cfg = mode, MODES[mode]
         self.workers, self.retry_after_days, self.block_after = workers, retry_after_days, block_after
         self.upgrade, self.keep_html, self.verbose = upgrade_to_jats, keep_html_with_pdf, verbose
+        self.meca = meca                       # fulltext.rxiv_meca.Meca (AWS keys) for bioRxiv / medRxiv archives
         self.c.timeout = self.cfg["timeout"]
         self.cache = load_cache(store)
         self.host_fail = collections.Counter()
@@ -90,7 +93,8 @@ class Harvester:
             if self._due(r):
                 out.append(w)
             elif self.upgrade and not self.s.has(w, "jats") and (
-                    (S(r.get("pmcid")) and "pmc_jats" not in S(r.get("tried"))) or
+                    (S(r.get("pmcid")) and ("pmc_jats" not in S(r.get("tried")) or
+                                            "pmc_cloud" not in S(r.get("tried")))) or
                     (re.match(r"10\.(1371/journal|3897/)", S(r.get("doi"))) and "publisher_jats" not in S(r.get("tried")))):
                 out.append(w)
         return out
@@ -190,6 +194,23 @@ class Harvester:
         with ThreadPoolExecutor(min(self.workers, 8)) as ex:
             list(ex.map(do_epmc, rest))
         n2 = sum(self.s.has(w, "jats") for w in rest)
+        cloud = [w for w in need if not self.s.has(w, "jats") and "pmc_cloud" not in S(self.s.get(w).get("tried"))]
+
+        def do_cloud(w):
+            docs, resp = SRC.pmc_cloud(self.c, self.s.get(w)["pmcid"])
+            self.s.add_tried(w, "pmc_cloud")
+            why = resp.status if not docs else ""
+            for kind, content, note in docs:
+                if kind == "pdf" and self.s.has(w, "jats"):
+                    continue
+                if self.s.has(w, kind):
+                    continue
+                ok, why = self._accept(w, kind, content, note)
+            self._log(w, "pmc_cloud", "pmc-oa-opendata.s3.amazonaws.com", resp, why, "jats")
+
+        with ThreadPoolExecutor(min(self.workers, 8)) as ex:
+            list(ex.map(do_cloud, cloud))
+        n6 = sum(self.s.has(w, "jats") or self.s.has(w, "pdf") for w in cloud)
         pre = [(w, c["url"], c.get("version") or "") for w in ids if not self.s.has(w, "jats")
                for c in candidates(self.s.get(w), self.cache.get(w) or {}, self.mode) if c["source"] == "biorxiv_jats"]
 
@@ -197,11 +218,13 @@ class Harvester:
             w, doi, version = item
             if self.s.has(w, "jats"):
                 return
-            docs, resp = SRC.biorxiv_jats(self.c, doi)
+            docs, resp = SRC.biorxiv_jats(self.c, doi, self.meca)
             self.s.add_tried(w, "biorxiv_jats")
             why = "not_found"
             for kind, content, note in docs:
-                ok, why = self._accept(w, kind, content, f"{note}_jats" + (":preprint" if version == "preprint" else ""))
+                if self.s.has(w, kind) or (kind == "pdf" and self.s.has(w, "jats")):
+                    continue
+                ok, why = self._accept(w, kind, content, f"{note}_{kind}" + (":preprint" if version == "preprint" else ""))
                 if ok and version:
                     self.s.update(w, version=version)
             self._log(w, "biorxiv_jats", "api.biorxiv.org", resp, why, "jats")
@@ -246,7 +269,8 @@ class Harvester:
         n4 = sum(self.s.has(w, "jats") for w, _ in pub)
         self.s.sync(verbose=False)
         if self.verbose:
-            print(f"  JATS lane: PMC {n1:,} + Europe PMC {n2:,} + bioRxiv {n3:,} + preprints in Europe PMC {n5:,} "
+            print(f"  JATS lane: PMC {n1:,} + Europe PMC {n2:,} + PMC cloud {n6:,} + bioRxiv {n3:,} "
+                  f"+ preprints in Europe PMC {n5:,} "
                   f"+ publishers {n4:,} of {len(need) + len(pre) + len(ppr) + len(pub):,} tried "
                   f"| {(time.time() - t0) / 60:.1f} min")
 

@@ -106,7 +106,7 @@ def test_candidates_rank_and_rewrite():
     assert "https://link.springer.com/content/pdf/10.1007/x.pdf" in urls
     assert "https://closed.org/a.pdf" not in urls                       # not open: never tried
     assert all(x["kind"] != "landing" for x in R.candidates(w, cache, "fast"))
-    assert R.rewrite("https://arxiv.org/abs/2101.00001") == ["https://arxiv.org/pdf/2101.00001"]
+    assert R.rewrite("https://arxiv.org/abs/2101.00001") == ["https://export.arxiv.org/pdf/2101.00001"]
 
 
 def test_store_legacy_and_split(tmp_path):
@@ -185,3 +185,10 @@ def test_site_of():
     assert site_of("resjournals.onlinelibrary.wiley.com") == "wiley.com"
     assert site_of("www.scielo.org.co") == "scielo.org.co"
     assert site_of("jstage.jst.go.jp") == "jst.go.jp"
+
+
+def test_meca_zip_reader_and_arxiv_host():
+    from fulltext.rxiv_meca import zip_selftest
+    assert zip_selftest()
+    c = R.candidates({"doi": "10.48550/arxiv.2101.00001"}, {}, "fast")
+    assert c[0]["url"] == "https://export.arxiv.org/pdf/2101.00001"

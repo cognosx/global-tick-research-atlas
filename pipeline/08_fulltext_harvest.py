@@ -15,6 +15,18 @@
 # 4. **Web lane**: ranked links per work (published PDF > accepted > preprint > landing page), 16 works in
 #    parallel, at most 2 requests at a time per website, stops at the first valid PDF.
 # 
+# **Server-specific official routes.**
+# - *PubMed Central*: efetch (100 articles per request), then the PMC cloud copy (`s3://pmc-oa-opendata`, public,
+#   no account; XML and PDF of open-access articles and author manuscripts), the official bulk route since PMC
+#   retired its FTP service in August 2026. It also gives the PDF when efetch returns an XML without body.
+# - *bioRxiv / medRxiv*: the API gives the version date and the JATS file, but www.biorxiv.org / www.medrxiv.org sit
+#   behind a bot wall for scripts. Their official text-mining route is the monthly archive on AWS
+#   (`s3://biorxiv-src-monthly`, `s3://medrxiv-src-monthly`, .meca zips with XML + PDF, "requester pays").
+#   Add two Colab secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (an IAM user that can read S3) and the
+#   notebook uses it: the month is indexed once (a few cents), then only the needed parts of each zip are read.
+#   Europe PMC also holds the text of many bioRxiv / medRxiv preprints (tried first, free).
+# - *arXiv*: PDFs from `export.arxiv.org` (the host arXiv asks scripts to use), one request every 3 seconds.
+# 
 # **Preprint servers.** A work that is itself a preprint, or a published work whose preprint is linked in Europe PMC
 # (from Crossref "is preprint of" links), is also tried on its server: bioRxiv and medRxiv (JATS API), Europe PMC
 # (full text of preprints it holds), Research Square, SSRN, Preprints.org, Authorea, OSF servers (OSF Preprints,
@@ -48,7 +60,7 @@
 # 1 · Setup (rerun after every change in the repo: it pulls and reloads the code)
 from google.colab import drive, userdata
 drive.mount('/content/drive')
-!pip -q install pymupdf trafilatura lxml beautifulsoup4 pyarrow requests scipy
+!pip -q install pymupdf trafilatura lxml beautifulsoup4 pyarrow requests scipy boto3
 import os, sys, importlib, json, time
 if not os.path.exists('/content/gtra'):
     !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
@@ -56,9 +68,10 @@ else:
     !git -C /content/gtra pull -q
 sys.path.insert(0, '/content/gtra/src')
 from gtra.secrets import load_keys
-KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL"])
+KEYS = load_keys(["OPENALEX_API_KEY", "NCBI_API_KEY", "S2_API_KEY", "CORE_API_KEY", "GROBID_URL",
+                  "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])
 import fulltext, fulltext.util, fulltext.net, fulltext.store, fulltext.validate, fulltext.resolve
-import fulltext.sources, fulltext.harvest, fulltext.legacy, fulltext.coverage
+import fulltext.sources, fulltext.harvest, fulltext.legacy, fulltext.coverage, fulltext.rxiv_meca
 import fulltext.parse.taxonomy, fulltext.parse.model, fulltext.parse.jats, fulltext.parse.tei
 import fulltext.parse.pdf, fulltext.parse.html, fulltext.parse.legacy, fulltext.parse.split
 for m in [m for n, m in list(sys.modules.items()) if n.startswith("fulltext")]:
@@ -97,6 +110,8 @@ LEGACY_DIRS = [OLD / "fulltext", OLD / "fulltext2", OLD / "fulltext3"]
 LEGACY_ID_TABLES = []      # e.g. [pd.read_parquet(".../screened_llm.parquet", columns=["oa_id", "oa_doi", "oa_pmid"])]
 
 MODE        = "balanced"   # fast | balanced | max   (speed <-> coverage; see the note above)
+RXIV_ARCHIVE = "auto"      # bioRxiv / medRxiv official text-mining archive on AWS: "auto" = used when the secrets
+                           # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY exist (requester pays: a few cents), "off"
 WORKERS     = 16           # parallel works; each website still gets at most 2 requests at a time
 MAX_MINUTES = 240          # time budget for one session; rerun the notebook to continue
 LOOKUPS     = {"fast": ["openalex", "idconv", "epmc", "s2"],
@@ -161,7 +176,17 @@ print(f"PMCID known for {m.pmcid.notna().mean():.1%} of works | OA status:",
 
 # %%
 # 6 · Harvest (stops cleanly after MAX_MINUTES; rerun to continue)
-HV = H.Harvester(STORE, CLIENT, KEYS, MAILTO, mode=MODE, workers=WORKERS)
+MECA = None
+if RXIV_ARCHIVE == "auto" and KEYS.get("AWS_ACCESS_KEY_ID") and KEYS.get("AWS_SECRET_ACCESS_KEY"):
+    try:
+        from fulltext.rxiv_meca import Meca
+        MECA = Meca(STORE_DIR, KEYS["AWS_ACCESS_KEY_ID"], KEYS["AWS_SECRET_ACCESS_KEY"])
+        MECA.month_folder("biorxiv", "2024-01-15")          # one cheap listing: checks the keys
+        print("bioRxiv / medRxiv archive: on (AWS requester pays)")
+    except Exception as e:
+        MECA = None
+        print(f"bioRxiv / medRxiv archive: off ({type(e).__name__}: {str(e)[:120]})")
+HV = H.Harvester(STORE, CLIENT, KEYS, MAILTO, mode=MODE, workers=WORKERS, meca=MECA)
 m = HV.run(max_minutes=MAX_MINUTES)
 if HV.blocked:
     print("websites skipped in this run (they refused every request):", sorted(HV.blocked))

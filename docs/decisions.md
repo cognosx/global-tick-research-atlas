@@ -363,3 +363,18 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
 - 1,174 works counted as "papers" are Plazi taxonomic treatments on Zenodo (single species accounts, mostly cut from
   one checklist); their "full text" is a short treatment.html. Raised with the user as a corpus question.
 - bs4 XMLParsedAsHTMLWarning and trafilatura ERROR lines silenced.
+
+## 2026-12-04 · Full text: official server-specific routes (PMC cloud, bioRxiv/medRxiv TDM archive, arXiv export)
+- PubMed Central: PMC Article Datasets on AWS (`s3://pmc-oa-opendata`, public, no account; XML + PDF + text of
+  open-access articles and author manuscripts, one folder per PMCID.version) is the official bulk route since the
+  FTP service was retired (Aug 2026). Used after efetch / Europe PMC; gives the PDF when the XML has no body
+  (tested: PMC2640882, XML without body, PDF accepted). Present for ~1 in 15 of the 973 "no body" records.
+- bioRxiv / medRxiv: www.biorxiv.org / www.medrxiv.org (where the API's JATS links point) answer a bot wall to
+  scripts. The official text-mining route is the monthly `.meca` archive (`s3://biorxiv-src-monthly`,
+  `s3://medrxiv-src-monthly`, requester pays, AWS keys needed, no redistribution). New module `rxiv_meca`: month
+  from the API's version date, month indexed once by reading only each zip's directory and XML header (ranged
+  reads, cached in <store>/meca_index), then only the paper's XML and PDF are read. Optional: used when the Colab
+  secrets AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY exist (RXIV_ARCHIVE = "auto"). Untested against the live
+  bucket from here (no AWS account); the ranged zip reader is unit-tested. In the corpus: 93 bioRxiv/medRxiv works,
+  41 still without full text.
+- arXiv: PDFs from export.arxiv.org (the host arXiv asks automated clients to use), 1 request / 3 s.
