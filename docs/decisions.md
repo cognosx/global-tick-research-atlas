@@ -262,3 +262,13 @@ Every threshold and scope choice, with date and reason. Newest first.
   a name given alone (an LLM name, `resolve_name`), never in free text; 1-letter terms are dropped; short ignores
   ("Rh.", "LST") are dropped. Pilot check after the fix: tick species 66.9 %, pathogen 33.4 %, host species 40.1 %
   (same as before the full run).
+
+## 2026-12-04 · Full run, third pass — species recovered; generic host words
+
+- After the short-terms fix: H. marginatum 686 -> 838 papers, H. anatolicum 687 -> 820, R. turanicus 429 -> 512,
+  I. hexagonus 157 -> 218 (all above run 1); pathogen mentions 20,042 -> 5,634; tick species named 70.6 %.
+  Distinct confirmed tick taxa 673 (run 1: 985 included 312 misspellings kept as written, now resolved).
+- Generic host words resolved by the names step from ONE paper's title were global terms ("Animal" -> dogs,
+  "Livestock" -> cattle, "Offspring", "Pastoralists"): 2,729 + 2,360 false host mentions. `GENERIC_HOST_RX`: such
+  words are never stored as names (dropped from the curated lists when read), never queued, and in a record they only
+  add their group when the word names one. Host breeds/local names without a species are used for LLM names only.

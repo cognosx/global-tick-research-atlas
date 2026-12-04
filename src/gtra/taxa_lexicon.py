@@ -332,6 +332,12 @@ def load_additions(paths=None) -> pd.DataFrame:
 
 
 _MICROBE_KINDS = {"bacteria", "virus", "protozoa", "fungus"}
+# words that say "some animals / some people", never one host: their group depends on each paper, so they are never
+# stored as a global name (the paper's own host groups, from the LLM, already carry that information)
+GENERIC_HOST_RX = re.compile(r"^(the |domestic |wild |farm |small |large |other )?(animals?|livestock|offspring|mammals?|"
+                             r"mammalia|hosts?|wildlife|vertebrates?|people|persons?|patients?|humans?|pastoralists?|"
+                             r"foresters?|farmers?|workers?|residents?|population|bovines?|canines?|equines?|felines?|"
+                             r"ovines?|caprines?|ruminants?|reptilia|aves|birds?|rodents?|fowls?|poultry)$", re.I)
 _PATHOGEN_GROUPS = {"tick_borne", "tick_symbiont", "tick_associated_virus", "other_microbe", "unknown"}
 
 
@@ -356,6 +362,7 @@ def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
     kk = a["term"].map(_key)
     a = a[~(a["facet"].eq("ignore") & ~kk.str.contains(" ") & (kk.str.len() <= 4)
             & ~kk.map(lambda x: bool(_CJK.search(x))))]                           # "Rh.", "LST": too short to ignore
+    a = a[~(a["facet"].eq("hosts") & a["term"].str.strip().str.match(GENERIC_HOST_RX))]   # "Animal" -> dogs: no
     mic = a["facet"].eq("other_organisms") & a["kind"].isin(_MICROBE_KINDS)
     a.loc[mic, ["facet", "kind"]] = ["pathogens", ""]
     a.loc[a["facet"].eq("tick_taxa"), "kind"] = ""
@@ -383,7 +390,8 @@ def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
         hit = by_name.loc[r.name] if r.name in by_name.index else None
         k = _key(r.term)
         short = (" " not in k and len(k) <= 4 and not _CJK.search(k)    # "Ir", "BDT", "Man": per-paper acronyms
-                 or (r.level == "unspecified" and r.facet in ("pathogens", "hosts")))   # "RNA virus", "febrile patients"
+                 or (r.level == "unspecified" and r.facet in ("pathogens", "hosts"))   # "RNA virus", "febrile patients"
+                 or (r.facet == "hosts" and r.level == "breed" and hit is None))     # a breed/local name: LLM names only
         rows.append({"key": k, "name": r.term,
                      "taxid": int(r.taxid) if str(r.taxid).isdigit() else (int(hit["taxid"]) if hit is not None else None),
                      "facet": r.facet, "cls": "curated_short" if short else "curated",

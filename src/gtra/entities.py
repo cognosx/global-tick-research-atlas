@@ -29,6 +29,7 @@ import pandas as pd
 
 from . import lookups as L
 from . import screen_llm as G
+from . import taxa_lexicon as TX
 
 FACETS = ["tick_taxa", "tick_level", "tick_stage", "tick_material", "likely_vector", "pathogens", "other_organisms",
           "other_kinds", "hosts", "diseases", "study_countries", "study_period", "habitat", "control_tools",
@@ -1550,6 +1551,11 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
     j["pathogens"] = keep_p
     keep_h, grp = [], set(j["hosts"]["groups"])       # host words the LLM wrote ("rodents", "febrile patients"):
     for t in j["hosts"]["taxa"]:                      # a group word adds its group; a named species stays a taxon
+        if TX.GENERIC_HOST_RX.match(G.S(t.get("name"))) and not t.get("taxid"):
+            g = next((g for g, rx in HOSTS.items() if re.search(rx, G.S(t.get("name")), re.I)), "")
+            if g:
+                grp.add(g)
+            continue                                  # "Animal", "Livestock": the paper's groups already say it
         if t.get("taxid") or re.fullmatch(r"[A-Z][a-z]+( [a-z-]+){0,2}( sp+\.)?", G.S(t.get("name"))):
             if not t.get("taxid") and not t.get("host_group"):     # "Holstein cows", "Fulbe ewes": a breed
                 g = next((g for g, rx in HOSTS.items() if re.search(rx, G.S(t.get("name")), re.I)), "")
@@ -1955,7 +1961,7 @@ def hosts_without_group(records: list[dict], sample: pd.DataFrame) -> tuple[pd.D
     for j in records:
         for t in j.get("hosts", {}).get("taxa", []):
             n = G.S(t.get("name"))
-            if n and not t.get("host_group") and t.get("role") != "mentioned":
+            if n and not t.get("host_group") and t.get("role") != "mentioned" and not TX.GENERIC_HOST_RX.match(n):
                 lay.append({"record_no": rno.get(G.short_id(j["oa_id"])), "oa_id": j["oa_id"], "facet": "hosts",
                             "layer": "llm", "items": [n]})
                 if n not in seen:
