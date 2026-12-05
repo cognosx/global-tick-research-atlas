@@ -243,3 +243,14 @@ def test_grobid_executables_restored(tmp_path):
     _make_executable(tmp_path / "grobid-0.9.1")
     assert (b / "pdfalto").stat().st_mode & 0o111 and (b / "pdfalto_server").stat().st_mode & 0o111
     assert not (b / "xpdfrc").stat().st_mode & 0o111
+
+
+def test_fulltext_extraction_pilot_helpers():
+    import gtra.fulltext_extract as F
+    msg = F.message_ft([{"oa_title": "T", "abstract": "A", "methods": "M" * 20000, "results": "R", "back": ""}])
+    assert "METHODS:" in msg and "BACK MATTER" not in msg and msg.count("M") <= F.LIMITS["methods"] + 20
+    a = {"W1": {"tick_mentions": ["Ixodes ricinus"], "pathogens": ["Babesia"]}}
+    f = {"W1": {"tick_mentions": ["Ixodes ricinus", "Dermacentor reticulatus"], "pathogens": []}}
+    c = F.compare(a, f).set_index("field")
+    assert c.loc["tick_mentions", "gained"] == ["dermacentor reticulatus"] and c.loc["pathogens", "lost"] == ["babesia"]
+    assert F.FT_PROMPT.startswith(__import__("gtra.entities", fromlist=["x"]).ENTITY_PROMPT_V11)

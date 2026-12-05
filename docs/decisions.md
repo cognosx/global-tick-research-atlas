@@ -432,3 +432,14 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   tables borrowed from GROBID), HTML 697, old section JSON 466, none 74.
 - Text blocks for extraction: methods 9,982 works, results 9,889, back matter 7,400, abstract 14,109.
 - Cell 7 rewritten without groupby.apply (pandas deprecation warnings).
+
+## 2026-12-05 · Full-text extraction pilot (notebook 11)
+- Question: what do Methods / Results / back matter add to the abstract-based entity extraction, field by field, and is
+  what they add correct? Decides whether (and for which fields) a full run over ~10,000 full texts is worth paying.
+- Design: 200 papers with a Methods block from a well-split full text (score >= 0.6), stratified by source
+  (JATS 40%, GROBID 25%, PyMuPDF 20%, HTML 15%), sample fixed in pilot_sample.parquet. Same prompt v11 + a note on the
+  extra sections ("only what THIS study did or found"), same validator, version gtra-entities-ft-pilot-v1, one paper
+  per call; record = title, abstract (3,500), methods (9,000), results (7,000), back matter (1,500 characters).
+  The abstract answers in the v11 cache are the comparison (no new cost).
+- Outputs: comparison.parquet (paper x field: gained / lost items), summary by field and by source, and
+  fulltext_pilot_review.xlsx (gained / lost items for 40 papers, `correct` column for the user).

@@ -1,0 +1,137 @@
+# %% [markdown]
+# # 11 · Full-text extraction pilot: what do Methods and Results add to the abstract extraction?
+# 
+# **Question.** The entity dataset (notebooks 06-07) was extracted from titles and abstracts. For ~10,000 papers we now
+# also have Methods and Results text (notebook 10). Before paying for a full run, this pilot measures, field by field,
+# what the full text adds: more tick species? sampling places and dates? lab techniques? And whether what it adds is
+# correct.
+# 
+# **Design.** 200 papers with a well-split full text (score >= 0.6), stratified by source (JATS 40%, GROBID 25%,
+# PyMuPDF 20%, HTML 15%). The LLM gets exactly the same instructions and output keys as the abstract run (prompt v11,
+# validator v11), plus a short note on the extra sections; the record carries TITLE, ABSTRACT, METHODS (<= 9,000
+# characters), RESULTS (<= 7,000) and BACK MATTER (<= 1,500). One paper per call (long records).
+# The abstract answers already in the cache are the comparison, so only the full-text calls cost money.
+# 
+# **Outputs** (folder `entities_pilot/fulltext_pilot/`): the comparison table, a summary per field and per source,
+# and `fulltext_pilot_review.xlsx`: the items gained or lost for 40 papers, with a `correct` column for you to fill
+# (is the item really what this study did or found?). Precision of the gained items decides whether a full run is
+# worth it, and for which fields.
+
+# %%
+# 1 · Setup
+from google.colab import drive, userdata
+drive.mount('/content/drive')
+!pip -q install openai pandas pyarrow openpyxl xlsxwriter requests rapidfuzz pycountry country_converter
+import os, sys, json, importlib
+if not os.path.exists('/content/gtra'):
+    !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
+else:
+    !git -C /content/gtra pull -q
+sys.path.insert(0, '/content/gtra/src')
+from gtra.secrets import load_keys
+KEYS = load_keys()
+import numpy as np, pandas as pd
+from pathlib import Path
+import gtra.entities as E, gtra.lookups as L, gtra.llm_label as LL, gtra.screen_llm as G, gtra.rescreen as R
+import gtra.fulltext_extract as F
+for mod in (G, L, E, LL, R, F): importlib.reload(mod)
+pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
+
+# %%
+# 2 · Configuration
+ROOT   = "/content/drive/Othercomputers/My laptop/D:/COGNOS X bon/TICKS/ticks_research"
+RUN    = "openalex_2026-11-26"
+PRE    = Path(f"{ROOT}/preprocessing_data/{RUN}")
+CANON  = PRE / "dedupe/works_canonical.parquet"
+OUT_A  = PRE / "abstracts"
+SCREEN = PRE / "screening"
+OUT_E  = PRE / "entities_pilot"
+LLM_CACHE = OUT_E / "llm_cache"                 # same cache as notebooks 06-07: abstract answers are reused
+OUT_FT = OUT_E / "fulltext_pilot";  OUT_FT.mkdir(parents=True, exist_ok=True)
+PARSED = Path(ROOT) / "fulltext_store" / "parsed"
+L.LOOKUP_DIR = PRE / "lookups"
+G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
+N_PILOT = 200
+PRICE_IN, PRICE_OUT = None, None                # <-- $ per 1M input / output tokens, to see the cost in cell 5
+
+# %%
+# 3 · The included papers (as in notebook 07 cell 3)
+scr = pd.read_parquet(SCREEN / R.FINAL_NAME)
+scr["oa_id"] = scr["oa_id"].map(G.short_id)
+w = pd.read_parquet(CANON, columns=["oa_id", "oa_title", "oa_abstract", "oa_pmid", "oa_language", "oa_year"])
+w["oa_id"] = w["oa_id"].map(G.short_id)
+ab = pd.read_parquet(OUT_A / "abstracts_enriched.parquet", columns=["oa_id", "abstract"])
+d = scr[["oa_id", "gtra_class", "gtra_include", "count_as_study"]].merge(w, on="oa_id", how="left").merge(ab, on="oa_id", how="left")
+d["abstract"] = d["abstract"].fillna(d["oa_abstract"]).fillna("")
+recs = d[d["gtra_include"].fillna(False).astype(bool)].reset_index(drop=True)
+print(f"{len(recs):,} included papers")
+
+# %%
+# 4 · Pilot sample: papers with a Methods block from a well-split full text, stratified by source
+blocks = pd.read_parquet(PARSED / "text_blocks.parquet")
+docs = pd.read_parquet(PARSED / "documents.parquet", columns=["work_id", "parser", "q_score"])
+SAMPLE_FILE = OUT_FT / "pilot_sample.parquet"
+if SAMPLE_FILE.exists():                           # fixed once drawn, so reruns compare the same papers
+    S = pd.read_parquet(SAMPLE_FILE)
+else:
+    S = F.draw_sample(recs, blocks, docs, n=N_PILOT)
+    S.to_parquet(SAMPLE_FILE, index=False)
+print(f"{len(S)} papers"); display(S.parser.value_counts().to_frame("papers"))
+display(S.gtra_class.value_counts().to_frame("papers"))
+print("characters sent per paper (median):", {k: int(S[k].fillna("").str.len().clip(upper=F.LIMITS[k]).median())
+                                               for k in ("abstract", "methods", "results", "back")})
+abs_ans = LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]
+print(f"abstract answers already in the cache: {len(abs_ans)} of {len(S)}")
+
+# %%
+# 5 · Estimate before paying (one paper per call; ≈ 4 characters per token)
+done = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
+todo = S[~S.oa_id.isin(done)]
+per_call = [len(F.FT_PROMPT) + len(F.message_ft([r])) for r in todo.to_dict("records")]
+tok_in, tok_out = sum(per_call) / 4, len(todo) * 3500 / 4
+print(f"already answered: {len(done)} | to ask: {len(todo)} papers")
+print(f"≈ {tok_in / 1e6:,.2f} M input tokens + {tok_out / 1e6:,.2f} M output tokens")
+if PRICE_IN and PRICE_OUT:
+    print(f"≈ ${tok_in / 1e6 * PRICE_IN + tok_out / 1e6 * PRICE_OUT:,.2f}")
+else:
+    print("set PRICE_IN / PRICE_OUT in cell 2 to see the cost")
+
+# %%
+# 6 · Full-text extraction (set RUN_LLM = True after reading cell 5). Safe to stop and rerun: answers are cached.
+RUN_LLM = False
+LL.WORKERS = 8
+if RUN_LLM:
+    LL.extract(S, F.FT_PROMPT, F.message_ft, E.llm_validate_v11, F.FT_VERSION, cache_dir=LLM_CACHE,
+               providers=("gpt_6_luna",), batch=1)
+ft_ans = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
+print(f"full-text answers: {len(ft_ans)} of {len(S)}")
+
+# %%
+# 7 · What does full text add? (per field; overlap = shared items / all items)
+CMP = F.compare(abs_ans, ft_ans, S)
+CMP.to_parquet(OUT_FT / "comparison.parquet", index=False)
+SUM = F.summary(CMP)
+SUM.to_csv(OUT_FT / "summary_by_field.csv")
+print(f"papers compared: {CMP.oa_id.nunique()}")
+display(SUM)
+
+# %%
+# 8 · Same, by full-text source: is GROBID / PyMuPDF / HTML text as useful as JATS?
+key = ["tick_mentions", "pathogens", "hosts", "study_places", "study_period", "lab_techniques", "drivers"]
+BP = F.summary(CMP[CMP.field.isin(key)], by="parser")[["papers", "papers_gaining", "papers_losing",
+                                                         "mean_items_abstract", "mean_items_fulltext"]]
+display(BP.unstack("parser"))
+
+# %%
+# 9 · Examples: the papers with the largest gains
+top = CMP.groupby("oa_id").n_gained.sum().sort_values(ascending=False).head(3).index
+for w in top:
+    print("\n==", w, S.set_index("oa_id").loc[w, "oa_title"][:120], "|", S.set_index("oa_id").loc[w, "parser"])
+    for r in CMP[(CMP.oa_id == w) & (CMP.n_gained + CMP.n_lost > 0)].itertuples():
+        print(f"  {r.field:18s} +{r.gained[:8]}" + (f"  -{r.lost[:5]}" if r.lost else ""))
+
+# %%
+# 10 · Your check: are the gained items correct? Fill the 'correct' column (yes / no / unsure), save, and send it back
+REV = F.review_sheet(CMP, S, OUT_FT / "fulltext_pilot_review.xlsx", n_papers=40)
+print(f"{len(REV)} items to check -> {OUT_FT / 'fulltext_pilot_review.xlsx'}")
+display(REV.groupby(["field", "change"]).size().unstack(fill_value=0))
