@@ -93,6 +93,8 @@ def parse_work(store, w: str, grobid_url: str | None = None, strategy: str = "fi
         tei = P_TEI.grobid_pdf(pdf, grobid_url, token=grobid_token)
         if tei and keep_tei:
             store.put(w, "tei", tei, "grobid")
+        if tei is None:                                   # never silent: the failure and its reason are kept
+            tried.append({"parser": "grobid_failed", "q_score": 0.0, "error": P_TEI.LAST_ERROR["reason"]})
     if tei and take(safe(P_TEI.parse, tei), "tei"):
         return _choose(docs), tried
     if pdf and take(safe(P_PDF.parse, pdf), "pdf"):
@@ -151,9 +153,14 @@ def done_ids(out_dir, exclude_parsers=()) -> set[str]:
             continue
         tried = df["parsers_tried"].astype("string").fillna("") if "parsers_tried" in df else pd.Series("", index=df.index)
         for w, v, p, t in zip(df.work_id, df.parser_version, df.parser, tried):
-            last[w] = (v, p, "grobid" in t)
+            last[w] = (v, p, _grobid_tried(t))
     ex = set(exclude_parsers)
     return {w for w, (v, p, g) in last.items() if v == PARSER_VERSION and not (p in ex and not g)}
+
+
+def _grobid_tried(t: str) -> bool:
+    """GROBID really answered for this work (a 'grobid_failed' attempt does not count)."""
+    return '"grobid_tei"' in t or '"tei"' in t
 
 
 def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: int = 4, chunk: int = 500,
@@ -173,8 +180,21 @@ def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: i
     run_id = time.strftime("%Y%m%d%H%M%S")
     t0 = time.time()
     n_ok = 0
+    from .. import grobid_server as GS
     for i in range(0, len(todo), chunk):
         part = todo[i:i + chunk]
+        if grobid_url and not GS.is_alive(grobid_url, grobid_token):
+            print(f"  [grobid] {grobid_url} stopped answering before batch {i // chunk + 1}")
+            log = Path("/content/grobid/grobid.log")
+            if log.exists():
+                print("  [grobid] end of its log:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-8:]))
+            import re as _re
+            port = int((_re.search(r":(\d+)", grobid_url) or [0, 8070])[1])
+            restarted = GS.start_local(port=port) if "localhost" in grobid_url else None
+            if not restarted:
+                print("  [grobid] could not restart it: stopping here (nothing is lost; rerun cell 3 then cell 4 -"
+                      " PDFs split without GROBID are redone automatically)")
+                break
 
         def one(w):
             try:
@@ -185,6 +205,8 @@ def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: i
         with ThreadPoolExecutor(workers) as ex:
             res = list(ex.map(one, part))
         tabs = {t: [] for t in TABLES}
+        g_ok = sum(any(x.get("parser") in ("grobid_tei", "tei") for x in tried) for _, tried in res)
+        g_fail = [x.get("error", "") for _, tried in res for x in tried if x.get("parser") == "grobid_failed"]
         for w, (doc, tried) in zip(part, res):
             if doc is None:
                 tabs["documents"].append({"work_id": w, "parser": "none", "parser_version": PARSER_VERSION,
@@ -201,8 +223,16 @@ def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: i
         if verbose:
             el = (time.time() - t0) / 60
             k = i + len(part)
-            print(f"  {k:,}/{len(todo):,} split | {n_ok:,} parsed | {el:.1f} min | ETA "
+            gtxt = ""
+            if grobid_url:
+                import collections
+                why = ", ".join(f"{r or '?'} {n}" for r, n in collections.Counter(g_fail).most_common(3))
+                gtxt = f" | GROBID ok {g_ok}" + (f", failed {len(g_fail)} ({why})" if g_fail else "")
+            print(f"  {k:,}/{len(todo):,} split | {n_ok:,} parsed{gtxt} | {el:.1f} min | ETA "
                   f"{el / k * (len(todo) - k):.0f} min")
+        if grobid_url and g_fail and len(g_fail) >= 0.9 * max(1, g_ok + len(g_fail)) and len(g_fail) >= 20:
+            if not GS.is_alive(grobid_url, grobid_token):
+                print("  [grobid] the server died during this batch; its PDFs will be redone on the next run")
     return consolidate(out, verbose)
 
 

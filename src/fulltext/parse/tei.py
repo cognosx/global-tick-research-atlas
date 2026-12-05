@@ -18,19 +18,37 @@ from .model import document, section
 NS = {"t": "http://www.tei-c.org/ns/1.0"}
 
 
-def grobid_pdf(pdf: bytes, url: str, timeout: int = 180, session=None, token: str | None = None) -> bytes | None:
+LAST_ERROR = {"reason": ""}
+
+
+def grobid_pdf(pdf: bytes, url: str, timeout: int = 180, session=None, token: str | None = None,
+               tries: int = 3) -> bytes | None:
+    """PDF -> TEI bytes, or None (reason in LAST_ERROR["reason"]: http_503, ConnectionError, ...).
+    503 = GROBID busy (all its workers in use): waits and retries."""
+    import time
+
     import requests
     s = session or requests
-    try:
-        r = s.post(url.rstrip("/") + "/api/processFulltextDocument",
-                   files={"input": ("paper.pdf", pdf, "application/pdf")},
-                   data={"consolidateHeader": "0", "consolidateCitations": "0", "includeRawCitations": "1",
-                         "segmentSentences": "0", "teiCoordinates": ""},
-                   headers={"Accept": "application/xml", **({"Authorization": f"Bearer {token}"} if token else {})},
-                   timeout=timeout)
-        return r.content if r.status_code == 200 and b"<TEI" in r.content[:3000] else None
-    except Exception:
-        return None
+    reason = ""
+    for i in range(tries):
+        try:
+            r = s.post(url.rstrip("/") + "/api/processFulltextDocument",
+                       files={"input": ("paper.pdf", pdf, "application/pdf")},
+                       data={"consolidateHeader": "0", "consolidateCitations": "0", "includeRawCitations": "1",
+                             "segmentSentences": "0", "teiCoordinates": ""},
+                       headers={"Accept": "application/xml", **({"Authorization": f"Bearer {token}"} if token else {})},
+                       timeout=timeout)
+            if r.status_code == 200 and b"<TEI" in r.content[:3000]:
+                return r.content
+            reason = f"http_{r.status_code}"
+            if r.status_code in (204, 400, 500):     # 204: no content found; 400/500: this PDF cannot be read
+                break
+            time.sleep(2 * (i + 1))
+        except requests.exceptions.RequestException as e:
+            reason = type(e).__name__
+            time.sleep(2 * (i + 1))
+    LAST_ERROR["reason"] = reason
+    return None
 
 
 def _t(el) -> str:

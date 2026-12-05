@@ -404,3 +404,14 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   (ArrowTypeError on has_introduction): a part holding a 'none' row had its flags stored as text, the others as
   booleans. Parts and merged tables now go through one tidy step (flags nullable boolean, counts numeric, rest text),
   also when reading old parts, so rerunning cell 4 merges what is already split without parsing again.
+
+## 2026-12-04 · Notebook 10: GROBID never answered in the Colab runs - failures now visible, server checked
+- Merge fixed: documents / sections / references / objects / text_blocks written (00:12 UTC).
+- But in both GROBID runs (22:08 and 23:28 UTC) GROBID answered no request: sampled parts show only the PyMuPDF parser
+  tried, 0.5 s per PDF (GROBID needs 1-3 s). The server was ready at cell 3, then stopped; grobid_pdf() returned None
+  and the split silently used PyMuPDF. 4 parallel requests work on GROBID 0.9.1 (tested here: 12/12).
+- Now: every GROBID failure is kept in parsers_tried ("grobid_failed" + reason), 503 (busy) is retried, the progress
+  line counts GROBID successes and failures per batch, the server is checked before each batch (restarted once,
+  its log tail printed, else the run stops), and PDFs that never got a GROBID answer are redone on the next run.
+- Sample of the final tables: GROBID-run PDFs q >= 0.6 for 61% (median 0.80), introduction 65%, methods 60%,
+  results 59%, discussion 58%; references median 2 (PyMuPDF only), tables 0.
