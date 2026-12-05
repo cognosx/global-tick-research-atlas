@@ -451,3 +451,10 @@ validator keeps every item for this run (`E.uncapped()`, per thread); the abstra
 list, 20 relations, 10 periods), so its cached answers are unchanged. Only the bibliography is left out by default
 (`INCLUDE_REFERENCES = False`), because it lists other studies, which the prompt tells the model to ignore. The
 prompt note now says to read everything and to list every item. FT_VERSION -> gtra-entities-ft-pilot-v2.
+
+## 2026-12-05 · Full-text pilot v3: title, abstract, keywords, full Methods + Results only
+User decision: for entities, the model reads only the title, abstract, keywords and the Methods and Results parts,
+each in full (no truncation, no item caps). Sections sent: canonical methods, results, results_discussion and
+case_report (the case presentation), in reading order. Introduction, Discussion, conclusion, back matter and
+references are not sent; tables and figure captions only if INCLUDE_TABLES = True (default False).
+FT_VERSION -> gtra-entities-ft-pilot-v3.

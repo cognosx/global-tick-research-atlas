@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 11 · Full-text extraction pilot: what does the whole article add to the abstract extraction?
+# # 11 · Full-text extraction pilot: what do Methods and Results add to the abstract extraction?
 # 
 # **Question.** The entity dataset (notebooks 06-07) was extracted from titles and abstracts. For ~10,000 papers we now
 # also have the split full text (notebook 10). Before paying for a full run, this pilot measures, field by field,
@@ -9,9 +9,9 @@
 # **Design.** 200 papers with a well-split full text (score >= 0.6), stratified by source (JATS 40%, GROBID 25%,
 # PyMuPDF 20%, HTML 15%). The LLM gets exactly the same instructions and output keys as the abstract run (prompt v11,
 # validator v11), plus a short note on how to use the full text. The record carries TITLE, ABSTRACT, KEYWORDS and the
-# WHOLE ARTICLE: every section in reading order, every table (as text) and every figure caption. Nothing is cut, and
-# the validator keeps every item (no 30-item cap). Only the bibliography is left out (`INCLUDE_REFERENCES = False`
-# in cell 2): it lists other studies' titles, which the model is told to ignore. One paper per call.
+# full METHODS and RESULTS sections (including "Results and discussion" and case presentations), in reading order.
+# Nothing is cut, and the validator keeps every item (no 30-item cap). Introduction, Discussion, back matter and
+# references are not sent. One paper per call.
 # The abstract answers already in the cache are the comparison, so only the full-text calls cost money.
 # 
 # **Outputs** (folder `entities_pilot/fulltext_pilot/`): the comparison table, a summary per field and per source,
@@ -54,7 +54,7 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 N_PILOT = 200
-INCLUDE_REFERENCES = False                      # True = also send the reference list (bibliography)
+INCLUDE_TABLES = False                          # True = also send tables (as text) and figure captions
 PRICE_IN, PRICE_OUT = None, None                # <-- $ per 1M input / output tokens, to see the cost in cell 5
 
 # %%
@@ -81,15 +81,15 @@ else:
     S.to_parquet(SAMPLE_FILE, index=False)
 print(f"{len(S)} papers"); display(S.parser.value_counts().to_frame("papers"))
 display(S.gtra_class.value_counts().to_frame("papers"))
-# the whole article for these papers: all sections in order + tables + figure captions, nothing cut
+# full Methods + Results for these papers (sections in reading order), nothing cut
 ids = S.oa_id.tolist()
 secs = pd.read_parquet(PARSED / "sections.parquet", columns=["work_id", "order", "canonical", "heading", "text"],
                        filters=[("work_id", "in", ids)])
-objs = pd.read_parquet(PARSED / "objects.parquet", filters=[("work_id", "in", ids)])
-FT = F.full_text(secs, objs, include_references=INCLUDE_REFERENCES)
+objs = pd.read_parquet(PARSED / "objects.parquet", filters=[("work_id", "in", ids)]) if INCLUDE_TABLES else None
+FT = F.full_text(secs, objects=objs)
 S = S.drop(columns=["full_text"], errors="ignore").merge(FT, left_on="oa_id", right_index=True, how="left")
 n = S.full_text.fillna("").str.len()
-print(f"whole article for {n.gt(0).sum()} of {len(S)} papers | characters per paper: median {int(n.median()):,}, "
+print(f"Methods + Results for {n.gt(0).sum()} of {len(S)} papers | characters per paper: median {int(n.median()):,}, "
       f"90th pct {int(n.quantile(.9)):,}, max {int(n.max()):,} (≈ {int(n.max() / 4):,} tokens)")
 abs_ans = LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]
 print(f"abstract answers already in the cache: {len(abs_ans)} of {len(S)}")
