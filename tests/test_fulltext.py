@@ -248,7 +248,26 @@ def test_grobid_executables_restored(tmp_path):
 def test_fulltext_extraction_pilot_helpers():
     import gtra.fulltext_extract as F
     msg = F.message_ft([{"oa_title": "T", "abstract": "A", "methods": "M" * 20000, "results": "R", "back": ""}])
-    assert "METHODS:" in msg and "BACK MATTER" not in msg and msg.count("M") <= F.LIMITS["methods"] + 20
+    assert "METHODS:" in msg and "BACK MATTER" not in msg and msg.count("M") >= 20000      # nothing cut
+    import pandas as pd
+    secs = pd.DataFrame({"work_id": ["W1"] * 4, "order": [2, 0, 1, 3],
+                         "canonical": ["results", "introduction", "methods", "references"],
+                         "heading": ["Results", "Intro", "Methods", "References"],
+                         "text": ["R" * 50000, "I", "M", "Smith 2001 Ixodes"]})
+    objs = pd.DataFrame({"work_id": ["W1"], "order": [0], "kind": ["table"], "label": ["Table 1"],
+                         "caption": ["Ticks per site"], "text": ["site\tspecies\nA\tHyalomma"]})
+    ft = F.full_text(secs, objs)["W1"]
+    assert ft.index("## Intro") < ft.index("## Methods") < ft.index("## Results") and ft.count("R") >= 50000
+    assert "Hyalomma" in ft and "TABLE Table 1" in ft and "Smith 2001" not in ft
+    assert "Smith 2001" in F.full_text(secs, objs, include_references=True)["W1"]
+    msg = F.message_ft([{"oa_title": "T", "abstract": "A", "full_text": ft, "methods": "old"}])
+    assert "FULL TEXT:" in msg and "Hyalomma" in msg and "METHODS:\nold" not in msg
+    many = {"tick_mentions": [{"as_written": f"Ixodes sp{i}", "level": "species"} for i in range(45)],
+            "pathogens": [f"P{i}" for i in range(45)], "study_design": "field_survey"}
+    E = __import__("gtra.entities", fromlist=["x"])
+    capped, full = E.llm_validate_v11(dict(many)), F.validate_ft(dict(many))
+    assert len(capped["tick_taxa"]) == 30 and len(full["tick_taxa"]) == 45 and len(full["detail"]["tick_mentions"]) == 45 and len(full["pathogens"]) == 45
+    assert len(E.llm_validate_v11(dict(many))["pathogens"]) == 30                    # abstract run unchanged
     a = {"W1": {"tick_mentions": ["Ixodes ricinus"], "pathogens": ["Babesia"]}}
     f = {"W1": {"tick_mentions": ["Ixodes ricinus", "Dermacentor reticulatus"], "pathogens": []}}
     c = F.compare(a, f).set_index("field")

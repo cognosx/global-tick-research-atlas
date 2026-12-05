@@ -443,3 +443,11 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   The abstract answers in the v11 cache are the comparison (no new cost).
 - Outputs: comparison.parquet (paper x field: gained / lost items), summary by field and by source, and
   fulltext_pilot_review.xlsx (gained / lost items for 40 papers, `correct` column for the user).
+
+## 2026-12-05 · Full-text pilot reads the whole article (pilot v2)
+At the user's request the pilot sends the whole article with no limits: every section in reading order, every table
+(as text) and every figure caption, with no character truncation anywhere (title, abstract, keywords, body). The
+validator keeps every item for this run (`E.uncapped()`, per thread); the abstract run keeps its caps (30 items per
+list, 20 relations, 10 periods), so its cached answers are unchanged. Only the bibliography is left out by default
+(`INCLUDE_REFERENCES = False`), because it lists other studies, which the prompt tells the model to ignore. The
+prompt note now says to read everything and to list every item. FT_VERSION -> gtra-entities-ft-pilot-v2.

@@ -1,10 +1,13 @@
 """
 Full-text extraction pilot: the same entity extraction as the abstract run (prompt v11, same keys, same
-validator), but the LLM also reads the Methods, Results and back-matter sections from the full-text store.
+validator), but the LLM reads the WHOLE article: every section in reading order, every table (as text) and every
+figure caption, with no character limit and no cap on the number of items returned.
 Comparing both answers paper by paper shows what full text adds, field by field.
 
-    FT_VERSION, FT_PROMPT          prompt = v11 + a short note on how to use the extra sections
-    message_ft(batch)              TITLE / ABSTRACT / METHODS / RESULTS / BACK MATTER per record (truncated)
+    FT_VERSION, FT_PROMPT          prompt = v11 + a short note on how to use the full text
+    full_text(sections, objects)   whole article per work_id (sections in order + tables + figure captions)
+    message_ft(batch)              TITLE / ABSTRACT / KEYWORDS / FULL TEXT per record, nothing truncated
+    validate_ft(o)                 the v11 validator without its item caps
     draw_sample(...)               stratified pilot sample (by parser and study design)
     compare(abs_answers, ft_answers)     one row per paper x field: items in abstract answer, in full-text
                                          answer, common, gained, lost
@@ -20,18 +23,19 @@ import pandas as pd
 from . import entities as E
 from . import screen_llm as G
 
-FT_VERSION = "gtra-entities-ft-pilot-v1"
+FT_VERSION = "gtra-entities-ft-pilot-v2"           # v2: whole article, no truncation, no item caps
 FT_NOTE = """
 
-FULL TEXT. Records may include METHODS, RESULTS and BACK MATTER sections taken from the full article, after the
-abstract. Use them for every key: tick species identified (also those only in Methods or Results), pathogens
-tested and detected, hosts sampled, every study country and sampling place (district, village, park, farm),
-the exact sampling period, lab techniques, molecular targets, control tools and outcomes, and the factors
-(drivers) the study tested. Report only what THIS study did or found: skip species, places or results that the
-text cites from other studies. The evidence span may come from any section.
+FULL TEXT. Each record also carries the WHOLE ARTICLE after the abstract: every section in reading order
+(introduction, methods, results, discussion, back matter...), then every table (as tab-separated text) and every
+figure caption. Read all of it and use it for every key: tick species identified (also those only in Methods,
+Results or tables), pathogens tested and detected, hosts sampled, every study country and sampling place
+(district, village, park, farm), the exact sampling period, lab techniques, molecular targets, control tools and
+outcomes, and the factors (drivers) the study tested. List every item; there is no maximum. Report only what THIS
+study did or found: skip species, places or results that the text cites from other studies (typically in the
+Introduction and Discussion). The evidence span may come from any section or table.
 """
 FT_PROMPT = E.ENTITY_PROMPT_V11 + FT_NOTE
-LIMITS = {"abstract": 3500, "methods": 9000, "results": 7000, "back": 1500}
 
 # fields compared (keys of the validated v11 object)
 FIELDS = ["tick_mentions", "pathogens", "hosts", "diseases", "other_organisms", "study_countries", "study_places",
@@ -39,20 +43,53 @@ FIELDS = ["tick_mentions", "pathogens", "hosts", "diseases", "other_organisms", 
           "lab_techniques", "methods", "molecules", "drivers", "study_design"]
 
 
+def full_text(sections: pd.DataFrame, objects: pd.DataFrame | None = None,
+              include_references: bool = False) -> pd.Series:
+    """Whole article per work_id: '## heading' + text for every section in reading order, then each table as
+    text and each figure caption. Nothing is cut. The bibliography (canonical 'references') is left out unless
+    include_references=True: it lists other studies, which the prompt asks the model to ignore."""
+    s = sections.copy()
+    if not include_references and "canonical" in s:
+        s = s[s["canonical"].ne("references")]
+    s = s.sort_values(["work_id", "order"])
+    s["block"] = "## " + s["heading"].fillna("").astype(str) + "\n" + s["text"].fillna("").astype(str)
+    body = s.groupby("work_id")["block"].agg("\n\n".join)
+    if objects is None or objects.empty:
+        return body.rename("full_text")
+    o = objects.sort_values(["work_id", "order"]).copy()
+    o["block"] = ("### " + o["kind"].fillna("").astype(str).str.upper() + " " + o["label"].fillna("").astype(str)
+                  + "\n" + o["caption"].fillna("").astype(str)
+                  + ("\n" + o["text"].fillna("").astype(str)).where(o["text"].fillna("").astype(str).ne(""), ""))
+    objs = o.groupby("work_id")["block"].agg("\n\n".join)
+    both = pd.concat([body.rename("b"), objs.rename("o")], axis=1)
+    out = both["b"].fillna("") + ("\n\n## TABLES AND FIGURES\n" + both["o"]).where(both["o"].notna(), "")
+    return out.str.strip().rename("full_text")
+
+
 def message_ft(batch: list[dict]) -> str:
     parts = []
     for i, r in enumerate(batch, 1):
         ab = G.S(r.get("abstract")) or "[no abstract]"
-        block = [f"{i}. TITLE: {G.S(r.get('oa_title'))[:500]}", f"ABSTRACT: {ab[:LIMITS['abstract']]}"]
-        for key, label in (("methods", "METHODS"), ("results", "RESULTS"), ("back", "BACK MATTER")):
-            t = G.S(r.get(key))
-            if t:
-                block.append(f"{label}:\n{t[:LIMITS[key]]}")
+        block = [f"{i}. TITLE: {G.S(r.get('oa_title'))}", f"ABSTRACT: {ab}"]
         kw = G.S(r.get("kw_author"))
         if kw:
-            block.append(f"KEYWORDS: {kw[:600]}")
+            block.append(f"KEYWORDS: {kw}")
+        ft = G.S(r.get("full_text"))
+        if ft:
+            block.append(f"FULL TEXT:\n{ft}")
+        else:                                              # older samples: blocks only, still uncut
+            for key, label in (("methods", "METHODS"), ("results", "RESULTS"), ("back", "BACK MATTER")):
+                t = G.S(r.get(key))
+                if t:
+                    block.append(f"{label}:\n{t}")
         parts.append("\n".join(block))
     return "Extract from each record:\n\n" + "\n\n".join(parts)
+
+
+def validate_ft(o: dict) -> dict | None:
+    """The v11 validator with no cap on the number of items (abstract runs keep their caps)."""
+    with E.uncapped():
+        return E.llm_validate_v11(o)
 
 
 def draw_sample(recs: pd.DataFrame, blocks: pd.DataFrame, docs: pd.DataFrame, n: int = 200,

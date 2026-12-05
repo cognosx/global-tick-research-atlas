@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import threading
 import time
 
 import numpy as np
@@ -303,10 +304,27 @@ def llm_message(batch: list[dict]) -> str:
     return "Extract from each record:\n\n" + "\n\n".join(parts)
 
 
+_CAPS = threading.local()          # per-thread switch: full-text runs keep every item (see uncapped())
+
+
+def _cap(items: list, n: int) -> list:
+    """Item cap of the abstract validators (30 per list, 20 relations, 10 periods); off inside uncapped()."""
+    return items if getattr(_CAPS, "off", False) else items[:n]
+
+
+class uncapped:
+    """with E.uncapped(): validate(o)  -> no item caps, for this thread only."""
+    def __enter__(self):
+        self.prev = getattr(_CAPS, "off", False); _CAPS.off = True
+
+    def __exit__(self, *a):
+        _CAPS.off = self.prev
+
+
 def _lst(x) -> list[str]:
     if isinstance(x, str):
         x = [x] if x.strip() else []
-    return [G.S(v).strip() for v in (x or []) if G.S(v).strip()][:30]
+    return _cap([G.S(v).strip() for v in (x or []) if G.S(v).strip()], 30)
 
 
 def llm_validate(o: dict) -> dict | None:
@@ -320,7 +338,8 @@ def llm_validate(o: dict) -> dict | None:
     out["study_countries"] = [c.upper() for c in out["study_countries"] if re.fullmatch(r"[A-Za-z]{3}", c)]
     rel = o.get("relations") if isinstance(o.get("relations"), list) else []
     out["relations"] = [{k: G.S(r.get(k)) for k in ["tick", "pathogen", "host", "country", "evidence"]}
-                        for r in rel if isinstance(r, dict)][:20]
+                        for r in rel if isinstance(r, dict)]
+    out["relations"] = _cap(out["relations"], 20)
     out["evidence"] = G.S(o.get("evidence"))[:400]
     return out
 
@@ -359,12 +378,14 @@ def llm_validate_v2(o: dict) -> dict | None:
         return None
     tm = o.get("tick_mentions") if isinstance(o.get("tick_mentions"), list) else []
     tm = [{"as_written": G.S(t.get("as_written")).strip(), "level": G.S(t.get("level")).strip().lower()}
-          for t in tm if isinstance(t, dict) and G.S(t.get("as_written")).strip()][:30]
+          for t in tm if isinstance(t, dict) and G.S(t.get("as_written")).strip()]
+    tm = _cap(tm, 30)
     for t in tm:
         t["level"] = t["level"] if t["level"] in TICK_LEVELS else "unspecified"
     lv = o.get("likely_vector") if isinstance(o.get("likely_vector"), list) else []
     lv = [{"name": G.S(v.get("name")).strip(), "reason": G.S(v.get("reason"))[:200]} for v in lv
-          if isinstance(v, dict) and G.S(v.get("name")).strip()][:5]
+          if isinstance(v, dict) and G.S(v.get("name")).strip()]
+    lv = _cap(lv, 5)
     out.update(tick_mentions=tm, tick_taxa=[t["as_written"] for t in tm],
                tick_level=[min((t["level"] for t in tm), key=TICK_LEVELS.index)] if tm else ["none"],
                likely_vector=[v["name"] for v in lv], likely_vector_reason=[v["reason"] for v in lv],
@@ -556,7 +577,7 @@ def _objs(x, keys) -> list[dict]:
             o = {k: G.S(v.get(k)).strip() for k in keys}
             if any(o.values()):
                 out.append(o)
-    return out[:30]
+    return _cap(out, 30)
 
 
 def _ctl(x, allowed) -> list[str]:
@@ -955,7 +976,7 @@ def _periods(x) -> list[dict]:
             a, b = b, a
         if a:
             out.append({"start": a, "end": b, "as_written": G.S(p.get("as_written"))[:120]})
-    return out[:10]
+    return _cap(out, 10)
 
 
 def llm_validate_v6(o: dict) -> dict | None:

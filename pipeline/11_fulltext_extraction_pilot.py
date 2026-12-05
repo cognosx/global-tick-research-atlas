@@ -1,15 +1,17 @@
 # %% [markdown]
-# # 11 · Full-text extraction pilot: what do Methods and Results add to the abstract extraction?
+# # 11 · Full-text extraction pilot: what does the whole article add to the abstract extraction?
 # 
 # **Question.** The entity dataset (notebooks 06-07) was extracted from titles and abstracts. For ~10,000 papers we now
-# also have Methods and Results text (notebook 10). Before paying for a full run, this pilot measures, field by field,
+# also have the split full text (notebook 10). Before paying for a full run, this pilot measures, field by field,
 # what the full text adds: more tick species? sampling places and dates? lab techniques? And whether what it adds is
 # correct.
 # 
 # **Design.** 200 papers with a well-split full text (score >= 0.6), stratified by source (JATS 40%, GROBID 25%,
 # PyMuPDF 20%, HTML 15%). The LLM gets exactly the same instructions and output keys as the abstract run (prompt v11,
-# validator v11), plus a short note on the extra sections; the record carries TITLE, ABSTRACT, METHODS (<= 9,000
-# characters), RESULTS (<= 7,000) and BACK MATTER (<= 1,500). One paper per call (long records).
+# validator v11), plus a short note on how to use the full text. The record carries TITLE, ABSTRACT, KEYWORDS and the
+# WHOLE ARTICLE: every section in reading order, every table (as text) and every figure caption. Nothing is cut, and
+# the validator keeps every item (no 30-item cap). Only the bibliography is left out (`INCLUDE_REFERENCES = False`
+# in cell 2): it lists other studies' titles, which the model is told to ignore. One paper per call.
 # The abstract answers already in the cache are the comparison, so only the full-text calls cost money.
 # 
 # **Outputs** (folder `entities_pilot/fulltext_pilot/`): the comparison table, a summary per field and per source,
@@ -52,6 +54,7 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 N_PILOT = 200
+INCLUDE_REFERENCES = False                      # True = also send the reference list (bibliography)
 PRICE_IN, PRICE_OUT = None, None                # <-- $ per 1M input / output tokens, to see the cost in cell 5
 
 # %%
@@ -78,8 +81,16 @@ else:
     S.to_parquet(SAMPLE_FILE, index=False)
 print(f"{len(S)} papers"); display(S.parser.value_counts().to_frame("papers"))
 display(S.gtra_class.value_counts().to_frame("papers"))
-print("characters sent per paper (median):", {k: int(S[k].fillna("").str.len().clip(upper=F.LIMITS[k]).median())
-                                               for k in ("abstract", "methods", "results", "back")})
+# the whole article for these papers: all sections in order + tables + figure captions, nothing cut
+ids = S.oa_id.tolist()
+secs = pd.read_parquet(PARSED / "sections.parquet", columns=["work_id", "order", "canonical", "heading", "text"],
+                       filters=[("work_id", "in", ids)])
+objs = pd.read_parquet(PARSED / "objects.parquet", filters=[("work_id", "in", ids)])
+FT = F.full_text(secs, objs, include_references=INCLUDE_REFERENCES)
+S = S.drop(columns=["full_text"], errors="ignore").merge(FT, left_on="oa_id", right_index=True, how="left")
+n = S.full_text.fillna("").str.len()
+print(f"whole article for {n.gt(0).sum()} of {len(S)} papers | characters per paper: median {int(n.median()):,}, "
+      f"90th pct {int(n.quantile(.9)):,}, max {int(n.max()):,} (≈ {int(n.max() / 4):,} tokens)")
 abs_ans = LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]
 print(f"abstract answers already in the cache: {len(abs_ans)} of {len(S)}")
 
@@ -88,8 +99,8 @@ print(f"abstract answers already in the cache: {len(abs_ans)} of {len(S)}")
 done = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
 todo = S[~S.oa_id.isin(done)]
 per_call = [len(F.FT_PROMPT) + len(F.message_ft([r])) for r in todo.to_dict("records")]
-tok_in, tok_out = sum(per_call) / 4, len(todo) * 3500 / 4
-print(f"already answered: {len(done)} | to ask: {len(todo)} papers")
+tok_in, tok_out = sum(per_call) / 4, len(todo) * 6000 / 4
+print(f"already answered: {len(done)} | to ask: {len(todo)} papers | largest call ≈ {max(per_call, default=0) / 4:,.0f} tokens")
 print(f"≈ {tok_in / 1e6:,.2f} M input tokens + {tok_out / 1e6:,.2f} M output tokens")
 if PRICE_IN and PRICE_OUT:
     print(f"≈ ${tok_in / 1e6 * PRICE_IN + tok_out / 1e6 * PRICE_OUT:,.2f}")
@@ -101,7 +112,7 @@ else:
 RUN_LLM = False
 LL.WORKERS = 8
 if RUN_LLM:
-    LL.extract(S, F.FT_PROMPT, F.message_ft, E.llm_validate_v11, F.FT_VERSION, cache_dir=LLM_CACHE,
+    LL.extract(S, F.FT_PROMPT, F.message_ft, F.validate_ft, F.FT_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=1)
 ft_ans = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
 print(f"full-text answers: {len(ft_ans)} of {len(S)}")
