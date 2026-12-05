@@ -74,6 +74,10 @@ def test_v2_post_rules():
     p = T["prevalence"].set_index("pathogen")
     assert "tick infestation" not in p.index and len(T["infestation"]) == 1 and T["infestation"].n_infested.iloc[0] == 12
     assert p.loc["B. afzelii", "denominator_differs"] and p.loc["TBPs", "generic_pathogen"]
+    o2 = X.validate_facts({"prevalence": [
+        {"pathogen": "B. afzelii", "n_tested": 255, "n_positive": 41, "of_positive": 67, "evidence": "41/67 infected ticks"},
+        {"pathogen": "B. microti", "n_tested": 1362, "n_positive": 1, "evidence": "Table 2 reports 1/1,362 humans"}]})
+    assert not X.tables({"W2": o2})["prevalence"].denominator_differs.any()
     assert list(T["lab_work"].provider) == ["commercial_service", "software", "public_health_agency"]
     lv = X.lab_vs_field(T, {"W1": {"study_countries": ["ZAF"]}}).iloc[0]
     assert lv.research_abroad_countries == "USA" and lv.outsourced_countries == "KOR"

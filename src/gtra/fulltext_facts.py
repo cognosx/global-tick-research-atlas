@@ -455,7 +455,7 @@ def provider_type(institution, given=None) -> str:
 _GENERIC_PATHOGEN = re.compile(r"^(tick[- ]borne pathogens?|tbps?|tbps \(.*\)|pathogens?|tick-borne pathogens \(tbps\)|"
                                r"microorganisms?|bacteria|viruses|protozoa|haemoparasites|hemoparasites)$", re.I)
 _INFEST = re.compile(r"infest", re.I)
-_FRACTION = re.compile(r"\b(\d{1,6})\s*(?:/|of|out of)\s*(\d{1,6})\b")
+_FRACTION = re.compile(r"\b(\d{1,3}(?:,\d{3})+|\d{1,6})\s*(?:/|of|out of)\s*(\d{1,3}(?:,\d{3})+|\d{1,6})\b")
 
 
 def validate_facts(o: dict) -> dict | None:
@@ -554,8 +554,11 @@ def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
 
         def _denom_flag(r):                             # "11/67" in the evidence but n_tested is not 67
             m = _FRACTION.search(G.S(r.evidence))
-            return bool(m and r.n_positive == int(m.group(1)) and r.n_tested not in (None, int(m.group(2)))
-                        and pd.notna(r.n_tested) and int(m.group(2)) != int(r.n_tested))
+            if not m or pd.isna(r.n_tested) or pd.isna(r.n_positive):
+                return False
+            a, b = (int(x.replace(",", "")) for x in m.groups())
+            ofp = getattr(r, "of_positive", None)
+            return a == r.n_positive and b != int(r.n_tested) and not (pd.notna(ofp) and b == int(ofp))
         p["denominator_differs"] = [_denom_flag(r) for r in p.itertuples()]
         out["prevalence"] = p
     lw = out["lab_work"]

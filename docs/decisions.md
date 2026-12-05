@@ -520,3 +520,12 @@ Notebook 12 v1 findings and changes:
   clinical / compilation), n_tested rule + of_positive, infestation as its own table, provider in lab_work;
   post() flags generic pathogens and fraction/denominator mismatches and moves infestation out of v1 answers.
 - reviews (study design review_synthesis) left out of the notebook 12 summaries.
+
+## 2026-12-05 · Facts v2 evaluated (200 papers)
+Prevalence: setting separates field 1,112 / experimental 172 / compilation 134 / clinical 8 records; generic names 0.
+Usable field records (n tested + n positive): 926 from 77 papers, 925 with country, 181 negative results.
+of_positive (share among positives) used 46 times, as intended. The "denominator differs" check misfired on
+thousands separators ("1/1,362") and on of_positive -> fixed (1 flag left). Infestation: 184 records / 71 papers,
+109 with both numbers. Lab: research abroad 11 papers, commercial service abroad only 8. Control: metric labels
+unreliable ("% of farms" as resistance_ratio), many per-concentration rows -> lowest priority.
+Rule scan after range dedupe: 60,222 deposited accessions (was 81,700).
