@@ -424,3 +424,11 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   HTTP 500; after chmod +x -> 200, no restart needed.
 - Fix: `unzip` first (zipfile only as a last resort), and gradlew + pdfalto binaries made executable on every start,
   also for an already-running server. A batch where every GROBID request fails now stops the run after that batch.
+
+## 2026-12-05 · Notebook 10 complete with GROBID
+- GROBID answered 6,330 of 6,333 PDFs (1 timeout, 2 HTTP 500) in 208 min (~2 s / PDF with 4 parallel requests).
+- Tables: documents 14,183 | sections 193,202 | references 464,732 | objects (tables, figures) 81,738.
+  Chosen parser: JATS 6,613, GROBID 4,142, PyMuPDF 2,191 (GROBID tried, layout split scored better; references and
+  tables borrowed from GROBID), HTML 697, old section JSON 466, none 74.
+- Text blocks for extraction: methods 9,982 works, results 9,889, back matter 7,400, abstract 14,109.
+- Cell 7 rewritten without groupby.apply (pandas deprecation warnings).

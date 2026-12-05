@@ -131,7 +131,8 @@ for r in S1.itertuples():
 def block(kinds, max_chars=20000):
     s = pd.read_parquet(OUT / "sections.parquet", columns=["work_id", "order", "canonical", "heading", "text"])
     s = s[s.canonical.isin(kinds)].sort_values(["work_id", "order"])
-    return s.groupby("work_id").apply(lambda g: "\n\n".join(f"## {h}\n{t}" for h, t in zip(g.heading, g.text))[:max_chars])
+    s["block"] = "## " + s.heading.fillna("").astype(str) + "\n" + s.text.fillna("").astype(str)
+    return s.groupby("work_id")["block"].agg(lambda b: "\n\n".join(b)[:max_chars])
 
 BLOCKS = pd.DataFrame({"methods": block(["methods"]), "results": block(["results", "results_discussion"]),
                        "back": block(["funding", "data_availability", "ethics", "conflicts", "author_contrib"], 6000)})
