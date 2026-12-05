@@ -286,3 +286,47 @@ def test_fulltext_extraction_pilot_helpers():
     c = F.compare(a, f).set_index("field")
     assert c.loc["tick_mentions", "gained"] == ["dermacentor reticulatus"] and c.loc["pathogens", "lost"] == ["babesia"]
     assert F.FT_PROMPT.startswith(__import__("gtra.entities", fromlist=["x"]).ENTITY_PROMPT_V11)
+
+
+def test_fulltext_compare_with_resolver():
+    import pandas as pd
+    import gtra.fulltext_extract as F
+    from gtra import taxa_lexicon as T
+    cols = ["key", "name", "taxid", "facet", "cls", "rank", "level", "accepted", "display", "genus", "host_group"]
+    lex = pd.DataFrame([
+        ("rhipicephalus microplus", "Rhipicephalus microplus", 6941, "tick_taxa", "scientific name", "species", "species", "Rhipicephalus microplus", "Rhipicephalus microplus", "Rhipicephalus", ""),
+        ("boophilus microplus", "Boophilus microplus", 6941, "tick_taxa", "synonym", "species", "species", "Rhipicephalus microplus", "Rhipicephalus microplus", "Rhipicephalus", ""),
+        ("ixodes", "Ixodes", 6944, "tick_taxa", "scientific name", "genus", "genus", "Ixodes", "Ixodes", "Ixodes", ""),
+        ("ixodes ricinus", "Ixodes ricinus", 34613, "tick_taxa", "scientific name", "species", "species", "Ixodes ricinus", "Ixodes ricinus", "Ixodes", ""),
+        ("hyalomma dromedarii", "Hyalomma dromedarii", 34627, "tick_taxa", "scientific name", "species", "species", "Hyalomma dromedarii", "Hyalomma dromedarii", "Hyalomma", ""),
+        ("hyalomma", "Hyalomma", 34626, "tick_taxa", "scientific name", "genus", "genus", "Hyalomma", "Hyalomma", "Hyalomma", ""),
+    ], columns=cols)
+    R = T.Resolver(lex)
+    tm = lambda *n: {"detail": {"tick_mentions": [{"as_written": x} for x in n]}}
+    a = {"W1": {**tm("Boophilus microplus", "Ixodes", "Hyalomma dromedarii"), "study_places": ["Nakuru"]}}
+    f = {"W1": {**tm("R. microplus", "Rhipicephalus microplus", "Ixodes ricinus", "Hyalomma"), "study_regions": ["Nakuru"],
+                "study_places": ["Njoro"]}}
+    c = F.compare(a, f, resolver=R).set_index("field")
+    t = c.loc["tick_mentions"]
+    assert "rhipicephalus microplus" not in t["gained"] + t["lost"]                   # synonym + abbreviation match
+    assert t["refined"] == ["ixodes"] and t["refines"] == ["ixodes ricinus"] and "ixodes" not in t["lost"]
+    assert t["generalised"] == ["hyalomma dromedarii"]
+    assert c.loc["study_places", "lost"] == [] and c.loc["study_places", "gained"] == ["njoro"]
+    c0 = F.compare(a, f).set_index("field")                                             # without resolver: raw strings
+    assert "boophilus microplus" in c0.loc["tick_mentions", "lost"]
+
+
+def test_fulltext_review_sheet_keeps_answers(tmp_path):
+    import pandas as pd
+    import gtra.fulltext_extract as F
+    S = pd.DataFrame({"oa_id": ["W1"], "oa_title": ["T"], "count_as_study": [True]})
+    c1 = F.compare({"W1": {"pathogens": ["A"]}}, {"W1": {"pathogens": ["B", "C"]}}, S)
+    p = tmp_path / "r.xlsx"
+    r = F.review_sheet(c1, S, p)
+    r.loc[r.item == "b", "correct"] = "yes"; r.loc[r.item == "a", "correct"] = "no"
+    with pd.ExcelWriter(p) as xw:
+        r.to_excel(xw, sheet_name="review", index=False)
+    c2 = F.compare({"W1": {"pathogens": ["C"]}}, {"W1": {"pathogens": ["B", "C"]}}, S)        # 'a' gone
+    r2 = F.review_sheet(c2, S, p).set_index("item")
+    assert r2.loc["b", "correct"] == "yes" and r2.loc["a", "correct"] == "no"
+    assert "no longer" in r2.loc["a", "change"] and r2.loc["b", "study"] == "yes"

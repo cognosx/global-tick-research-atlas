@@ -468,3 +468,14 @@ Checked against the user's spec (title, abstract, keywords, full Methods + Resul
    species comparison would have been empty. _items now falls back to detail.
 4. Removed the fallback to text_blocks (capped at 20,000 characters in notebook 10); only full sections are sent.
 All in F.prepare(); tested, plus a dry run of cells 4-10 on synthetic files.
+
+## 2026-12-05 · Full-text pilot: compare names on their accepted name
+The first pilot run (200 papers) showed many "lost" tick species and pathogens that were only different wording
+(abstract "Borrelia", full text "Borrelia burgdorferi s.s."; "I. ricinus" vs "Ixodes ricinus"). compare() now takes
+the notebook 07 resolver (NCBI lexicon + the user's name decisions): tick, pathogen and other-organism names are
+matched on their accepted name. New columns: refined (abstract genus named as a species in the full text; not
+counted as lost), refines (gained items that only make an abstract item more precise), generalised (abstract
+species given only as its genus in the full text; still counted as lost). A place moved between study_places and
+study_regions is not lost or gained. Summary also shown for primary studies only (count_as_study), because reviews
+list what the reviewed studies found. Review sheet: study column, note column, keeps the answers already typed.
+No LLM cost: cells 7-10 rerun on the saved answers.

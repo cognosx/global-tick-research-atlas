@@ -10,8 +10,8 @@ Comparing both answers paper by paper shows what full text adds, field by field.
     message_ft(batch)              TITLE / ABSTRACT / KEYWORDS / METHODS AND RESULTS per record, nothing cut
     validate_ft(o)                 the v11 validator without its item caps
     draw_sample(...)               stratified pilot sample (by parser and study design)
-    compare(abs_answers, ft_answers)     one row per paper x field: items in abstract answer, in full-text
-                                         answer, common, gained, lost
+    compare(abs_answers, ft_answers, sample, resolver)   one row per paper x field: items in each answer, common,
+                                         gained, lost, refined (names matched on their accepted name)
     summary(cmp)                   per field: share of papers gaining items, mean items before / after, overlap
     review_sheet(...)              Excel sheet for a human check of the gained items (are they correct?)
 """
@@ -160,20 +160,88 @@ def _items(obj: dict, field: str) -> set[str]:
     return out
 
 
-def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = None) -> pd.DataFrame:
-    """One row per paper x field. Only papers with both answers."""
+TAXON_FIELDS = {"tick_mentions": "tick_taxa", "pathogens": "pathogens", "other_organisms": "other_organisms"}
+PLACE_FIELDS = ("study_places", "study_regions")       # a name moved from places to regions is not lost
+
+
+def _raw(obj: dict, field: str) -> list[str]:
+    obj = obj or {}
+    v = obj.get(field)
+    if v is None:
+        v = (obj.get("detail") or {}).get(field)
+    out = []
+    for it in v if isinstance(v, (list, tuple)) else ([v] if v else []):
+        if isinstance(it, dict):
+            it = it.get("as_written") or it.get("en") or it.get("name") or ""
+        if G.S(it).strip():
+            out.append(G.S(it).strip())
+    return out
+
+
+def canonical(obj: dict, field: str, resolver=None) -> dict[str, str]:
+    """{key: genus} for one answer and field. With a resolver (taxa_lexicon.Resolver), tick / pathogen / organism
+    names become their accepted name: synonyms, abbreviations ("I. ricinus", resolved with the genera named in the
+    same answer) and spelling variants match. genus = the item's genus ('' if unknown or genus-level)."""
+    if resolver is None or field not in TAXON_FIELDS:
+        return {k: "" for k in _items(obj, field)}
+    names = _raw(obj, field)
+    text, spans, pos = "", [], 0
+    for n in names:
+        spans.append((pos, pos + len(n)))
+        text += n + "; "
+        pos = len(text)
+    try:
+        ms = resolver.resolve(text, "")
+    except Exception:
+        ms = []
+    out = {}
+    for n, (a, b) in zip(names, spans):
+        hit = [m for m in ms if a <= m["start"] < b and m.get("name")]
+        if not hit:
+            try:
+                hit = [m for m in resolver.resolve_name(n) if m.get("name")]
+            except Exception:
+                hit = []
+        if hit:
+            for m in hit:
+                key = _norm(m["name"])
+                g = _norm(m.get("genus") or "")
+                out[key] = g if g and g != key else ""
+        else:
+            out[_norm(n)] = ""
+    return out
+
+
+def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = None, resolver=None) -> pd.DataFrame:
+    """One row per paper x field (only papers with both answers). Names are matched on their accepted name when a
+    resolver is given. 'refined' = an abstract item named more precisely in the full text (abstract 'Borrelia',
+    full text 'Borrelia burgdorferi'): not counted as lost. 'gained' items that only make an abstract item more
+    precise are listed in 'refines'. Places: an item moved between study_places and study_regions is not lost."""
     rows = []
     meta = sample.set_index("oa_id") if sample is not None else None
     for w in sorted(set(abs_answers) & set(ft_answers)):
+        A, B = abs_answers[w], ft_answers[w]
+        pa = set().union(*(_items(A, f) for f in PLACE_FIELDS))
+        pb = set().union(*(_items(B, f) for f in PLACE_FIELDS))
         for f in FIELDS:
-            a, b = _items(abs_answers[w], f), _items(ft_answers[w], f)
+            ca, cb = canonical(A, f, resolver), canonical(B, f, resolver)
+            a, b = set(ca), set(cb)
+            gained, lost = b - a, a - b
+            refined = {x for x in lost if any(cb[y] == x for y in b)}            # genus -> species in full text
+            refines = {y for y in gained if cb[y] and cb[y] in a}
+            generalised = {x for x in lost if ca[x] and ca[x] in b}             # species -> its genus only
+            lost = lost - refined
+            if f in PLACE_FIELDS:
+                lost = {x for x in lost if x not in pb}
+                gained = {y for y in gained if y not in pa}
             rows.append({"oa_id": w, "field": f, "n_abstract": len(a), "n_fulltext": len(b),
-                         "n_common": len(a & b), "gained": sorted(b - a), "lost": sorted(a - b),
-                         "parser": meta.loc[w, "parser"] if meta is not None and w in meta.index else ""})
+                         "n_common": len(a & b), "gained": sorted(gained), "lost": sorted(lost),
+                         "refined": sorted(refined), "refines": sorted(refines), "generalised": sorted(generalised),
+                         "parser": G.S(meta["parser"].get(w, "")) if meta is not None and "parser" in meta else ""})
     df = pd.DataFrame(rows, columns=["oa_id", "field", "n_abstract", "n_fulltext", "n_common", "gained", "lost",
-                                     "parser"])
-    df["n_gained"] = df["gained"].map(len)
-    df["n_lost"] = df["lost"].map(len)
+                                     "refined", "refines", "generalised", "parser"])
+    for c in ("gained", "lost", "refined", "refines"):
+        df[f"n_{c}"] = df[c].map(len)
     return df
 
 
@@ -188,10 +256,38 @@ def summary(cmp: pd.DataFrame, by: str | None = None) -> pd.DataFrame:
         "mean_items_fulltext": g["n_fulltext"].mean().round(2),
         "papers_gaining": g.apply(lambda x: (x.n_gained > 0).mean(), include_groups=False).round(3),
         "papers_losing": g.apply(lambda x: (x.n_lost > 0).mean(), include_groups=False).round(3),
+        "papers_refining": g.apply(lambda x: (x.get("n_refined", 0) > 0).mean(), include_groups=False).round(3),
         "overlap": g.apply(lambda x: (x.n_common.sum() / max(1, (x.n_abstract + x.n_fulltext - x.n_common).sum())),
                            include_groups=False).round(3),
     })
     return s.sort_values("papers_gaining", ascending=False) if not by else s
+
+
+def _keep_answers(df: pd.DataFrame, path) -> pd.DataFrame:
+    """Carry over the 'correct' / 'note' already typed in an earlier sheet (matched on paper, field, item).
+    Answered items that are no longer a difference are kept at the end, marked, so no answer is lost."""
+    try:
+        old = pd.read_excel(path, sheet_name="review", dtype=str).fillna("")
+    except Exception:
+        return df
+    if "correct" not in old:
+        return df
+    old = old[old["correct"].str.strip().ne("")]
+    if old.empty:
+        return df
+    key = lambda d: list(zip(d["oa_id"].astype(str), d["field"].astype(str), d["item"].astype(str)))
+    typed = {k: r for k, r in zip(key(old), old.to_dict("records"))}
+    df = df.copy()
+    for i, k in zip(df.index, key(df)):
+        if k in typed:
+            df.loc[i, "correct"] = typed[k].get("correct", "")
+            df.loc[i, "note"] = typed[k].get("note", "")
+    now = set(key(df))
+    extra = old[[k not in now for k in key(old)]]
+    if len(extra):
+        extra = extra.assign(change=extra["change"].astype(str) + " (no longer a difference)")
+        df = pd.concat([df, extra.reindex(columns=df.columns).fillna("")], ignore_index=True)
+    return df
 
 
 def review_sheet(cmp: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 40, seed: int = 7,
@@ -204,16 +300,22 @@ def review_sheet(cmp: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 
     t = sample.set_index("oa_id")
     rows = []
     for r in cmp[cmp.oa_id.isin(papers) & cmp.field.isin(fields)].itertuples():
+        ref = set(getattr(r, "refines", []) or [])
         for kind, items in (("gained", r.gained), ("lost", r.lost)):
             for it in items:
-                rows.append({"oa_id": r.oa_id, "title": G.S(t.loc[r.oa_id, "oa_title"])[:200] if r.oa_id in t.index else "",
-                             "parser": r.parser, "field": r.field, "change": kind, "item": it, "correct": ""})
-    df = pd.DataFrame(rows)
+                kind_ = "gained (more precise name)" if kind == "gained" and it in ref else kind
+                rows.append({"oa_id": r.oa_id, "title": G.S(t.loc[r.oa_id, "oa_title"]) if r.oa_id in t.index else "",
+                             "study": ("yes" if bool(t.loc[r.oa_id].get("count_as_study", True)) else "no (review / other)")
+                             if r.oa_id in t.index else "",
+                             "parser": r.parser, "field": r.field, "change": kind_, "item": it, "correct": "", "note": ""})
+    df = pd.DataFrame(rows, columns=["oa_id", "title", "study", "parser", "field", "change", "item", "correct", "note"])
+    df = _keep_answers(df, path)
     with pd.ExcelWriter(path) as xw:
         df.to_excel(xw, sheet_name="review", index=False)
         pd.DataFrame({"how to fill": [
             "correct: yes = this study really reports it (open the paper if needed); no = wrong (cited from other "
             "studies, wrong place, hallucinated); unsure.",
-            "gained = found only with full text; lost = found from the abstract but not with full text."]}
+            "gained = found only with full text; lost = found from the abstract but not with full text (names compared "
+            "on their accepted name; an abstract genus named as a species in the full text is not counted as lost)."]}
         ).to_excel(xw, sheet_name="instructions", index=False)
     return df

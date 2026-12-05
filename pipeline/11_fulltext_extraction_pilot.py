@@ -127,12 +127,22 @@ print(f"full-text answers: {len(ft_ans)} of {len(S)}")
 # %%
 # 7 · What does full text add? (per field; overlap = shared items / all items)
 assert ft_ans, "No full-text answers yet: set RUN_LLM = True in cell 6 and run it, then run cells 7-10."
-CMP = F.compare(abs_ans, ft_ans, S)
+# names compared on their accepted name (same name list + your name decisions as notebook 07): synonyms,
+# abbreviations ("I. ricinus") and spellings match; an abstract genus named as a species in the full text = refined
+import gtra.taxa_lexicon as TX
+lex = TX.load_or_build(PRE / "lexicon" / "taxa_lexicon.parquet", "/content/ncbi_taxdump")
+ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
+resolver = TX.Resolver(lex, additions=[ADD_LOCAL] if ADD_LOCAL.exists() else None)
+CMP = F.compare(abs_ans, ft_ans, S, resolver=resolver)
+CMP["study"] = CMP.oa_id.map(S.set_index("oa_id")["count_as_study"]).fillna(True).astype(bool)
 CMP.to_parquet(OUT_FT / "comparison.parquet", index=False)
 SUM = F.summary(CMP)
 SUM.to_csv(OUT_FT / "summary_by_field.csv")
-print(f"papers compared: {CMP.oa_id.nunique()}")
+print(f"papers compared: {CMP.oa_id.nunique()} | primary studies {CMP[CMP.study].oa_id.nunique()} | "
+      f"reviews and other non-study papers {CMP[~CMP.study].oa_id.nunique()}")
 display(SUM)
+print("\nPrimary studies only (reviews repeat what the studies they review found):")
+display(F.summary(CMP[CMP.study]))
 
 # %%
 # 8 · Same, by full-text source: is GROBID / PyMuPDF / HTML text as useful as JATS?
@@ -145,12 +155,15 @@ display(BP.unstack("parser"))
 # 9 · Examples: the papers with the largest gains
 top = CMP.groupby("oa_id").n_gained.sum().sort_values(ascending=False).head(3).index
 for w in top:
-    print("\n==", w, S.set_index("oa_id").loc[w, "oa_title"][:120], "|", S.set_index("oa_id").loc[w, "parser"])
+    m = S.set_index("oa_id").loc[w]
+    print("\n==", w, m["oa_title"], "|", m["parser"], "|", "study" if m.get("count_as_study", True) else "review / non-study")
     for r in CMP[(CMP.oa_id == w) & (CMP.n_gained + CMP.n_lost > 0)].itertuples():
-        print(f"  {r.field:18s} +{r.gained[:8]}" + (f"  -{r.lost[:5]}" if r.lost else ""))
+        print(f"  {r.field:18s} +{r.gained}" + (f"  -{r.lost}" if r.lost else "")
+              + (f"  refined: {r.refined}" if r.refined else ""))
 
 # %%
-# 10 · Your check: are the gained items correct? Fill the 'correct' column (yes / no / unsure), save, and send it back
+# 10 · Your check: are the gained items correct? Fill the 'correct' column (yes / no / unsure), save, and send it back.
+#      Rerunning keeps what you already typed (matched on paper, field and item).
 REV = F.review_sheet(CMP, S, OUT_FT / "fulltext_pilot_review.xlsx", n_papers=40)
 print(f"{len(REV)} items to check -> {OUT_FT / 'fulltext_pilot_review.xlsx'}")
 display(REV.groupby(["field", "change"]).size().unstack(fill_value=0))
