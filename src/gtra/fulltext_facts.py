@@ -47,19 +47,33 @@ _ACC = {
     "biosample": r"\bSAM[NED][A-Z]?\d{5,10}\b",
 }
 _ACC_RX = {k: re.compile(v) for k, v in _ACC.items()}
-_RANGE_RX = re.compile(r"\b([A-Z]{1,2})(\d{5,8})\s*(?:[-–—]|to|through)\s*(?:\1)?(\d{5,8})\b")
+_RANGE_RX = re.compile(r"\b([A-Z]{1,2})(\d{5,8})\s*(?:[-–—]|to|through)\s*(?:\1)?(\d{1,8})\b")
 _ACC_CONTEXT = re.compile(r"accession|genbank|gen bank|\bena\b|ddbj|sra\b|bioproject|biosample|deposit|"
                           r"submitted|nucleotide sequence|sequence data|ncbi", re.I)
 _DEPOSIT = re.compile(r"deposit|submitted|have been (?:assigned|registered|uploaded)|were (?:assigned|registered|"
                       r"uploaded)|(?:are|is) available (?:in|at|under|from)|under (?:the )?accession|"
-                      r"obtained in this study|generated in this study|this study.{0,40}accession", re.I)
+                      r"(?:obtained|generated|determined|detected|identified|produced) in (?:this|the present|our) (?:study|work)|"
+                      r"(?:this|the present|our) (?:study|work).{0,60}accession|from this study|of this work|"
+                      r"(?:new|novel) sequences?.{0,60}accession|accession numbers? (?:are|were|is)\b|"
+                      r"accession numbers? (?:for|of) (?:the|our|these) (?:new |obtained |novel )?sequences", re.I)
 _NOT_ACC = re.compile(r"^(?:[A-Z]{2}\d{6})$")          # shape only; context decides (see _accessions)
 
-_DMS = re.compile(
-    r"(\d{1,2})\s*[°º˚]\s*(\d{1,2}(?:[.,]\d+)?)\s*[′'’]?\s*(?:(\d{1,2}(?:[.,]\d+)?)\s*[″\"”]\s*)?([NS])\b"
-    r"[\s,;/]*(?:and\s+|,\s*)?"
-    r"(\d{1,3})\s*[°º˚]\s*(\d{1,2}(?:[.,]\d+)?)\s*[′'’]?\s*(?:(\d{1,2}(?:[.,]\d+)?)\s*[″\"”]\s*)?([EW])\b")
-_DEC = re.compile(r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*([NS])\b[\s,;/]*(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*([EW])\b")
+_P1 = r"[′'’‘΄`´]"                                       # minute marks seen in parsed text
+_P2 = r"(?:[″\"”“]|''|΄΄)"                                 # second marks
+_NS = r"(N|S|North|South|Norte|Sur|Sul|Nord|Süd|Sud)\b"
+_EW = r"(E|W|O|East|West|Este|Oeste|Leste|Est|Ouest|Ost)\b"
+_DEG = r"\s*[°º˚]\s*"
+_DMS1 = (r"(\d{1,2})" + _DEG + r"(\d{1,2}(?:[.,]\d+)?)\s*" + _P1 + r"?\s*(?:(\d{1,2}(?:[.,]\d+)?)\s*" + _P2 + r"\s*)?")
+_DMS2 = (r"(\d{1,3})" + _DEG + r"(\d{1,2}(?:[.,]\d+)?)\s*" + _P1 + r"?\s*(?:(\d{1,2}(?:[.,]\d+)?)\s*" + _P2 + r"\s*)?")
+_SEP = r"[\s,;/]*(?:and\s+|,\s*|(?:lon(?:gitude)?|long\.?)\s*:?\s*)?"
+_DMS = re.compile(_DMS1 + _NS + _SEP + _DMS2 + _EW, re.I)
+_DMS_LONFIRST = re.compile(_DMS2 + _EW + _SEP + _DMS1 + _NS, re.I)
+_DEC = re.compile(r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS + r"[\s,;/]*(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW, re.I)
+_DEC_LONFIRST = re.compile(r"(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW + r"[\s,;/]*(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS, re.I)
+
+
+def _neg(h: str) -> bool:
+    return h.lower()[0] in ("s", "w", "o")
 _DEC_SIGNED = re.compile(r"(?:lat(?:itude)?|coordinates?|gps)[^0-9\-]{0,25}(-?\d{1,2}\.\d{3,})\s*[,;/ ]\s*"
                          r"(?:lon(?:gitude)?[^0-9\-]{0,10})?(-?\d{1,3}\.\d{3,})", re.I)
 _ALT = re.compile(r"(\d{1,2}[ ,]?\d{3}|\d{1,4})(?:\s*(?:m\s*)?(?:[-–—]|to|and)\s*(\d{1,2}[ ,]?\d{3}|\d{1,4}))?\s*m(?:etres|eters)?\.?"
@@ -95,7 +109,7 @@ _VENDOR_RX = re.compile(r"(?<![\w-])(" + "|".join(re.escape(v) for v in sorted(s
                         + r")(?![\w-])")
 _KIT_END = re.compile(r"\b(?:Kit|kit|KIT|Master Mix|MasterMix|Mastermix|Assay)\b")
 _KIT_WORD = re.compile(r"^[\w®™+/&.\-]+$")
-_KIT_STOP = {"the", "a", "an", "this", "each", "our", "using", "with", "by", "commercial", "and", "or", "of", "in", "for",
+_KIT_STOP = {"the", "a", "an", "this", "each", "our", "using", "with", "by", "commercial", "or", "of", "in", "for",
              "was", "were", "is", "are", "to", "from", "on", "per", "as", "kit", "kits", "assay", "assays"}
 
 
@@ -109,6 +123,8 @@ def _kit_names(text: str) -> list[str]:
             if not _KIT_WORD.match(w) or w.lower() in _KIT_STOP:
                 break
             name.insert(0, w)
+        while name and name[0].lower() in ("and", "&"):     # "and" only inside a name ("Blood and Tissue Kit")
+            name.pop(0)
         if name and any(c.isupper() for c in name[0]) and len(name) >= 1:
             out.add(re.sub(r"\s+", " ", " ".join(name) + " " + m.group(0))[:80])
     return sorted(out)
@@ -117,24 +133,30 @@ def _kit_names(text: str) -> list[str]:
 _STATS = {
     "chi_square": r"chi[- ]?squared?|χ2|χ²", "fisher_exact": r"fisher'?s? exact", "t_test": r"\bt[- ]test",
     "anova": r"\banova\b|analysis of variance", "kruskal_wallis": r"kruskal", "mann_whitney": r"mann[- ]whitney|wilcoxon",
-    "correlation": r"pearson|spearman|kendall", "logistic_regression": r"logistic regression",
+    "correlation": r"(?:pearson|spearman|kendall)['’]?s?\s*(?:rank\s*)?(?:correlation|coefficient|rho|\br\b|test(?!.{0,5}chi))", "logistic_regression": r"logistic regression",
     "glm": r"generali[sz]ed linear model|\bglms?\b", "glmm": r"generali[sz]ed linear mixed|\bglmms?\b|mixed[- ]effects? model",
-    "gam": r"generali[sz]ed additive|\bgams?\b", "negative_binomial": r"negative binomial", "poisson": r"poisson",
+    "gam": r"generali[sz]ed additive|(?-i:\bGAMs?\b)", "negative_binomial": r"negative binomial",
+    "poisson": r"poisson(?![- –]*boltzmann)",
     "zero_inflated": r"zero[- ]inflated|hurdle model", "survival": r"kaplan|cox (?:proportional|regression)|survival analysis",
     "probit_logit_dose": r"probit|logit analysis|\blc50\b|\blc90\b|\bld50\b", "maxent": r"\bmaxent\b",
     "random_forest": r"random forest", "boosted_trees": r"boosted regression|\bbrt\b|gradient boosting|xgboost",
     "ensemble_sdm": r"biomod|ensemble (?:model|forecast)", "kriging_spatial": r"kriging|spatial autocorrelation|moran'?s",
-    "bayesian": r"bayesian|mcmc|markov chain monte carlo", "phylogenetic_ml_bi": r"maximum[- ]likelihood|neighbou?r[- ]joining|bayesian inference",
-    "pooled_prevalence": r"minimum infection rate|\bmir\b|maximum likelihood estimat\w* of (?:infection|prevalence)|pooled prevalence",
+    "bayesian": r"bayesian (?:model|regression|hierarch|statistic|framework|approach|analysis of (?!phylo)|spatial|occupancy|"
+                r"network|estimat)|hierarchical bayesian|\binla\b|(?<!phylogenetic )mcmc(?!.{0,40}(?:tree|phylo|beast|mrbayes))",
+    "phylogenetic_ml_bi": r"maximum[- ]likelihood (?:tree|phylogen|method)|neighbou?r[- ]joining|bayesian inference|"
+                          r"bayesian phylogen|mrbayes|phylogenetic tree",
+    "pooled_prevalence": r"minimum infection rate|(?-i:\bMIRs?\b)|maximum likelihood estimat\w* (?:\(mle\) )?of (?:infection|prevalence)|"
+                         r"pooled prevalence|pooledinfrate|infection rate.{0,30}pools?",
     "confidence_interval": r"95\s?%\s?(?:ci|confidence)", "odds_ratio": r"odds ratio",
     "diversity_indices": r"shannon|simpson|chao1|alpha[- ]diversity|beta[- ]diversity|permanova",
 }
 _STATS_RX = {k: re.compile(v, re.I) for k, v in _STATS.items()}
 _REPOS = {"genbank_ena_ddbj": r"genbank|\bena\b|european nucleotide|ddbj|\bncbi\b|\bsra\b", "dryad": r"dryad",
           "zenodo": r"zenodo", "figshare": r"figshare", "github": r"github|gitlab", "osf": r"\bosf\b|open science framework",
-          "mendeley_data": r"mendeley data", "gbif": r"\bgbif\b", "vectorbase": r"vectorbase|veupathdb",
-          "supplementary": r"supplementar|additional file", "upon_request": r"(?:up)?on (?:reasonable )?request|from the "
-          r"corresponding author", "within_article": r"within the (?:article|paper|manuscript)|in this article|included in"}
+          "mendeley_data": r"mendeley ?data", "gbif": r"\bgbif\b", "vectorbase": r"vectorbase|veupathdb",
+          "supplementary": r"supplementar|additional file|supporting information", "upon_request": r"(?:up)?on (?:reasonable )?request|from the "
+          r"corresponding author|made available by the authors|available from the authors|contact the (?:corresponding )?author",
+          "repository_unnamed": r"online repositor|public repositor", "within_article": r"within the (?:article|paper|manuscript)|in this article|included in"}
 _REPOS_RX = {k: re.compile(v, re.I) for k, v in _REPOS.items()}
 
 
@@ -148,7 +170,7 @@ def _sentences(text: str) -> list[str]:
     for part in re.split(r"\n\s*\n", text):
         part = re.sub(r"\s*\n\s*", " ", part)
         buf = ""
-        for piece in re.split(r"(?<=[.;])\s+(?=[A-Z(])", part):
+        for piece in re.split(r"(?<=[.])\s+(?=[A-Z(])", part):
             buf = f"{buf} {piece}" if buf else piece
             if not _ABBR_END.search(buf):
                 out.append(buf)
@@ -165,9 +187,12 @@ def _accessions(text: str) -> dict:
             continue
         dep = bool(_DEPOSIT.search(sent))
         for m in _RANGE_RX.finditer(sent):
-            pre, a, b = m.group(1), int(m.group(2)), int(m.group(3))
-            if 0 < b - a < 5000 and len(m.group(2)) == len(m.group(3)):
-                r = (f"{pre}{m.group(2)}", f"{pre}{m.group(3)}", b - a + 1, dep)
+            pre, sa, sb = m.group(1), m.group(2), m.group(3)
+            if len(sb) < len(sa):                          # "PQ720759–71" -> PQ720771
+                sb = sa[:len(sa) - len(sb)] + sb
+            a, b = int(sa), int(sb)
+            if 0 < b - a < 5000 and len(sa) == len(sb):
+                r = (f"{pre}{sa}", f"{pre}{sb}", b - a + 1, dep)
                 old = [x for x in ranges if x[:2] == r[:2]]
                 if not old:
                     ranges.append(r)                       # same range written twice is counted once
@@ -181,8 +206,24 @@ def _accessions(text: str) -> dict:
                 found.setdefault(acc, kind)
                 if dep:
                     deposited.add(acc)
-    n_range = sum(r[2] for r in ranges)
-    n_range_dep = sum(r[2] for r in ranges if r[3])
+    def _union(rs):                                       # overlapping ranges counted once
+        by = {}
+        for a, b, n, d in rs:
+            pre = re.match(r"[A-Z]+", a).group(0)
+            by.setdefault(pre, []).append((int(a[len(pre):]), int(b[len(pre):])))
+        tot = 0
+        for iv in by.values():
+            iv.sort(); cur = None
+            for a, b in iv:
+                if cur and a <= cur[1] + 1:
+                    cur[1] = max(cur[1], b)
+                else:
+                    tot += (cur[1] - cur[0] + 1) if cur else 0
+                    cur = [a, b]
+            tot += (cur[1] - cur[0] + 1) if cur else 0
+        return tot
+    n_range = _union(ranges)
+    n_range_dep = _union([r for r in ranges if r[3]])
     in_range = {x for r in ranges for x in (r[0], r[1])}
     singles = [a for a in found if a not in in_range]
     return {"accessions": sorted(found), "accession_kinds": sorted(set(found.values())),
@@ -196,14 +237,19 @@ def _num(x: str) -> float:
 
 def _coords(text: str) -> list[dict]:
     out = []
+    dms = lambda d, m_, s_: _num(d) + _num(m_) / 60 + (_num(s_) / 3600 if s_ else 0)
     for m in _DMS.finditer(text):
         d1, m1, s1, h1, d2, m2, s2, h2 = m.groups()
-        lat = _num(d1) + _num(m1) / 60 + (_num(s1) / 3600 if s1 else 0)
-        lon = _num(d2) + _num(m2) / 60 + (_num(s2) / 3600 if s2 else 0)
-        out.append((lat * (-1 if h1 == "S" else 1), lon * (-1 if h2 == "W" else 1), m.group(0)))
+        out.append((dms(d1, m1, s1) * (-1 if _neg(h1) else 1), dms(d2, m2, s2) * (-1 if _neg(h2) else 1), m.group(0)))
+    for m in _DMS_LONFIRST.finditer(text):
+        d2, m2, s2, h2, d1, m1, s1, h1 = m.groups()
+        out.append((dms(d1, m1, s1) * (-1 if _neg(h1) else 1), dms(d2, m2, s2) * (-1 if _neg(h2) else 1), m.group(0)))
     for m in _DEC.finditer(text):
         lat, h1, lon, h2 = _num(m.group(1)), m.group(2), _num(m.group(3)), m.group(4)
-        out.append((lat * (-1 if h1 == "S" else 1), lon * (-1 if h2 == "W" else 1), m.group(0)))
+        out.append((lat * (-1 if _neg(h1) else 1), lon * (-1 if _neg(h2) else 1), m.group(0)))
+    for m in _DEC_LONFIRST.finditer(text):
+        lon, h2, lat, h1 = _num(m.group(1)), m.group(2), _num(m.group(3)), m.group(4)
+        out.append((lat * (-1 if _neg(h1) else 1), lon * (-1 if _neg(h2) else 1), m.group(0)))
     for m in _DEC_SIGNED.finditer(text):
         out.append((_num(m.group(1)), _num(m.group(2)), m.group(0)))
     seen, res = set(), []
@@ -215,8 +261,18 @@ def _coords(text: str) -> list[dict]:
     return res
 
 
+_ALT_KW = re.compile(r"(?:altitude|elevation|alt\.)\s*(?:of|:|=|was|is|about|ca\.?|approximately|~|≈)?\s*(?:of\s*)?"
+                     r"(\d{1,2}[ ,]?\d{3}|\d{1,4})(?:\s*(?:m\s*)?(?:[-–—]|to|and)\s*(\d{1,2}[ ,]?\d{3}|\d{1,4}))?\s*"
+                     r"(?:m|meters|metres)\b", re.I)
+
+
 def _altitude(text: str) -> list[dict]:
     res = []
+    for m in _ALT_KW.finditer(text):
+        a = int(re.sub(r"[ ,]", "", m.group(1)))
+        b = int(re.sub(r"[ ,]", "", m.group(2))) if m.group(2) else a
+        if 0 <= a <= 6500 and 0 <= b <= 6500:
+            res.append({"min_m": min(a, b), "max_m": max(a, b), "as_written": m.group(0)[:60]})
     for m in _ALT.finditer(text):
         a = int(re.sub(r"[ ,]", "", m.group(1)))
         b = int(re.sub(r"[ ,]", "", m.group(2))) if m.group(2) else a
@@ -659,3 +715,27 @@ def review_sheet(t: dict[str, pd.DataFrame], sample: pd.DataFrame, path, n_paper
             "sampling: numbers must be in the paper (no estimates). lab_work: the country where the lab step was done.",
         ]}).to_excel(xw, sheet_name="instructions", index=False)
     return sheets
+
+
+_NUM_RX = re.compile(r"(?<![\d.])\d{1,3}(?:[, \u2009\u202f]\d{3})+(?![\d.])|(?<![\d.])\d+(?![\d.])")
+_WORDNUM = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                       "fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
+
+
+def _numbers(text: str) -> set[int]:
+    out = {int(re.sub(r"[, \u2009\u202f]", "", x)) for x in _NUM_RX.findall(G.S(text))}
+    out |= {v for w, v in _WORDNUM.items() if re.search(rf"\b{w}\b", G.S(text), re.I)}
+    return out
+
+
+def grounding(prev: pd.DataFrame, texts: dict[str, str]) -> pd.DataFrame:
+    """Per prevalence record: are n_tested and n_positive written in the text the model read (title, abstract,
+    Methods + Results + tables)? 0 positives always counts as found ("none", "no positive"). Records whose
+    numbers are not in the text were computed or invented; check them first."""
+    cache = {w: _numbers(t) for w, t in texts.items()}
+    p = prev.copy()
+    p["tested_in_text"] = [pd.notna(n) and int(n) in cache.get(w, set()) for w, n in zip(p.oa_id, p.n_tested)]
+    p["positive_in_text"] = [pd.notna(n) and (int(n) == 0 or int(n) in cache.get(w, set()))
+                             for w, n in zip(p.oa_id, p.n_positive)]
+    p["grounded"] = p.tested_in_text & p.positive_in_text
+    return p

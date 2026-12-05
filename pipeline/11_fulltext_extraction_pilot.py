@@ -135,6 +135,7 @@ lex = TX.load_or_build(PRE / "lexicon" / "taxa_lexicon.parquet", "/content/ncbi_
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL] if ADD_LOCAL.exists() else None)
 CMP = F.compare(abs_ans, ft_ans, S, resolver=resolver)
+ft_ans = {w: F.clean(o) for w, o in ft_ans.items()}     # no institutions as places, no ticks among pathogens
 REV_IDS = {w for w in ft_ans if F.is_review(abs_ans.get(w), ft_ans.get(w))}    # study design = review_synthesis
 CMP["study"] = ~CMP.oa_id.isin(REV_IDS)
 CMP.to_parquet(OUT_FT / "comparison.parquet", index=False)
@@ -158,6 +159,13 @@ for name, ans in (("v3 (earlier pilot)", old), (F.FT_VERSION, ft_ans)):
                  "lab-tool / label items": sum(bool(re.search(TOOLS, i)) for i in its),
                  "papers with E. coli": sum("escherichia coli" in F._items(o, "pathogens") for o in ans.values())})
 display(pd.DataFrame(rows).set_index("run"))
+
+# %%
+# 7c · Grounding: are the items gained with full text written in the text the model read? (no cost)
+GR = F.grounding(CMP[CMP.study], dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" +
+                                          S.kw_author.fillna("") + "\n" + S.full_text.fillna(""))))
+GR.to_csv(OUT_FT / "grounding.csv")
+display(GR)
 
 # %%
 # 8 · Same, by full-text source: is GROBID / PyMuPDF / HTML text as useful as JATS?

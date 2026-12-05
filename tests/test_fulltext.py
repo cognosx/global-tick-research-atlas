@@ -357,3 +357,11 @@ def test_fulltext_review_flag(tmp_path):
     c = F.compare({"W1": {"pathogens": ["A"]}}, {"W1": {"pathogens": ["B"]}}, S)
     c["study"] = False
     assert set(F.review_sheet(c, S, tmp_path / "r.xlsx").study) == {"no (review)"}
+
+
+def test_ft_clean():
+    import gtra.fulltext_extract as F
+    o = F.clean({"study_places": ["Nakuru", "Department of Chemistry, Federal University of Mato Grosso do Sul"],
+                 "pathogens": ["Rickettsia africae", "Dermacentor variabilis"], "detail": {"tick_mentions": []}})
+    assert o["study_places"] == ["Nakuru"] and o["pathogens"] == ["Rickettsia africae"]
+    assert o["detail"]["tick_mentions"][0]["as_written"] == "Dermacentor variabilis"

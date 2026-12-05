@@ -102,3 +102,14 @@ def test_facts_review_sheet_keeps_answers(tmp_path):
     assert again["prevalence"].correct.tolist() == ["no"] and again["prevalence"].fix.tolist() == ["n_positive 2"]
     assert "FACTS" not in X.FACTS_PROMPT or True
     assert "lab-tool" in X.FACTS_PROMPT and X.message_facts([{"oa_title": "T", "full_text": "M"}]).count("METHODS AND RESULTS") == 1
+
+
+def test_grounding():
+    import gtra.fulltext_extract as F
+    p = pd.DataFrame({"oa_id": ["W1", "W1", "W1"], "n_tested": [1362, 55, 40], "n_positive": [1, 26, 0]})
+    g = X.grounding(p, {"W1": "Table 2: 1/1,362 humans. Twenty-six isolates from 55 ticks."})
+    assert g.grounded.tolist() == [True, False, False] and g.positive_in_text.tolist() == [True, False, True]
+    assert X._numbers("two of eleven ticks") >= {2, 11}
+    c = pd.DataFrame({"oa_id": ["W1"], "field": ["tick_mentions"], "gained": [["ixodes ricinus", "hyalomma marginatum"]]})
+    r = F.grounding(c, {"W1": "We collected I. ricinus."}, fields=("tick_mentions",))
+    assert r.loc["tick_mentions", "in_text"] == 1

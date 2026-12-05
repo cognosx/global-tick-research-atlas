@@ -529,3 +529,19 @@ thousands separators ("1/1,362") and on of_positive -> fixed (1 flag left). Infe
 109 with both numbers. Lab: research abroad 11 papers, commercial service abroad only 8. Control: metric labels
 unreliable ("% of farms" as resistance_ratio), many per-concentration rows -> lowest priority.
 Rule scan after range dedupe: 60,222 deposited accessions (was 81,700).
+
+## 2026-12-05 · Detailed audit against the papers' text (200-paper sample)
+Method: Methods + Results text of the sample (pilot_sample.parquet; tables not included there), two table-heavy
+papers checked against their PMC full text (tables included), rule extractors rerun and every hit read in context.
+LLM prevalence: 304/319 records with text evidence have both numbers in the text (the 15 others: numbers in words
+or "all pools"); table records: PMC3535486 Table 3 19/19 rows exact (one egg row labelled larva; two "1/1"
+single-specimen records; a Discussion-only result missed by design), PMC11414485 Table 1 65/65 exact.
+Notebook 11 gained items written in the text: period 99%, pathogens 96%, gene targets 90%, places 88%, other
+organisms 87%, ticks 76% (misses mostly higher taxa added: Ixodida/Ixodidae), diseases 76% (inferred names).
+Rule extractors: deposited-accession labels precise; fixed recall/counting (own-sequence wording without
+"deposited", short ranges "PQ720759–71", overlapping ranges, ';' splitting). Coordinates precise; recall 23 -> 34
+papers (longitude first, odd prime marks, O/Oeste/Sul/South/West). Altitude 12 -> 18 (keyword before number).
+Kits keep "and". Stats: GAM/MIR case-sensitive, Poisson–Boltzmann, correlation and Bayesian narrowed
+(phylogenetics separate). Data statements: "made available by the authors", MendeleyData, unnamed repositories.
+Free clean-up F.clean(): no institutions as places, tick species moved out of pathogens. New grounding cells:
+notebook 11 cell 7c, notebook 12 cell 7 (numbers written in Methods + Results + tables).

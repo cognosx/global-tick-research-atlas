@@ -125,6 +125,33 @@ _LABEL_RX = re.compile(r"^(uncultured|unidentified|unclassified)\b.*\d+$|\b(otu|
                        r"^(plastid|plasmid) clone$|^m13\w*$", re.I)
 
 
+_INSTITUTION = re.compile(r"\b(department|university|universidad|universidade|faculty|institute|instituto|laborator|"
+                          r"school of|college|hospital|ministry|centre for|center for)\b", re.I)
+_TICK_GENUS = re.compile(r"^(ixodes|dermacentor|amblyomma|rhipicephalus|hyalomma|haemaphysalis|ornithodoros|argas|"
+                         r"otobius|bothriocroton|carios|boophilus|[idarho]\.)\s", re.I)
+
+
+def clean(o: dict) -> dict:
+    """Free clean-up of a full-text answer (also for cached answers): no institutions as places, no tick species
+    among pathogens (moved to tick_mentions if missing there)."""
+    if not o:
+        return o
+    o = dict(o)
+    for f in ("study_places", "study_regions"):
+        if isinstance(o.get(f), list):
+            o[f] = [x for x in o[f] if not _INSTITUTION.search(G.S(x.get("as_written") if isinstance(x, dict) else x))]
+    if isinstance(o.get("pathogens"), list):
+        ticks = [x for x in o["pathogens"] if _TICK_GENUS.match(G.S(x) + " ")]
+        o["pathogens"] = [x for x in o["pathogens"] if x not in ticks]
+        if ticks:
+            det = dict(o.get("detail") or {})
+            have = {G.S(t.get("as_written")).lower() for t in det.get("tick_mentions") or [] if isinstance(t, dict)}
+            det["tick_mentions"] = list(det.get("tick_mentions") or []) + [
+                {"as_written": G.S(t), "level": "species"} for t in ticks if G.S(t).lower() not in have]
+            o["detail"] = det
+    return o
+
+
 def validate_ft(o: dict) -> dict | None:
     """The v11 validator with no cap on the number of items (abstract runs keep their caps); sequence or clone
     labels ('uncultured bacterium 7', 'OTU 12') and 'other > other' drivers are dropped."""
@@ -140,7 +167,7 @@ def validate_ft(o: dict) -> dict | None:
             out["detail"][f] = [d for d in det if not _LABEL_RX.search(G.S(d.get("as_written") if isinstance(d, dict) else d))]
     if isinstance(out.get("drivers"), list):
         out["drivers"] = [d for d in out["drivers"] if G.S(d).replace(" ", "") != "other>other"]
-    return out
+    return clean(out)
 
 
 def draw_sample(recs: pd.DataFrame, blocks: pd.DataFrame, docs: pd.DataFrame, n: int = 200,
@@ -402,3 +429,38 @@ def review_sheet(cmp: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 
             "on their accepted name; an abstract genus named as a species in the full text is not counted as lost)."]}
         ).to_excel(xw, sheet_name="instructions", index=False)
     return df
+
+
+def _gnorm(x: str) -> str:
+    import unicodedata
+    x = unicodedata.normalize("NFKD", G.S(x)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", x).strip()
+
+
+def grounding(cmp: pd.DataFrame, texts: dict[str, str], fields=("tick_mentions", "pathogens", "study_places",
+              "study_period", "molecular_targets", "diseases", "other_organisms")) -> pd.DataFrame:
+    """Share of the items GAINED with full text that are written in the text the model read (title, abstract,
+    Methods + Results). Abbreviated genera count ("I. ricinus"); for periods, every year must be in the text.
+    Low shares point to inferred or invented items; formatting differences explain part of the rest."""
+    T = {w: _gnorm(t) for w, t in texts.items()}
+    rows, ex = [], {}
+    for f in fields:
+        x = cmp[cmp.field == f]
+        items = [(w, i) for w, g in zip(x.oa_id, x.gained) for i in g]
+        ok = []
+        for w, i in items:
+            t, n = T.get(w, ""), _gnorm(i)
+            hit = bool(n) and n in t
+            if not hit and f in ("tick_mentions", "pathogens", "other_organisms") and len(n.split()) >= 2:
+                a, *b = n.split()
+                hit = f"{a[0]} {' '.join(b)}" in t
+            if not hit and f == "study_period":
+                ys = re.findall(r"\d{4}", n)
+                hit = bool(ys) and all(y in t for y in ys)
+            ok.append(hit)
+        rows.append({"field": f, "items_gained": len(items), "in_text": sum(ok),
+                     "share_in_text": round(sum(ok) / len(items), 3) if items else None})
+        ex[f] = [i for (w, i), o in zip(items, ok) if not o][:15]
+    out = pd.DataFrame(rows).set_index("field")
+    out["not_in_text_examples"] = [ex[f] for f in out.index]
+    return out

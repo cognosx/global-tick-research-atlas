@@ -142,6 +142,14 @@ for k, d in T.items():
 CHK = X.checks(T); CHK.to_csv(OUT_X / "checks.csv", index=False)
 display(CHK)
 
+# Grounding: n tested / n positive written in the text the model read (Methods + Results + tables)?
+TXT = dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" + S.full_text.fillna("")))
+GP = X.grounding(T["prevalence"], TXT)
+GP.to_parquet(OUT_X / "prevalence_grounding.parquet", index=False)
+f = GP[GP.setting.eq("field") & GP.n_tested.notna() & GP.n_positive.notna()]
+print(f"field records with both numbers: {len(f)} | both written in the text: {int(f.grounded.sum())} ({f.grounded.mean():.1%})")
+display(f[~f.grounded][["oa_id", "pathogen", "n_tested", "n_positive", "evidence"]].head(20))
+
 # %%
 # 8 · Sampling: how ticks were collected and identified; which numbers the papers give
 sp = T["sampling"]
