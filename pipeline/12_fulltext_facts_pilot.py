@@ -10,13 +10,14 @@
 # (+ version), commercial kits and vendors, statistical methods, data-availability statement (repository or
 # "upon request"). From Methods + Results + tables; the data statement from its own section.
 # 
-# **B · LLM pilot (same 200 papers as notebook 11; one paper per call).** The model reads title, abstract, keywords,
+# **B · LLM pilot (same 200 papers as notebook 11; one paper per call; prompt v2 after the first run).** The model reads title, abstract, keywords,
 # the full Methods + Results and the tables (prevalence is often only in tables). It returns:
 # - **sampling**: collection methods, n sites / ticks / hosts / people, duration, how ticks were identified;
 # - **prevalence**: one record per pathogen x tested organism (x stage / place / period when the paper splits them):
-#   n tested, n positive (0 = negative result), individuals or pools, test;
-# - **lab_work**: the country where each lab step was done -> compared with the sampling countries (research
-#   dependency: samples from one country analysed in another);
+#   n tested, n positive (0 = negative result), individuals or pools, test, setting (field / experimental /
+#   clinical / compilation); tick infestation of hosts goes to its own table;
+# - **lab_work**: the country and provider (research institution, public agency, commercial service) of each lab
+#   step -> compared with the sampling countries: research done abroad (dependency) vs a paid service abroad;
 # - **strains** (genotypes, variants, clades), **control** (acaricide bioassays, resistance mutations, vaccines,
 #   interventions with their numbers), citizen science, museum / biobank collections.
 # Numbers must be in the text (never computed). Checks: positives <= tested, reported % vs n_pos / n_tested.
@@ -131,6 +132,10 @@ print(f"facts answers: {len(ANS)} of {len(S)}")
 # 7 · Tables + automatic checks
 assert ANS, "No answers yet: set RUN_LLM = True in cell 6 and run it."
 T = X.tables(ANS, S)
+ENT = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"] or \
+      LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]       # full-text entities if run, else abstract
+REV_IDS = {w for w in S.oa_id if F.is_review(ENT.get(w))}
+print(f"reviews (study design review_synthesis), kept in the tables but left out of the summaries: {len(REV_IDS)}")
 for k, d in T.items():
     d.to_parquet(OUT_X / f"facts_{k}.parquet", index=False)
     print(f"{k:11s} {len(d):5,} rows | papers {d.oa_id.nunique() if len(d) else 0}")
@@ -151,6 +156,11 @@ print(f"citizen science: {int(sp.citizen_science.sum())} papers | collections na
 # %%
 # 9 · Prevalence records: how many, negatives, pools, tests; a few examples
 p = T["prevalence"]
+p = p[~p.oa_id.isin(REV_IDS)]
+print("setting:", p.setting.value_counts().to_dict(), "| generic pathogen names:", int(p.generic_pathogen.sum()),
+      "| denominator differs from the evidence:", int(p.denominator_differs.sum()))
+inf = T["infestation"]
+print(f"tick infestation records (hosts examined for ticks): {len(inf)} from {inf.oa_id.nunique() if len(inf) else 0} papers")
 print(f"{len(p):,} records from {p.oa_id.nunique()} papers | totals {int(p.level.eq('total').sum())} | "
       f"negative results {int((p.n_positive == 0).sum())} | pools {int(p.unit.eq('pools').sum())}")
 display(p.test.value_counts().to_frame("records").T)
@@ -159,14 +169,15 @@ display(p.sample(min(12, len(p)), random_state=1)[["oa_id", "pathogen", "tested_
         "country", "period", "n_tested", "n_positive", "unit", "prevalence_pct", "test", "evidence"]])
 
 # %%
-# 10 · Where was the lab work done? Sampling countries vs lab countries (research dependency)
-ent = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"] or \
-      LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]       # full-text entities if run, else abstract
-LVF = X.lab_vs_field(T, ent)
+# 10 · Where was the lab work done? Sampling countries vs lab countries
+#      research_abroad = a research institution or public agency abroad (dependency); outsourced = commercial service
+print("lab providers:", T["lab_work"].provider.value_counts().to_dict())
+LVF = X.lab_vs_field(T, ENT, exclude=REV_IDS)
 LVF.to_parquet(OUT_X / "lab_vs_field.parquet", index=False)
-print(f"papers saying where lab work was done: {len(LVF)} of {len(S)} | lab step abroad: {int(LVF.lab_abroad.sum())}")
-display(LVF[LVF.lab_abroad].head(15))
-print("steps done abroad:"); display(LVF.abroad_steps.str.split("; ").explode().replace("", np.nan).dropna().value_counts().to_frame("papers").T)
+print(f"papers saying where lab work was done: {len(LVF)} | research step abroad: {int(LVF.research_abroad.sum())} | "
+      f"only a commercial service abroad: {int((LVF.outsourced_abroad & ~LVF.research_abroad).sum())}")
+display(LVF[LVF.research_abroad][["oa_id", "field_countries", "research_abroad_countries", "research_abroad_steps"]])
+display(LVF[LVF.outsourced_abroad][["oa_id", "field_countries", "outsourced_countries", "outsourced_steps"]])
 
 # %%
 # 11 · Strains and control results

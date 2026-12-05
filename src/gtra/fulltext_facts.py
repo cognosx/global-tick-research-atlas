@@ -167,7 +167,12 @@ def _accessions(text: str) -> dict:
         for m in _RANGE_RX.finditer(sent):
             pre, a, b = m.group(1), int(m.group(2)), int(m.group(3))
             if 0 < b - a < 5000 and len(m.group(2)) == len(m.group(3)):
-                ranges.append((f"{pre}{m.group(2)}", f"{pre}{m.group(3)}", b - a + 1, dep))
+                r = (f"{pre}{m.group(2)}", f"{pre}{m.group(3)}", b - a + 1, dep)
+                old = [x for x in ranges if x[:2] == r[:2]]
+                if not old:
+                    ranges.append(r)                       # same range written twice is counted once
+                elif dep and not old[0][3]:
+                    ranges[ranges.index(old[0])] = r
         for kind, rx in _ACC_RX.items():
             for m in rx.finditer(sent):
                 acc = m.group(0)
@@ -307,7 +312,7 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v1"
+FACTS_VERSION = "gtra-facts-ft-pilot-v2"            # v2: setting, denominators, infestation, provider type
 COLLECTION = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
               "environment_other", "lab_colony", "museum_collection", "not_stated", "other"]
 IDENTIFICATION = ["morphology", "molecular", "morphology_and_molecular", "not_stated"]
@@ -318,6 +323,8 @@ TESTS = ["conventional_pcr", "qpcr", "nested_pcr", "lamp", "reverse_line_blot", 
          "other_serology", "culture", "microscopy", "rapid_test", "other"]
 LAB_STEPS = ["tick_identification", "pathogen_detection", "sequencing", "serology", "culture_isolation",
              "bioassay", "data_analysis_modelling", "other"]
+SETTINGS = ["field", "experimental", "clinical", "compilation"]
+PROVIDERS = ["research_institution", "public_health_agency", "commercial_service", "other"]
 CONTROL_KINDS = ["acaricide_bioassay", "resistance_genotyping", "vaccine", "field_intervention", "biocontrol",
                  "repellent", "botanical", "other"]
 METRICS = ["lc50", "lc90", "lc99", "ld50", "resistance_ratio", "mortality_pct", "efficacy_pct", "reduction_pct",
@@ -339,15 +346,27 @@ Return ONLY a JSON array, one object per record, same order, with keys:
     "identification": one of {IDENTIFICATION}; "identification_key": key or reference used, as written, or "" }}
 - prevalence: list, one record per pathogen x tested organism, split by life stage, place or period ONLY when the
   paper reports them separately (also give the overall total as a record with level "total" when reported). Keys:
+  "setting" from {SETTINGS} (field = ticks / hosts / people sampled in the field; experimental = lab infection,
+  transmission or vector-competence experiments, lab colonies; clinical = patients or clinical cases; compilation =
+  numbers compiled from other studies, e.g. in a review or meta-analysis),
   "pathogen" (as written), "tested_organism" (tick or host species as written, or "humans"),
   "sample_type" from {SAMPLE_TYPES}, "life_stage" from {STAGES}, "place" (as written or ""), "country" (ISO 3166
   alpha-3 or ""), "period" (as written or ""), "n_tested" (integer or null), "n_positive" (integer or null; 0 for a
   negative result), "unit" ("individuals" or "pools"), "pool_size" (integer or null), "prevalence_pct" (as reported,
   number or null), "test" from {TESTS}, "level" ("total" or "subgroup"), "evidence" (<= 25 words, or "Table n").
   Include negative results (pathogen tested, none found). Not lab-tool organisms (cloning hosts, controls, panels).
+  n_tested is the number of ticks / hosts / people / pools TESTED for that pathogen, never the number positive for
+  another pathogen (if the paper says "41 of 67 Borrelia-positive ticks were B. afzelii", n_tested = the ticks
+  tested, n_positive = 41, and put the 67 in "of_positive" instead). "pathogen" must be a microorganism or virus:
+  no generic words ("tick-borne pathogens", "TBPs") unless the paper gives no names.
+- of_positive: (inside each prevalence record) integer or null, as above.
+- infestation: list of {{"host": as written, "tick": species as written or "ticks", "place": as written or "",
+  "country": ISO alpha-3 or "", "n_examined": integer or null, "n_infested": integer or null,
+  "evidence": <= 25 words}}: hosts examined for ticks (tick infestation prevalence), NOT in prevalence.
 - lab_work: list of {{"step": from {LAB_STEPS}, "country": ISO alpha-3 of where it was done (from the institution,
-  the lab named, or "samples were sent to..."), "institution": as written or "", "evidence": <= 20 words}}.
-  Only when the text says where; do not assume it is the sampling country.
+  the lab named, or "samples were sent to..."), "institution": as written or "", "provider": from {PROVIDERS}
+  (commercial_service = a company paid for a service, e.g. Macrogen, Eurofins sequencing), "evidence": <= 20 words}}.
+  Only when the text says where; do not assume it is the sampling country. A software company is not a lab step.
 - strains: list of {{"organism": as written, "strain": strain, genotype, variant, clade or lineage as written,
   "marker": gene or method that defines it, or ""}}.
 - control: list of {{"kind": from {CONTROL_KINDS}, "agent": acaricide, vaccine antigen, product or intervention
@@ -405,6 +424,40 @@ def _list(x) -> list:
     return x if isinstance(x, list) else []
 
 
+_COMMERCIAL = re.compile(
+    r"\b(macrogen|eurofins|genewiz|azenta|solgent|biofact|bionics|cosmogenetech|genotech|bioneer|source bioscience|"
+    r"lgc|microsynth|gatc|seqwright|retrogen|psomagen|novogene|bgi\b|beijing genomics|sangon|tsingke|genscript|"
+    r"inqaba|ibis biosciences|idexx|antech|laboklin|synlab|quest diagnostics|labcorp|biomnis|integrated dna|"
+    r"\bidt\b|operon|invitrogen|thermo fisher|life technologies|applied biosystems|qiagen|illumina|psomagen|"
+    r"first base|apical scientific|ecogen|stab vida|secugen|macrogen europe|admera|plasmidsaurus|"
+    r"ltd\b|limited\b|gmbh\b|inc\b|inc\.|llc\b|co\.,? ltd|s\.a\.s?\b|s\.r\.l\b|b\.v\.|corp\b|company)", re.I)
+_SOFTWARE_CO = re.compile(r"graphpad|\bsas institute|ibm\b|spss|esri|microsoft|mathworks|statsoft", re.I)
+_PUBLIC = re.compile(r"\b(cdc|centers? for disease control|public health|ministry|national institute|"
+                     r"institut pasteur|pasteur institute|robert koch|rivm|ecdc|who\b|veterinary laborator|"
+                     r"reference laborator|national reference|state laborator|department of agriculture|usda|apha|"
+                     r"anses|fli\b|friedrich-loeffler)", re.I)
+
+
+def provider_type(institution, given=None) -> str:
+    """research_institution / public_health_agency / commercial_service / software (not a lab step). Names decide
+    first (a company name is commercial whatever the model said); otherwise the model's value."""
+    t = G.S(institution)
+    if _SOFTWARE_CO.search(t):
+        return "software"
+    if _COMMERCIAL.search(t) and not re.search(r"universit|institut|college|school|hospital|faculty", t, re.I):
+        return "commercial_service"
+    if _PUBLIC.search(t):
+        return "public_health_agency"
+    g = _enum(given, PROVIDERS, "")
+    return g or ("research_institution" if t.strip() else "other")
+
+
+_GENERIC_PATHOGEN = re.compile(r"^(tick[- ]borne pathogens?|tbps?|tbps \(.*\)|pathogens?|tick-borne pathogens \(tbps\)|"
+                               r"microorganisms?|bacteria|viruses|protozoa|haemoparasites|hemoparasites)$", re.I)
+_INFEST = re.compile(r"infest", re.I)
+_FRACTION = re.compile(r"\b(\d{1,6})\s*(?:/|of|out of)\s*(\d{1,6})\b")
+
+
 def validate_facts(o: dict) -> dict | None:
     if not isinstance(o, dict):
         return None
@@ -427,11 +480,13 @@ def validate_facts(o: dict) -> dict | None:
              "unit": "pools" if G.S(p.get("unit")).lower().startswith("pool") else "individuals",
              "pool_size": _int(p.get("pool_size")), "prevalence_pct": _float(p.get("prevalence_pct")),
              "test": _enum(p.get("test"), TESTS, "other"),
+             "setting": _enum(p.get("setting"), SETTINGS, "field"), "of_positive": _int(p.get("of_positive")),
              "level": "total" if G.S(p.get("level")).lower() == "total" else "subgroup",
              "evidence": G.S(p.get("evidence")).strip()}
         prev.append(r)
     lab = [{"step": _enum(x.get("step"), LAB_STEPS, "other"), "country": _iso3(x.get("country")),
-            "institution": G.S(x.get("institution")).strip(), "evidence": G.S(x.get("evidence")).strip()}
+            "institution": G.S(x.get("institution")).strip(),
+            "provider": provider_type(x.get("institution"), x.get("provider")), "evidence": G.S(x.get("evidence")).strip()}
            for x in _list(o.get("lab_work")) if isinstance(x, dict) and (_iso3(x.get("country")) or G.S(x.get("institution")))]
     strains = [{"organism": G.S(x.get("organism")).strip(), "strain": G.S(x.get("strain")).strip(),
                 "marker": G.S(x.get("marker")).strip()}
@@ -442,7 +497,11 @@ def validate_facts(o: dict) -> dict | None:
                 "unit": G.S(x.get("unit")).strip(), "comparison": G.S(x.get("comparison")).strip(),
                 "mutation": G.S(x.get("mutation")).strip(), "evidence": G.S(x.get("evidence")).strip()}
                for x in _list(o.get("control")) if isinstance(x, dict) and (G.S(x.get("agent")) or G.S(x.get("mutation")))]
-    return {"sampling": sampling, "prevalence": prev, "lab_work": lab, "strains": strains, "control": control,
+    inf = [{"host": G.S(x.get("host")).strip(), "tick": G.S(x.get("tick")).strip(), "place": G.S(x.get("place")).strip(),
+            "country": _iso3(x.get("country")), "n_examined": _int(x.get("n_examined")),
+            "n_infested": _int(x.get("n_infested")), "evidence": G.S(x.get("evidence")).strip()}
+           for x in _list(o.get("infestation")) if isinstance(x, dict) and G.S(x.get("host")).strip()]
+    return {"sampling": sampling, "prevalence": prev, "infestation": inf, "lab_work": lab, "strains": strains, "control": control,
             "citizen_science": bool(o.get("citizen_science")) if not isinstance(o.get("citizen_science"), str)
             else o.get("citizen_science").strip().lower() == "true",
             "collections": [G.S(x).strip() for x in _list(o.get("collections")) if G.S(x).strip()]}
@@ -452,25 +511,56 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
     """Flat tables from the validated answers: sampling (one row per paper), prevalence, lab_work, strains,
     control (one row per item). A 'parser' column is added from the sample when given."""
     par = sample.set_index("oa_id")["parser"].to_dict() if sample is not None and "parser" in sample else {}
-    t = {"sampling": [], "prevalence": [], "lab_work": [], "strains": [], "control": []}
+    t = {"sampling": [], "prevalence": [], "infestation": [], "lab_work": [], "strains": [], "control": []}
     for w, o in answers.items():
         sp = dict(o.get("sampling") or {})
         sp["collection_methods"] = "; ".join(sp.get("collection_methods") or [])
         t["sampling"].append({"oa_id": w, "parser": par.get(w, ""), **sp,
                               "citizen_science": o.get("citizen_science", False),
                               "collections": "; ".join(o.get("collections") or [])})
-        for k in ("prevalence", "lab_work", "strains", "control"):
+        for k in ("prevalence", "infestation", "lab_work", "strains", "control"):
             for i, it in enumerate(o.get(k) or []):
                 t[k].append({"oa_id": w, "parser": par.get(w, ""), "n": i + 1, **it})
     cols = {"sampling": ["oa_id", "parser"], "prevalence": ["oa_id", "parser", "n", "pathogen", "n_tested", "n_positive",
             "prevalence_pct", "unit", "country"], "lab_work": ["oa_id", "parser", "n", "step", "country", "institution"],
             "strains": ["oa_id", "parser", "n", "organism", "strain", "marker"],
-            "control": ["oa_id", "parser", "n", "kind", "agent", "metric", "value"]}
+            "control": ["oa_id", "parser", "n", "kind", "agent", "metric", "value"],
+            "infestation": ["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"]}
     out = {k: pd.DataFrame(v) if v else pd.DataFrame(columns=cols[k]) for k, v in t.items()}
+    return post(out)
+
+
+def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Rule-based clean-up of the flat tables (also for tables saved by an earlier run): tick infestation moved out
+    of prevalence, generic pathogens and denominator mismatches flagged, computed %, lab provider type."""
+    out = {k: v.copy() for k, v in out.items()}
+    out.setdefault("infestation", pd.DataFrame(columns=["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"]))
     p = out["prevalence"]
     if len(p):
+        for c, d in (("setting", "field"), ("of_positive", None)):
+            if c not in p:
+                p[c] = d
+        # v1 answers: tick infestation was put among pathogens -> infestation table
+        inf = p[p.pathogen.str.contains(_INFEST)]
+        if len(inf):
+            extra = pd.DataFrame({"oa_id": inf.oa_id, "parser": inf.parser, "n": inf.n, "host": inf.tested_organism,
+                                  "tick": "ticks", "place": inf.place, "country": inf.country,
+                                  "n_examined": inf.n_tested, "n_infested": inf.n_positive, "evidence": inf.evidence})
+            out["infestation"] = pd.concat([out["infestation"], extra], ignore_index=True)
+            p = p[~p.index.isin(inf.index)].copy()
+        p["generic_pathogen"] = p.pathogen.str.strip().str.match(_GENERIC_PATHOGEN)
         ok = p["n_tested"].notna() & p["n_positive"].notna() & p["n_tested"].gt(0)
         p["prevalence_calc_pct"] = (100 * p["n_positive"] / p["n_tested"]).where(ok).round(2)
+
+        def _denom_flag(r):                             # "11/67" in the evidence but n_tested is not 67
+            m = _FRACTION.search(G.S(r.evidence))
+            return bool(m and r.n_positive == int(m.group(1)) and r.n_tested not in (None, int(m.group(2)))
+                        and pd.notna(r.n_tested) and int(m.group(2)) != int(r.n_tested))
+        p["denominator_differs"] = [_denom_flag(r) for r in p.itertuples()]
+        out["prevalence"] = p
+    lw = out["lab_work"]
+    if len(lw):
+        lw["provider"] = [provider_type(i, g) for i, g in zip(lw.institution, lw.get("provider", [None] * len(lw)))]
     return out
 
 
@@ -485,31 +575,47 @@ def checks(t: dict[str, pd.DataFrame]) -> pd.DataFrame:
              int(((p.prevalence_pct - p.prevalence_calc_pct).abs() > 1).sum())),
             ("n_tested missing", int(p.n_tested.isna().sum())), ("n_positive missing", int(p.n_positive.isna().sum())),
             ("negative results (0 positive)", int((p.n_positive == 0).sum())),
-            ("country missing", int(p.country.eq("").sum())), ("pools", int(p.unit.eq("pools").sum()))]
+            ("country missing", int(p.country.eq("").sum())), ("pools", int(p.unit.eq("pools").sum())),
+            ("evidence fraction 'a/b' with b != n_tested", int(p.get("denominator_differs", pd.Series(dtype=bool)).sum())),
+            ("generic pathogen ('TBPs', 'pathogens')", int(p.get("generic_pathogen", pd.Series(dtype=bool)).sum())),
+            ("not field (experimental / clinical / compilation)", int(p.get("setting", pd.Series(dtype=str)).ne("field").sum()))]
     return pd.DataFrame([{"check": c, "records": k, "share": round(k / n, 3)} for c, k in rows])
 
 
-def lab_vs_field(t: dict[str, pd.DataFrame], entity_answers: dict | None = None) -> pd.DataFrame:
-    """Per paper: field countries (entity study_countries + prevalence countries) vs countries where lab steps were
-    done. lab_abroad = at least one lab step in a country where no sampling took place."""
+def lab_vs_field(t: dict[str, pd.DataFrame], entity_answers: dict | None = None,
+                 exclude: set | None = None) -> pd.DataFrame:
+    """Per paper: field countries (entity study_countries + field prevalence countries) vs countries of lab steps.
+    research_abroad = a lab step done by a research institution or public agency in a country where no sampling
+    took place (research dependency). outsourced_abroad = only a commercial service abroad (e.g. Sanger sequencing
+    by Macrogen): reported separately, not dependency. Software companies are not lab steps. exclude: oa_ids (e.g.
+    reviews) left out."""
+    exclude = exclude or set()
     field = {}
     for w, o in (entity_answers or {}).items():
         field.setdefault(w, set()).update(G.S(c).upper() for c in (o or {}).get("study_countries") or [] if G.S(c))
-    for r in t["prevalence"].itertuples() if len(t["prevalence"]) else []:
-        if r.country:
+    p = t["prevalence"]
+    for r in p.itertuples() if len(p) else []:
+        if r.country and getattr(r, "setting", "field") == "field":
             field.setdefault(r.oa_id, set()).add(r.country)
     lab = t["lab_work"]
+    if len(lab) and "provider" not in lab:
+        lab = lab.assign(provider=[provider_type(i) for i in lab.institution])
     rows = []
-    for w in sorted(set(lab["oa_id"]) if len(lab) else set()):
-        L = lab[lab.oa_id == w]
-        lc = sorted(set(L.country) - {""})
+    for w in sorted(set(lab["oa_id"]) - exclude if len(lab) else set()):
+        L = lab[(lab.oa_id == w) & lab.provider.ne("software")]
         fc = sorted(field.get(w, set()))
-        abroad = sorted(set(lc) - set(fc)) if fc else []
-        rows.append({"oa_id": w, "field_countries": "; ".join(fc), "lab_countries": "; ".join(lc),
-                     "lab_abroad": bool(abroad), "abroad_countries": "; ".join(abroad),
-                     "abroad_steps": "; ".join(sorted(set(L[L.country.isin(abroad)].step)))})
-    return pd.DataFrame(rows, columns=["oa_id", "field_countries", "lab_countries", "lab_abroad", "abroad_countries",
-                                       "abroad_steps"])
+        res = L[L.provider.isin(["research_institution", "public_health_agency", "other"])]
+        com = L[L.provider.eq("commercial_service")]
+        ra = sorted(set(res.country) - set(fc) - {""}) if fc else []
+        ca = sorted(set(com.country) - set(fc) - {""}) if fc else []
+        rows.append({"oa_id": w, "field_countries": "; ".join(fc), "lab_countries": "; ".join(sorted(set(L.country) - {""})),
+                     "research_abroad": bool(ra), "research_abroad_countries": "; ".join(ra),
+                     "research_abroad_steps": "; ".join(sorted(set(res[res.country.isin(ra)].step))),
+                     "outsourced_abroad": bool(ca), "outsourced_countries": "; ".join(ca),
+                     "outsourced_steps": "; ".join(sorted(set(com[com.country.isin(ca)].step)))})
+    return pd.DataFrame(rows, columns=["oa_id", "field_countries", "lab_countries", "research_abroad",
+                                       "research_abroad_countries", "research_abroad_steps", "outsourced_abroad",
+                                       "outsourced_countries", "outsourced_steps"])
 
 
 def review_sheet(t: dict[str, pd.DataFrame], sample: pd.DataFrame, path, n_papers: int = 30, seed: int = 11) -> dict:
@@ -523,6 +629,7 @@ def review_sheet(t: dict[str, pd.DataFrame], sample: pd.DataFrame, path, n_paper
     sp = t["sampling"][t["sampling"].oa_id.isin(papers)].copy()
     sp.insert(1, "title", sp.oa_id.map(title))
     sheets = {"prevalence": pr, "sampling": sp,
+              "infestation": t["infestation"][t["infestation"].oa_id.isin(papers)].copy(),
               "lab_work": t["lab_work"][t["lab_work"].oa_id.isin(papers)].copy(),
               "control": t["control"][t["control"].oa_id.isin(papers)].copy()}
     for k, d in sheets.items():

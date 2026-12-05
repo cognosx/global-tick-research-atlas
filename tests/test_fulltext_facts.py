@@ -58,7 +58,29 @@ def test_validate_tables_checks():
     assert c["positives > tested"] == 1 and c["negative results (0 positive)"] == 1
     assert c["reported % differs from n_pos / n_tested by > 1 point"] == 1
     lv = X.lab_vs_field(T, {"W1": {"study_countries": ["KEN"]}}).iloc[0]
-    assert lv.lab_abroad and lv.abroad_countries == "DEU" and lv.abroad_steps == "sequencing"
+    assert lv.research_abroad and lv.research_abroad_countries == "DEU" and lv.research_abroad_steps == "sequencing"
+
+
+def test_v2_post_rules():
+    o = X.validate_facts({"prevalence": [
+        {"pathogen": "B. afzelii", "n_tested": 255, "n_positive": 41, "evidence": "41/67 Borrelia-positive ticks", "setting": "field"},
+        {"pathogen": "tick infestation", "tested_organism": "cattle", "n_tested": 30, "n_positive": 12},
+        {"pathogen": "TBPs", "n_tested": 10, "n_positive": 1},
+        {"pathogen": "R. rickettsii", "n_tested": 20, "n_positive": 20, "setting": "experimental"}],
+        "lab_work": [{"step": "sequencing", "country": "KOR", "institution": "Macrogen Ltd. (Seoul)"},
+                     {"step": "data_analysis_modelling", "country": "USA", "institution": "GraphPad Software"},
+                     {"step": "pathogen_detection", "country": "USA", "institution": "Centers for Disease Control and Prevention"}]})
+    T = X.tables({"W1": o})
+    p = T["prevalence"].set_index("pathogen")
+    assert "tick infestation" not in p.index and len(T["infestation"]) == 1 and T["infestation"].n_infested.iloc[0] == 12
+    assert p.loc["B. afzelii", "denominator_differs"] and p.loc["TBPs", "generic_pathogen"]
+    assert list(T["lab_work"].provider) == ["commercial_service", "software", "public_health_agency"]
+    lv = X.lab_vs_field(T, {"W1": {"study_countries": ["ZAF"]}}).iloc[0]
+    assert lv.research_abroad_countries == "USA" and lv.outsourced_countries == "KOR"
+    c = X.checks(T).set_index("check")["records"]
+    assert c["not field (experimental / clinical / compilation)"] == 1
+    r = X._accessions("Deposited in GenBank under accession numbers KY025595–KY026024. Sequences deposited: KY025595–KY026024.")
+    assert r["n_accessions"] == 430
 
 
 def test_facts_review_sheet_keeps_answers(tmp_path):

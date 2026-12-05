@@ -504,3 +504,19 @@ test; negatives kept), lab_work (country of each lab step) -> lab_vs_field (rese
 control results (bioassays, mutations, vaccines, interventions), citizen science, collections. Numbers must be in
 the text; checks: positives <= tested, reported % vs computed. Review sheet (30 papers) keeps typed answers.
 Derived fields only are meant for release; texts stay private.
+
+## 2026-12-05 · Evaluation of notebooks 11 (v4) and 12 (v1); facts prompt v2
+Notebook 11 v4: lab-tool organisms 38 -> 5 items, papers with E. coli 8 -> 2; real losses small (ticks 4%,
+pathogens 11% of papers); large gains in places, period, techniques, gene targets, countries. Accepted as the
+full-text entity prompt, pending the user's check of the 462-item review sheet.
+Notebook 12 v1 findings and changes:
+- accession ranges written twice were counted twice (~25,000 of 153,649 in 270 papers) -> deduplicated.
+- "lab work abroad" was mostly commercial sequencing (Macrogen, Eurofins, Solgent...) and once a software company
+  -> provider type (rules on the institution name first, model value otherwise); research_abroad (research
+  institution / public agency) vs outsourced_abroad (commercial service); software is not a lab step.
+- prevalence: denominators taken from another test ("11/67 Borrelia-positive" with n_tested 255), lab infection
+  experiments (75 records of one experimental paper), a review's compiled numbers, tick infestation of hosts and
+  generic names ("TBPs") were mixed in -> prompt v2 (gtra-facts-ft-pilot-v2): setting (field / experimental /
+  clinical / compilation), n_tested rule + of_positive, infestation as its own table, provider in lab_work;
+  post() flags generic pathogens and fraction/denominator mismatches and moves infestation out of v1 answers.
+- reviews (study design review_synthesis) left out of the notebook 12 summaries.
