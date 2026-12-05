@@ -11,7 +11,8 @@
 # validator v11), plus a short note on how to use the full text. The record carries TITLE, ABSTRACT, KEYWORDS and the
 # full METHODS and RESULTS sections (including "Results and discussion" and case presentations), in reading order.
 # Nothing is cut, and the validator keeps every item (no 30-item cap). Introduction, Discussion, back matter and
-# references are not sent. One paper per call.
+# references are not sent. One paper per call. Prompt v4 adds rules from the first pilot: organisms that are only lab
+# tools (cloning hosts, controls, test panels, reference sequences) are not pathogens; no clone / OTU labels.
 # The abstract answers already in the cache are the comparison, so only the full-text calls cost money.
 # 
 # **Outputs** (folder `entities_pilot/fulltext_pilot/`): the comparison table, a summary per field and per source,
@@ -134,15 +135,29 @@ lex = TX.load_or_build(PRE / "lexicon" / "taxa_lexicon.parquet", "/content/ncbi_
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL] if ADD_LOCAL.exists() else None)
 CMP = F.compare(abs_ans, ft_ans, S, resolver=resolver)
-CMP["study"] = CMP.oa_id.map(S.set_index("oa_id")["count_as_study"]).fillna(True).astype(bool)
+REV_IDS = {w for w in ft_ans if F.is_review(abs_ans.get(w), ft_ans.get(w))}    # study design = review_synthesis
+CMP["study"] = ~CMP.oa_id.isin(REV_IDS)
 CMP.to_parquet(OUT_FT / "comparison.parquet", index=False)
 SUM = F.summary(CMP)
 SUM.to_csv(OUT_FT / "summary_by_field.csv")
 print(f"papers compared: {CMP.oa_id.nunique()} | primary studies {CMP[CMP.study].oa_id.nunique()} | "
       f"reviews and other non-study papers {CMP[~CMP.study].oa_id.nunique()}")
 display(SUM)
-print("\nPrimary studies only (reviews repeat what the studies they review found):")
+print(f"\nPrimary studies only, without the {len(REV_IDS)} reviews (they repeat what the reviewed studies found):")
 display(F.summary(CMP[CMP.study]))
+
+# %%
+# 7b · Did the v4 rules remove the lab-tool organisms? Earlier pilot (v3) vs this run, same 200 papers (no cost)
+TOOLS = r"escherichia coli|pichia|m13|candida albicans|micrococcus|staphylococcus aureus|uncultured|clone|plasmid"
+old = LL.cached_answers(S, "gtra-entities-ft-pilot-v3", LLM_CACHE)["gpt_6_luna"]
+import re
+rows = []
+for name, ans in (("v3 (earlier pilot)", old), (F.FT_VERSION, ft_ans)):
+    its = [i for o in ans.values() for f in ("pathogens", "other_organisms") for i in F._items(o, f)]
+    rows.append({"run": name, "papers": len(ans), "pathogen + organism items": len(its),
+                 "lab-tool / label items": sum(bool(re.search(TOOLS, i)) for i in its),
+                 "papers with E. coli": sum("escherichia coli" in F._items(o, "pathogens") for o in ans.values())})
+display(pd.DataFrame(rows).set_index("run"))
 
 # %%
 # 8 · Same, by full-text source: is GROBID / PyMuPDF / HTML text as useful as JATS?
@@ -156,7 +171,7 @@ display(BP.unstack("parser"))
 top = CMP.groupby("oa_id").n_gained.sum().sort_values(ascending=False).head(3).index
 for w in top:
     m = S.set_index("oa_id").loc[w]
-    print("\n==", w, m["oa_title"], "|", m["parser"], "|", "study" if m.get("count_as_study", True) else "review / non-study")
+    print("\n==", w, m["oa_title"], "|", m["parser"], "|", "review" if w in REV_IDS else "study")
     for r in CMP[(CMP.oa_id == w) & (CMP.n_gained + CMP.n_lost > 0)].itertuples():
         print(f"  {r.field:18s} +{r.gained}" + (f"  -{r.lost}" if r.lost else "")
               + (f"  refined: {r.refined}" if r.refined else ""))

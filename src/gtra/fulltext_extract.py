@@ -24,7 +24,7 @@ import pandas as pd
 from . import entities as E
 from . import screen_llm as G
 
-FT_VERSION = "gtra-entities-ft-pilot-v3"           # v3: title, abstract, keywords, full Methods + Results
+FT_VERSION = "gtra-entities-ft-pilot-v4"           # v4: + rules for lab-tool organisms, OTU lists, 'other'
 FT_NOTE = """
 
 FULL TEXT. After the abstract, each record carries the full METHODS and RESULTS sections of the article, in reading
@@ -33,6 +33,22 @@ pathogens tested and detected, hosts sampled, every study country and sampling p
 farm), the exact sampling period, lab techniques, molecular targets, control tools and outcomes, and the factors
 (drivers) the study tested. List every item; there is no maximum. Report only what THIS study did or found: skip
 species, places or results that the text cites from other studies. The evidence span may come from any section.
+
+Methods and Results also name organisms that are only LABORATORY TOOLS or COMPARISONS. Do NOT list these as
+pathogens or other_organisms:
+- cloning, expression or culture hosts and helper organisms (e.g. Escherichia coli DH5a / BL21, Pichia pastoris,
+  Saccharomyces used for expression, M13 helper phage), plasmids and vectors;
+- positive or negative control strains, quality-control or reference strains, and test organisms of an
+  antimicrobial or toxicity assay (e.g. Staphylococcus aureus ATCC, Candida albicans, Micrococcus luteus), unless
+  the study's question is about that organism;
+- organisms used only to check a test's specificity (a panel of related species the assay must NOT detect);
+- reference sequences from GenBank shown in a phylogenetic tree, and closest BLAST matches, unless the study says
+  it detected that organism in its own samples.
+List a pathogen only if this study looked for it or detected it in its own ticks, hosts, people or environment
+(positive or negative result). A tick species goes in tick_mentions, never in pathogens.
+Microbiome studies: list the taxa the study reports by name (genus or species) as other_organisms (or pathogens if
+known pathogens); never list sequence or clone labels (e.g. "uncultured bacterium 7", "OTU 12", "clone A3").
+Use 'other' (lab techniques, drivers, outcomes) only when no listed category fits; never 'other > other'.
 """
 FT_PROMPT = E.ENTITY_PROMPT_V11 + FT_NOTE
 
@@ -105,10 +121,26 @@ def prepare(sample: pd.DataFrame, sections: pd.DataFrame, documents: pd.DataFram
     return S
 
 
+_LABEL_RX = re.compile(r"^(uncultured|unidentified|unclassified)\b.*\d+$|\b(otu|asv|clone|isolate)\s*[a-z]?\d+\b|"
+                       r"^(plastid|plasmid) clone$|^m13\w*$", re.I)
+
+
 def validate_ft(o: dict) -> dict | None:
-    """The v11 validator with no cap on the number of items (abstract runs keep their caps)."""
+    """The v11 validator with no cap on the number of items (abstract runs keep their caps); sequence or clone
+    labels ('uncultured bacterium 7', 'OTU 12') and 'other > other' drivers are dropped."""
     with E.uncapped():
-        return E.llm_validate_v11(o)
+        out = E.llm_validate_v11(o)
+    if out is None:
+        return None
+    for f in ("pathogens", "other_organisms"):
+        if isinstance(out.get(f), list):
+            out[f] = [x for x in out[f] if not _LABEL_RX.search(G.S(x).strip())]
+        det = (out.get("detail") or {}).get(f)
+        if isinstance(det, list):
+            out["detail"][f] = [d for d in det if not _LABEL_RX.search(G.S(d.get("as_written") if isinstance(d, dict) else d))]
+    if isinstance(out.get("drivers"), list):
+        out["drivers"] = [d for d in out["drivers"] if G.S(d).replace(" ", "") != "other>other"]
+    return out
 
 
 def draw_sample(recs: pd.DataFrame, blocks: pd.DataFrame, docs: pd.DataFrame, n: int = 200,
@@ -160,6 +192,11 @@ def _items(obj: dict, field: str) -> set[str]:
     return out
 
 
+GROUP_WORDS = {"ixodida", "ixodidae", "argasidae", "nuttalliellidae", "acari", "ticks", "tick", "hard ticks",
+               "soft ticks", "ixodoidea", "parasitiformes", "tick-borne"}
+PATHOGEN_GROUP_WORDS = {"virus", "viruses", "bacteria", "protozoa", "tick-borne pathogens", "pathogens",
+                        "tick-borne pathogen", "microorganisms", "piroplasms", "haemoparasites", "hemoparasites",
+                        "virus species", "gram-negative bacteria", "bacterial endosymbionts"}
 TAXON_FIELDS = {"tick_mentions": "tick_taxa", "pathogens": "pathogens", "other_organisms": "other_organisms"}
 PLACE_FIELDS = ("study_places", "study_regions")       # a name moved from places to regions is not lost
 
@@ -212,6 +249,38 @@ def canonical(obj: dict, field: str, resolver=None) -> dict[str, str]:
     return out
 
 
+_PLACE_STOP = {"the", "of", "a", "an", "in", "and", "near", "on", "at", "province", "state", "region", "district",
+               "county", "municipality", "department", "prefecture", "city", "area", "areas", "rj", "ms", "village",
+               "north", "south", "east", "west", "northern", "southern", "eastern", "western", "central", "northeastern",
+               "northwestern", "southeastern", "southwestern", "north-eastern", "north-western", "south-eastern",
+               "south-western", "coastal", "upper", "lower", "outskirts", "urban", "rural"}
+
+
+def _toks(x: str) -> set[str]:
+    return {t for t in re.findall(r"[\w-]+", _norm(x)) if t not in _PLACE_STOP and len(t) > 1}
+
+
+def _place_match(x: str, others: set[str]) -> bool:
+    """'hokkaido japan' ~ 'hokkaido'; 'japan' ~ 'central japan'; 'municipality of seropedica rj' ~ 'seropedica'."""
+    tx = _toks(x)
+    return bool(tx) and any((ty := _toks(y)) and (tx <= ty or ty <= tx) for y in others)
+
+
+def _country_names(obj: dict) -> set[str]:
+    """Names (lower case words) of the study countries of an answer (ISO3 codes), for place matching."""
+    out = set()
+    for c in _items(obj, "study_countries"):
+        try:
+            import pycountry
+            k = pycountry.countries.get(alpha_3=c.upper())
+            if k:
+                for n in {k.name, getattr(k, "common_name", k.name)}:
+                    out |= _toks(n)
+        except Exception:
+            pass
+    return out
+
+
 def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = None, resolver=None) -> pd.DataFrame:
     """One row per paper x field (only papers with both answers). Names are matched on their accepted name when a
     resolver is given. 'refined' = an abstract item named more precisely in the full text (abstract 'Borrelia',
@@ -228,12 +297,18 @@ def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = N
             a, b = set(ca), set(cb)
             gained, lost = b - a, a - b
             refined = {x for x in lost if any(cb[y] == x for y in b)}            # genus -> species in full text
+            if f == "tick_mentions" and b:                                       # "ticks" / Ixodidae -> species
+                refined |= {x for x in lost if x in GROUP_WORDS}
+            if f == "pathogens" and b:
+                refined |= {x for x in lost if x in PATHOGEN_GROUP_WORDS}
             refines = {y for y in gained if cb[y] and cb[y] in a}
             generalised = {x for x in lost if ca[x] and ca[x] in b}             # species -> its genus only
             lost = lost - refined
-            if f in PLACE_FIELDS:
-                lost = {x for x in lost if x not in pb}
+            if f in PLACE_FIELDS:                     # same place written differently, or a finer / coarser name
+                countries_b = _country_names(B)
+                lost = {x for x in lost if not (x in pb or _place_match(x, pb) or _toks(x) <= countries_b)}
                 gained = {y for y in gained if y not in pa}
+                refined = {x for x in (a - b) if x not in lost}
             rows.append({"oa_id": w, "field": f, "n_abstract": len(a), "n_fulltext": len(b),
                          "n_common": len(a & b), "gained": sorted(gained), "lost": sorted(lost),
                          "refined": sorted(refined), "refines": sorted(refines), "generalised": sorted(generalised),
@@ -243,6 +318,15 @@ def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = N
     for c in ("gained", "lost", "refined", "refines"):
         df[f"n_{c}"] = df[c].map(len)
     return df
+
+
+def is_review(*answers: dict) -> bool:
+    """True if any answer gives review_synthesis as a study design (main or secondary)."""
+    for o in answers:
+        o = o or {}
+        if "review_synthesis" in [G.S(x) for x in (o.get("study_designs") or []) + (o.get("study_design") or [])]:
+            return True
+    return False
 
 
 def summary(cmp: pd.DataFrame, by: str | None = None) -> pd.DataFrame:
@@ -305,8 +389,7 @@ def review_sheet(cmp: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 
             for it in items:
                 kind_ = "gained (more precise name)" if kind == "gained" and it in ref else kind
                 rows.append({"oa_id": r.oa_id, "title": G.S(t.loc[r.oa_id, "oa_title"]) if r.oa_id in t.index else "",
-                             "study": ("yes" if bool(t.loc[r.oa_id].get("count_as_study", True)) else "no (review / other)")
-                             if r.oa_id in t.index else "",
+                             "study": ("yes" if bool(getattr(r, "study", True)) else "no (review)"),
                              "parser": r.parser, "field": r.field, "change": kind_, "item": it, "correct": "", "note": ""})
     df = pd.DataFrame(rows, columns=["oa_id", "title", "study", "parser", "field", "change", "item", "correct", "note"])
     df = _keep_answers(df, path)

@@ -479,3 +479,14 @@ species given only as its genus in the full text; still counted as lost). A plac
 study_regions is not lost or gained. Summary also shown for primary studies only (count_as_study), because reviews
 list what the reviewed studies found. Review sheet: study column, note column, keeps the answers already typed.
 No LLM cost: cells 7-10 rerun on the saved answers.
+
+## 2026-12-05 · Full-text pilot v4 (after evaluating v3 on 200 papers)
+v3 findings: big, plausible gains for places, sampling period, lab techniques, gene targets, hosts, countries;
+real losses small once names are matched. Problem: Methods/Results organisms that are only lab tools were listed
+as pathogens (E. coli in 13 papers as cloning host, Pichia, M13 phage, Candida / Micrococcus test strains,
+specificity panels, phylogeny reference strains, 14 "uncultured bacterium n" labels, a tick species as pathogen).
+v4: FT_NOTE rules against lab-tool / control / panel / reference organisms and clone-OTU labels, 'other' only if
+nothing fits; validate_ft drops clone/OTU labels and 'other > other'. Comparison: tick and pathogen group words
+("ticks", Ixodida, "virus") replaced by named taxa count as refined; places matched when one name contains the
+other ("Hokkaido Japan" ~ "Hokkaido") or the place is a study country. Reviews flagged by study design
+(review_synthesis), since count_as_study marks every sampled paper as a study. Cell 7b compares v3 and v4.

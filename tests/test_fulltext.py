@@ -330,3 +330,30 @@ def test_fulltext_review_sheet_keeps_answers(tmp_path):
     r2 = F.review_sheet(c2, S, p).set_index("item")
     assert r2.loc["b", "correct"] == "yes" and r2.loc["a", "correct"] == "no"
     assert "no longer" in r2.loc["a", "change"] and r2.loc["b", "study"] == "yes"
+
+
+def test_fulltext_v4_rules():
+    import gtra.fulltext_extract as F
+    a = {"W1": {"study_places": ["Hokkaido Japan", "Japan", "Latvia", "municipality of Seropédica RJ", "Atlantis"],
+                "detail": {"tick_mentions": [{"as_written": "Ixodida"}]}, "pathogens": ["virus", "Borrelia lusitaniae"]}}
+    f = {"W1": {"study_places": ["Hokkaido", "central Japan", "Kurzeme", "Seropédica"], "study_countries": ["LVA", "JPN"],
+                "detail": {"tick_mentions": [{"as_written": "Ixodes ricinus"}]}, "pathogens": ["Rickettsia helvetica"]}}
+    c = F.compare(a, f).set_index("field")
+    assert c.loc["study_places", "lost"] == ["atlantis"]
+    assert set(c.loc["study_places", "refined"]) >= {"hokkaido japan", "japan", "latvia"}
+    assert c.loc["tick_mentions", "lost"] == [] and c.loc["tick_mentions", "refined"] == ["ixodida"]
+    assert c.loc["pathogens", "lost"] == ["borrelia lusitaniae"]
+    o = F.validate_ft({"pathogens": ["Rickettsia", "uncultured bacterium 7", "OTU 12", "plastid clone"],
+                       "study_design": "field_survey"})
+    assert o["pathogens"] == ["Rickettsia"]
+    assert "Escherichia coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v4")
+
+
+def test_fulltext_review_flag(tmp_path):
+    import pandas as pd
+    import gtra.fulltext_extract as F
+    assert F.is_review({"study_designs": ["field_survey", "review_synthesis"]}) and not F.is_review({"study_design": ["field_survey"]}, None)
+    S = pd.DataFrame({"oa_id": ["W1"], "oa_title": ["T"]})
+    c = F.compare({"W1": {"pathogens": ["A"]}}, {"W1": {"pathogens": ["B"]}}, S)
+    c["study"] = False
+    assert set(F.review_sheet(c, S, tmp_path / "r.xlsx").study) == {"no (review)"}
