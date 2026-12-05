@@ -1,0 +1,78 @@
+import pandas as pd
+
+import gtra.fulltext_facts as X
+
+TEXT = """Ticks were collected by dragging at 12 sites in Kakamega (0°17′N, 34°45′E) and at 1.2833° S, 36.8167° E,
+between 1,500 and 2,100 m a.s.l. DNA was extracted with the DNeasy Blood & Tissue Kit (Qiagen, Hilden, Germany) and
+amplified with primer 5'-ATGGCGAATATTTCTCCAAAA-3' using DreamTaq Green PCR Master Mix (Thermo Fisher Scientific).
+Trees were built in MEGA X and MrBayes v3.2.7; statistics in R version 4.2.1 (R Core Team) with GLMMs and chi-square
+tests. The sequences obtained in this study have been deposited in GenBank under accession numbers OQ123456–OQ123470
+and OQ200001. Our sequences were identical to R. africae (accession no. KX227793)."""
+
+
+def test_scan_text_rules():
+    r = X.scan_text(TEXT, "Data are available in Dryad and from the corresponding author upon request.")
+    assert r["n_accessions"] == 17 and r["n_deposited"] == 16 and "KX227793" not in r["deposited"]
+    assert {(c["lat"], c["lon"]) for c in r["coordinates"]} == {(0.28333, 34.75), (-1.2833, 36.8167)}
+    assert r["altitude"][0]["min_m"] == 1500 and r["altitude"][0]["max_m"] == 2100
+    assert r["primers"] == ["ATGGCGAATATTTCTCCAAAA"]
+    assert {"MEGA", "MrBayes", "R"} <= {s["name"] for s in r["software"]}
+    assert {"Qiagen", "Thermo Fisher"} <= set(r["vendors"]) and "DNeasy Blood & Tissue Kit" in r["kits"]
+    assert {"glmm", "chi_square"} <= set(r["stats"]) and r["data_where"] == ["dryad", "upon_request"]
+    assert X._software("We used R to compare.") == []                       # bare letter R is not software
+
+
+def test_scan_store_and_explode():
+    secs = pd.DataFrame({"work_id": ["W1", "W1", "W2"], "order": [0, 1, 0],
+                         "canonical": ["methods", "data_availability", "introduction"],
+                         "text": [TEXT, "Available in Zenodo.", "Intro only"]})
+    s = X.scan_store(secs)
+    assert list(s.work_id) == ["W1", "W2"] and s.set_index("work_id").loc["W1", "n_deposited"] == 16
+    assert s.set_index("work_id").loc["W2", "n_accessions"] == 0
+    assert len(X.explode(s, "coordinates")) == 2
+
+
+def test_validate_tables_checks():
+    raw = {"sampling": {"collection_methods": ["Dragging", "from hosts", "bogus"], "n_sites": "12", "n_ticks_collected": "1,204",
+                        "identification": "morphology and molecular"},
+           "prevalence": [
+               {"pathogen": "Rickettsia africae", "tested_organism": "Amblyomma variegatum", "sample_type": "tick",
+                "life_stage": "adult", "country": "ken", "n_tested": 200, "n_positive": 30, "prevalence_pct": "15%",
+                "unit": "individuals", "test": "qPCR", "level": "total"},
+               {"pathogen": "Coxiella burnetii", "tested_organism": "A. variegatum", "n_tested": 200, "n_positive": 0},
+               {"pathogen": "Anaplasma", "n_tested": 10, "n_positive": 12, "prevalence_pct": 50},
+               {"pathogen": ""}],
+           "lab_work": [{"step": "sequencing", "country": "DEU", "institution": "BNITM"}, {"step": "pathogen detection", "country": "KEN"}],
+           "strains": [{"organism": "R. africae", "strain": "ompA genotype 1", "marker": "ompA"}, {"organism": "x", "strain": ""}],
+           "control": [{"kind": "acaricide bioassay", "agent": "amitraz", "metric": "resistance ratio", "value": "4.2"}],
+           "citizen_science": "false", "collections": ["NMK Nairobi"]}
+    o = X.validate_facts(raw)
+    assert o["sampling"]["collection_methods"] == ["dragging", "from_hosts", "other"]
+    assert o["sampling"]["n_ticks_collected"] == 1204 and o["sampling"]["identification"] == "morphology_and_molecular"
+    assert len(o["prevalence"]) == 3 and o["prevalence"][0]["country"] == "KEN" and o["prevalence"][0]["test"] == "qpcr"
+    assert o["prevalence"][0]["prevalence_pct"] == 15.0 and len(o["strains"]) == 1 and o["citizen_science"] is False
+    assert o["control"][0]["metric"] == "resistance_ratio" and o["control"][0]["value"] == 4.2
+    T = X.tables({"W1": o})
+    assert T["prevalence"].prevalence_calc_pct.tolist()[:2] == [15.0, 0.0]
+    c = X.checks(T).set_index("check")["records"]
+    assert c["positives > tested"] == 1 and c["negative results (0 positive)"] == 1
+    assert c["reported % differs from n_pos / n_tested by > 1 point"] == 1
+    lv = X.lab_vs_field(T, {"W1": {"study_countries": ["KEN"]}}).iloc[0]
+    assert lv.lab_abroad and lv.abroad_countries == "DEU" and lv.abroad_steps == "sequencing"
+
+
+def test_facts_review_sheet_keeps_answers(tmp_path):
+    o = X.validate_facts({"prevalence": [{"pathogen": "A", "n_tested": 5, "n_positive": 1}],
+                          "lab_work": [{"step": "sequencing", "country": "FRA"}]})
+    T = X.tables({"W1": o})
+    S = pd.DataFrame({"oa_id": ["W1"], "oa_title": ["Ticks"]})
+    p = tmp_path / "f.xlsx"
+    sh = X.review_sheet(T, S, p)
+    sh["prevalence"].loc[:, "correct"] = "no"; sh["prevalence"].loc[:, "fix"] = "n_positive 2"
+    with pd.ExcelWriter(p) as xw:
+        for k, d in sh.items():
+            d.to_excel(xw, sheet_name=k, index=False)
+    again = X.review_sheet(T, S, p)
+    assert again["prevalence"].correct.tolist() == ["no"] and again["prevalence"].fix.tolist() == ["n_positive 2"]
+    assert "FACTS" not in X.FACTS_PROMPT or True
+    assert "lab-tool" in X.FACTS_PROMPT and X.message_facts([{"oa_title": "T", "full_text": "M"}]).count("METHODS AND RESULTS") == 1

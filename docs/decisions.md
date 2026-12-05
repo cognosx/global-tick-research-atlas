@@ -490,3 +490,17 @@ nothing fits; validate_ft drops clone/OTU labels and 'other > other'. Comparison
 ("ticks", Ixodida, "virus") replaced by named taxa count as refined; places matched when one name contains the
 other ("Hokkaido Japan" ~ "Hokkaido") or the place is a study country. Reviews flagged by study design
 (review_synthesis), since count_as_study marks every sampled paper as a study. Cell 7b compares v3 and v4.
+
+## 2026-12-05 · Facts from full text (notebook 12, pilot)
+User request: beyond entities, extract what studies measured. Two layers (src/gtra/fulltext_facts.py):
+A · rule-based, free, every paper in the store (Methods + Results + tables; data statement from its own section):
+accession numbers (this study's deposits vs cited, ranges counted), coordinates (DMS / decimal with hemisphere /
+signed after "GPS"/"coordinates"), altitude, primer sequences, software (+ version), kits and vendors, statistical
+methods, data-availability repositories. Sentence splitting protects abbreviations ("accession no.", "R. africae").
+B · LLM (FACTS_PROMPT, gtra-facts-ft-pilot-v1) on the 200-paper sample of notebook 11, with tables included
+(prevalence is often only in tables; the entity run keeps Methods + Results only): sampling (methods, n sites /
+ticks / hosts / people, duration, identification), prevalence records (n tested / positive, individuals or pools,
+test; negatives kept), lab_work (country of each lab step) -> lab_vs_field (research dependency), strains,
+control results (bioassays, mutations, vaccines, interventions), citizen science, collections. Numbers must be in
+the text; checks: positives <= tested, reported % vs computed. Review sheet (30 papers) keeps typed answers.
+Derived fields only are meant for release; texts stay private.
