@@ -126,6 +126,7 @@ print(f"full-text answers: {len(ft_ans)} of {len(S)}")
 
 # %%
 # 7 · What does full text add? (per field; overlap = shared items / all items)
+assert ft_ans, "No full-text answers yet: set RUN_LLM = True in cell 6 and run it, then run cells 7-10."
 CMP = F.compare(abs_ans, ft_ans, S)
 CMP.to_parquet(OUT_FT / "comparison.parquet", index=False)
 SUM = F.summary(CMP)

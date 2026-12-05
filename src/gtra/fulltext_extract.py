@@ -170,7 +170,8 @@ def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = N
             rows.append({"oa_id": w, "field": f, "n_abstract": len(a), "n_fulltext": len(b),
                          "n_common": len(a & b), "gained": sorted(b - a), "lost": sorted(a - b),
                          "parser": meta.loc[w, "parser"] if meta is not None and w in meta.index else ""})
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame(rows, columns=["oa_id", "field", "n_abstract", "n_fulltext", "n_common", "gained", "lost",
+                                     "parser"])
     df["n_gained"] = df["gained"].map(len)
     df["n_lost"] = df["lost"].map(len)
     return df
