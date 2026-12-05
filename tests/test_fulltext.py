@@ -230,3 +230,16 @@ def test_consolidate_mixed_part_types(tmp_path):
     d = pd.read_parquet(tmp_path / "documents.parquet").set_index("work_id")
     assert d.loc["W1", "has_introduction"] == True and d.loc["W2", "has_introduction"] == False   # noqa: E712
     assert pd.isna(d.loc["W3", "has_introduction"]) and len(res["documents"]) == 3
+
+
+def test_grobid_executables_restored(tmp_path):
+    from fulltext.grobid_server import _make_executable
+    b = tmp_path / "grobid-0.9.1" / "grobid-home" / "pdfalto" / "lin-64"
+    b.mkdir(parents=True)
+    for n in ("pdfalto", "pdfalto_server", "xpdfrc"):
+        (b / n).write_text("x")
+        (b / n).chmod(0o644)                                   # as Python's zipfile leaves them
+    (tmp_path / "grobid-0.9.1" / "gradlew").write_text("x")
+    _make_executable(tmp_path / "grobid-0.9.1")
+    assert (b / "pdfalto").stat().st_mode & 0o111 and (b / "pdfalto_server").stat().st_mode & 0o111
+    assert not (b / "xpdfrc").stat().st_mode & 0o111

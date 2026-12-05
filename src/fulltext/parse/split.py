@@ -230,9 +230,13 @@ def run(store, out_dir, work_ids=None, grobid_url: str | None = None, workers: i
                 gtxt = f" | GROBID ok {g_ok}" + (f", failed {len(g_fail)} ({why})" if g_fail else "")
             print(f"  {k:,}/{len(todo):,} split | {n_ok:,} parsed{gtxt} | {el:.1f} min | ETA "
                   f"{el / k * (len(todo) - k):.0f} min")
-        if grobid_url and g_fail and len(g_fail) >= 0.9 * max(1, g_ok + len(g_fail)) and len(g_fail) >= 20:
-            if not GS.is_alive(grobid_url, grobid_token):
-                print("  [grobid] the server died during this batch; its PDFs will be redone on the next run")
+        if grobid_url and g_ok == 0 and len(g_fail) >= 20:
+            alive = GS.is_alive(grobid_url, grobid_token)
+            print(f"  [grobid] every GROBID request of this batch failed ({len(g_fail)}; server "
+                  f"{'alive' if alive else 'not answering'}): stopping so the PDFs are not split without it.\n"
+                  "  HTTP 500 from a live local server usually means its PDF reader cannot run: rerun cell 3 (it\n"
+                  "  restores the permissions), then cell 4. These PDFs are redone automatically.")
+            break
     return consolidate(out, verbose)
 
 

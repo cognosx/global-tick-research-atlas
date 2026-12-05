@@ -415,3 +415,12 @@ time, and wrote three separate folders). Notebooks: `05_fulltext/08_fulltext_har
   its log tail printed, else the run stops), and PDFs that never got a GROBID answer are redone on the next run.
 - Sample of the final tables: GROBID-run PDFs q >= 0.6 for 61% (median 0.80), introduction 65%, methods 60%,
   results 59%, discussion 58%; references median 2 (PyMuPDF only), tables 0.
+
+## 2026-12-04 · Notebook 10: real cause of the GROBID failures - lost executable bit
+- With failures now visible, Colab showed "GROBID ok 0, failed 500 (http_500 500)": the server was alive but every
+  PDF got HTTP 500. Cause: start_local() unpacked the GROBID zip with Python's zipfile (added as a fallback today),
+  which drops executable bits; GROBID then cannot run its PDF reader grobid-home/pdfalto/lin-64/pdfalto. Notebook 02c
+  used the `unzip` command and the local test a git clone, both of which keep them. Reproduced here: without +x ->
+  HTTP 500; after chmod +x -> 200, no restart needed.
+- Fix: `unzip` first (zipfile only as a last resort), and gradlew + pdfalto binaries made executable on every start,
+  also for an already-running server. A batch where every GROBID request fails now stops the run after that batch.

@@ -100,12 +100,21 @@ def _log_summary(log: Path) -> str:
     return "\n".join(part or lines[-15:])
 
 
+def _make_executable(src: Path):
+    """gradlew and GROBID's native PDF reader must be executable (lost when a zip is unpacked by Python)."""
+    for p in [src / "gradlew", *(src / "grobid-home" / "pdfalto").glob("*/pdfalto*")]:
+        if p.exists() and not p.name.endswith(("xpdfrc", ".exe")):
+            p.chmod(p.stat().st_mode | 0o111)
+
+
 def start_local(home: str = "/content/grobid", version: str | None = None, port: int = 8070, wait_min: int = 30,
                 retries: int = 4):
     """Build and run GROBID in Colab. version=None: the latest release (as notebook 02c did, which worked).
     Java: the system Java when it is 17+ and GROBID >= 0.9 (Gradle 9); Java 17 for GROBID 0.8.x (Gradle 7.2
     cannot run on Java 21: "Unsupported class file major version 65")."""
     url = f"http://localhost:{port}"
+    for d in Path(home).glob("grobid-*"):                 # a server already running from an earlier unpack
+        _make_executable(d)
     if is_alive(url):
         print("[grobid] already running:", url)
         return url
@@ -136,9 +145,12 @@ def start_local(home: str = "/content/grobid", version: str | None = None, port:
                     with open(z, "wb") as fh:
                         for ch in r.iter_content(1 << 20):
                             fh.write(ch)
-            import zipfile
-            with zipfile.ZipFile(z) as zf:
-                zf.extractall(home)
+            # `unzip` keeps the executable bits; Python's zipfile drops them, and GROBID then answers HTTP 500 to
+            # every PDF because it cannot run its PDF reader (grobid-home/pdfalto/lin-64/pdfalto)
+            if subprocess.run(f"unzip -q -o {z} -d {home}", shell=True).returncode != 0:
+                import zipfile
+                with zipfile.ZipFile(z) as zf:
+                    zf.extractall(home)
         except Exception:                                            # archive blocked: shallow git clone
             subprocess.run(f"git clone -q --depth 1 --branch {version} https://github.com/grobidOrg/grobid.git {src}",
                            shell=True)
@@ -147,6 +159,7 @@ def start_local(home: str = "/content/grobid", version: str | None = None, port:
         if not src.exists():
             print("[grobid] download failed")
             return None
+    _make_executable(src)
     log = Path(home) / "grobid.log"
     env = dict(os.environ)
     extra = ""
