@@ -6,6 +6,7 @@ Comparing both answers paper by paper shows what full text adds, field by field.
 
     FT_VERSION, FT_PROMPT          prompt = v11 + a short note on how to use the full text
     full_text(sections)            Methods + Results text per work_id (sections in reading order), nothing cut
+    prepare(sample, sections, documents, keywords)   adds full_text, abstract and keywords to the sample
     message_ft(batch)              TITLE / ABSTRACT / KEYWORDS / METHODS AND RESULTS per record, nothing cut
     validate_ft(o)                 the v11 validator without its item caps
     draw_sample(...)               stratified pilot sample (by parser and study design)
@@ -74,13 +75,34 @@ def message_ft(batch: list[dict]) -> str:
         ft = G.S(r.get("full_text"))
         if ft:
             block.append(f"METHODS AND RESULTS:\n{ft}")
-        else:                                              # older samples: blocks only, still uncut
-            for key, label in (("methods", "METHODS"), ("results", "RESULTS")):
-                t = G.S(r.get(key))
-                if t:
-                    block.append(f"{label}:\n{t}")
         parts.append("\n".join(block))
     return "Extract from each record:\n\n" + "\n\n".join(parts)
+
+
+def prepare(sample: pd.DataFrame, sections: pd.DataFrame, documents: pd.DataFrame | None = None,
+            keywords: pd.DataFrame | None = None, objects: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Adds what message_ft sends, nothing cut:
+    full_text  Methods + Results sections (full_text());
+    abstract   enriched / OpenAlex abstract, else the article's own abstract (documents.abstract);
+    kw_author  author keywords (PubMed / Europe PMC, notebook 07), else the article's own keywords."""
+    S = sample.drop(columns=["full_text", "methods", "results", "back"], errors="ignore").copy()   # old capped blocks
+    S = S.merge(full_text(sections, objects=objects), left_on="oa_id", right_index=True, how="left")
+    S["full_text"] = S["full_text"].fillna("")
+    if "abstract" not in S:
+        S["abstract"] = ""
+    S["abstract"] = S["abstract"].fillna("")
+    if keywords is not None and "kw_author" in keywords:
+        S = S.drop(columns=["kw_author"], errors="ignore").merge(keywords[["oa_id", "kw_author"]], on="oa_id", how="left")
+    S["kw_author"] = S["kw_author"].fillna("") if "kw_author" in S else ""
+    if documents is not None:
+        d = documents.set_index("work_id")
+        if "abstract" in d:
+            fill = S["oa_id"].map(d["abstract"]).fillna("")
+            S["abstract"] = S["abstract"].where(S["abstract"].str.len() >= 100, fill.where(fill.str.len() > 0, S["abstract"]))
+        if "keywords" in d:
+            k = S["oa_id"].map(d["keywords"]).fillna("").str.replace("|", "; ", regex=False)
+            S["kw_author"] = S["kw_author"].where(S["kw_author"].ne(""), k)
+    return S
 
 
 def validate_ft(o: dict) -> dict | None:
@@ -119,7 +141,10 @@ def _norm(x: str) -> str:
 
 
 def _items(obj: dict, field: str) -> set[str]:
-    v = (obj or {}).get(field)
+    obj = obj or {}
+    v = obj.get(field)
+    if v is None:                                          # e.g. tick_mentions lives in obj["detail"]
+        v = (obj.get("detail") or {}).get(field)
     if v is None:
         return set()
     if isinstance(v, (str, int, float)):

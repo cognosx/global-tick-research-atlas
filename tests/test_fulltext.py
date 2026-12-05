@@ -248,7 +248,7 @@ def test_grobid_executables_restored(tmp_path):
 def test_fulltext_extraction_pilot_helpers():
     import gtra.fulltext_extract as F
     msg = F.message_ft([{"oa_title": "T", "abstract": "A", "methods": "M" * 20000, "results": "R", "back": ""}])
-    assert "METHODS:" in msg and "BACK MATTER" not in msg and msg.count("M") >= 20000      # nothing cut
+    assert "METHODS" not in msg          # old capped blocks are never sent; only full_text from sections
     import pandas as pd
     secs = pd.DataFrame({"work_id": ["W1"] * 5, "order": [2, 0, 1, 3, 4],
                          "canonical": ["results", "introduction", "methods", "discussion", "references"],
@@ -262,14 +262,27 @@ def test_fulltext_extraction_pilot_helpers():
     assert "Hyalomma" in F.full_text(secs, objects=objs)["W1"]
     msg = F.message_ft([{"oa_title": "T", "abstract": "A", "kw_author": "ticks", "full_text": ft, "methods": "old"}])
     assert "METHODS AND RESULTS:" in msg and "KEYWORDS: ticks" in msg and "METHODS:\nold" not in msg
+    sample = pd.DataFrame({"oa_id": ["W1", "W2"], "oa_title": ["T1", "T2"], "abstract": ["A" * 150, ""],
+                           "methods": ["capped", "capped"]})
+    docs = pd.DataFrame({"work_id": ["W1", "W2"], "abstract": ["doc abs 1", "Own abstract of W2"],
+                         "keywords": ["k1|k2", "tick|Kenya"]})
+    kw = pd.DataFrame({"oa_id": ["W1", "W2"], "kw_author": ["Ixodes; Lyme", ""]})
+    P = F.prepare(sample, secs, docs, kw).set_index("oa_id")
+    assert P.loc["W1", "abstract"] == "A" * 150 and P.loc["W2", "abstract"] == "Own abstract of W2"
+    assert P.loc["W1", "kw_author"] == "Ixodes; Lyme" and P.loc["W2", "kw_author"] == "tick; Kenya"
+    assert P.loc["W1", "full_text"].count("R") >= 50000 and P.loc["W2", "full_text"] == "" and "methods" not in P
+    m = F.message_ft([P.reset_index().iloc[1].to_dict()])
+    assert "Own abstract of W2" in m and "KEYWORDS: tick; Kenya" in m and "METHODS AND RESULTS" not in m
     many = {"tick_mentions": [{"as_written": f"Ixodes sp{i}", "level": "species"} for i in range(45)],
             "pathogens": [f"P{i}" for i in range(45)], "study_design": "field_survey"}
     E = __import__("gtra.entities", fromlist=["x"])
     capped, full = E.llm_validate_v11(dict(many)), F.validate_ft(dict(many))
     assert len(capped["tick_taxa"]) == 30 and len(full["tick_taxa"]) == 45 and len(full["detail"]["tick_mentions"]) == 45 and len(full["pathogens"]) == 45
     assert len(E.llm_validate_v11(dict(many))["pathogens"]) == 30                    # abstract run unchanged
-    a = {"W1": {"tick_mentions": ["Ixodes ricinus"], "pathogens": ["Babesia"]}}
-    f = {"W1": {"tick_mentions": ["Ixodes ricinus", "Dermacentor reticulatus"], "pathogens": []}}
+    a = {"W1": {"tick_taxa": ["Ixodes ricinus"], "detail": {"tick_mentions": [{"as_written": "Ixodes ricinus"}]},
+                "pathogens": ["Babesia"]}}
+    f = {"W1": {"detail": {"tick_mentions": [{"as_written": "Ixodes ricinus"}, {"as_written": "Dermacentor reticulatus"}]},
+                "pathogens": []}}
     c = F.compare(a, f).set_index("field")
     assert c.loc["tick_mentions", "gained"] == ["dermacentor reticulatus"] and c.loc["pathogens", "lost"] == ["babesia"]
     assert F.FT_PROMPT.startswith(__import__("gtra.entities", fromlist=["x"]).ENTITY_PROMPT_V11)

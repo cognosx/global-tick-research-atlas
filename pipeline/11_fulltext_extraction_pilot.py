@@ -81,16 +81,23 @@ else:
     S.to_parquet(SAMPLE_FILE, index=False)
 print(f"{len(S)} papers"); display(S.parser.value_counts().to_frame("papers"))
 display(S.gtra_class.value_counts().to_frame("papers"))
-# full Methods + Results for these papers (sections in reading order), nothing cut
+# what the model reads, nothing cut: title, abstract (article's own if none), author keywords (notebook 07; else the
+# article's own), full Methods + Results sections in reading order
 ids = S.oa_id.tolist()
 secs = pd.read_parquet(PARSED / "sections.parquet", columns=["work_id", "order", "canonical", "heading", "text"],
                        filters=[("work_id", "in", ids)])
+docs_t = pd.read_parquet(PARSED / "documents.parquet", columns=["work_id", "abstract", "keywords"],
+                         filters=[("work_id", "in", ids)])
+KWF = PRE / "entities_full" / "keywords.parquet"
+kw = pd.read_parquet(KWF) if KWF.exists() else None
+if kw is None:
+    print("! keywords.parquet (notebook 07 cell 4) not found: only the article's own keywords are used")
 objs = pd.read_parquet(PARSED / "objects.parquet", filters=[("work_id", "in", ids)]) if INCLUDE_TABLES else None
-FT = F.full_text(secs, objects=objs)
-S = S.drop(columns=["full_text"], errors="ignore").merge(FT, left_on="oa_id", right_index=True, how="left")
-n = S.full_text.fillna("").str.len()
+S = F.prepare(S, secs, docs_t, kw, objs)
+n = S.full_text.str.len()
 print(f"Methods + Results for {n.gt(0).sum()} of {len(S)} papers | characters per paper: median {int(n.median()):,}, "
       f"90th pct {int(n.quantile(.9)):,}, max {int(n.max()):,} (≈ {int(n.max() / 4):,} tokens)")
+print(f"with abstract: {S.abstract.str.len().ge(100).sum()} | with keywords: {S.kw_author.ne('').sum()} of {len(S)}")
 abs_ans = LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]
 print(f"abstract answers already in the cache: {len(abs_ans)} of {len(S)}")
 

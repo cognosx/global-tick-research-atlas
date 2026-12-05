@@ -458,3 +458,13 @@ each in full (no truncation, no item caps). Sections sent: canonical methods, re
 case_report (the case presentation), in reading order. Introduction, Discussion, conclusion, back matter and
 references are not sent; tables and figure captions only if INCLUDE_TABLES = True (default False).
 FT_VERSION -> gtra-entities-ft-pilot-v3.
+
+## 2026-12-05 · Full-text pilot: code check and fixes (still v3)
+Checked against the user's spec (title, abstract, keywords, full Methods + Results, nothing cut). Fixed:
+1. Keywords were never sent (the sample had no kw_author). Now: author keywords from notebook 07
+   (entities_full/keywords.parquet), else the article's own keywords from the parsed documents.
+2. Papers without an abstract now get the article's own abstract (documents.abstract).
+3. compare() read tick_mentions at the top level, where the v11 object has none (it is in detail): the tick
+   species comparison would have been empty. _items now falls back to detail.
+4. Removed the fallback to text_blocks (capped at 20,000 characters in notebook 10); only full sections are sent.
+All in F.prepare(); tested, plus a dry run of cells 4-10 on synthetic files.
