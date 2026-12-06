@@ -55,3 +55,20 @@ def test_regression_cases_score():
                                        "own": True}]}}
     s = RG.score_facts([c1], ans)
     assert s.passed.all()
+
+
+def test_claim_limited_to_a_tick_and_scope():
+    base = {"organism_kind": "pathogen", "qualifier": "", "place": "", "hedged": False, "section": "discussion", "evidence": ""}
+    t = C.table({"W2": {"claims": [
+        dict(base, type="first_record", organism="R. africae", with_="", country="UGA", scope="country", own=True),
+        dict(base, type="first_record", organism="R. africae", country="UGA", scope="country", own=True,
+             **{"with": "Rh. appendiculatus"}),
+        dict(base, type="first_record", organism="R. africae", country="UGA", scope="region", own=True),
+        dict(base, type="first_record", organism="it", country="UGA", scope="country", own=True)]}})
+    t["with"] = t["with"].fillna("")
+    prev = pd.DataFrame({"oa_id": ["W1"], "pathogen": ["Rickettsia africae"], "tested_organism": ["Amblyomma variegatum"],
+                         "country": ["UGA"], "setting": ["field"], "n_positive": [3]})
+    e = C.earlier_in_corpus(C.checks(t, {"W2": ""}), None, prev, {"W1": 2013, "W2": 2023})
+    assert e.earlier_papers.tolist() == ["W1", "", "", ""]
+    assert e.earlier_checked.tolist() == [True, True, False, False]
+    assert e.organism_unresolved.tolist() == [False, False, False, True]

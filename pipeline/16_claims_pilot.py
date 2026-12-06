@@ -8,7 +8,7 @@
 # 
 # **Design (cheap).** A rule-based finder keeps only the candidate sentences (title, abstract, Introduction, Methods,
 # Results, Discussion, Conclusion); the LLM reads those sentences, not the paper, five papers per call, prompt
-# `gtra-claims-ft-pilot-v1`. Papers without a candidate sentence cost nothing. Regression set of 12 cases first
+# `gtra-claims-ft-pilot-v2`. Papers without a candidate sentence cost nothing. Regression set of 14 cases first
 # (cell 4): own vs cited claims, hedging, noise ("first author", "invasive procedures"), Spanish, first study vs first
 # record.
 # 
@@ -71,8 +71,8 @@ print(f"{len(S)} papers | with claim sections: {S.full_text.ne('').sum()} | with
 display(ASK[["oa_id", "oa_title", "snippets"]].head(5))
 
 # %%
-# 4 · Regression check: 12 short test texts (own vs cited, hedged, noise, new species, new host, invasive, first human
-#     case, first study vs first record, Spanish, region scope). 12 small calls, cached.
+# 4 · Regression check: 14 short test texts (own vs cited, hedged, noise, new species, new host, invasive, first human
+#     case, first study vs first record, Spanish, region scope, pronoun, claim limited to a tick). 14 small calls, cached.
 RUN_REGRESSION = False                         # True once per prompt version
 REG = RG.run("claims", cache_dir=LLM_CACHE, call=RUN_REGRESSION)
 REG.to_csv(OUT_C / f"regression_{CLAIMS_VERSION}.csv", index=False)
@@ -124,11 +124,14 @@ print("by section:", T.section.value_counts().to_dict())
 # %%
 # 8 · What to read first: own claims with a citation marker; first records already reported earlier in the corpus;
 #     evidence not found in the text. Then a few claims of each type.
-cols = ["oa_id", "oa_year", "type", "organism", "with", "place", "country", "scope", "own", "hedged", "section", "evidence"]
+cols = ["oa_id", "oa_year", "type", "organism", "with", "qualifier", "place", "country", "scope", "own", "hedged", "section", "evidence"]
+print("organism not named (pronoun / generic word, left out of the timeline):", T[T.organism_unresolved].organism.tolist())
 print("own claims with a citation marker (probably cited, not own):")
 display(T[T.own_suspect][cols])
 print("first records with EARLIER papers in the corpus (records / abstract mentions):")
-display(T[T.earlier_papers.ne("") | T.earlier_mentions.ne("")][cols[:8] + ["earlier_papers", "earlier_mentions"]])
+print(f"(checked: {int(T.earlier_checked.sum())} own first records at country level; region / locality claims are not "
+      f"checked, and a claim limited to a tick needs a record in that tick)")
+display(T[T.earlier_papers.ne("") | T.earlier_mentions.ne("")][cols[:9] + ["earlier_papers", "earlier_mentions"]])
 print("evidence not found in the text:")
 display(T[~T.evidence_in_text][cols])
 for ty in C.TYPES:

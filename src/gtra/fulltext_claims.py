@@ -33,7 +33,8 @@ import pandas as pd
 from . import screen_llm as G
 from . import fulltext_facts as X
 
-CLAIMS_VERSION = "gtra-claims-ft-pilot-v1"
+CLAIMS_VERSION = "gtra-claims-ft-pilot-v2"            # v2 = v1 + names instead of pronouns, "with" and
+                                                      #      "qualifier" on first records
 CLAIM_SECTIONS = ("introduction", "methods", "results", "results_discussion", "discussion", "conclusion", "case_report")
 
 TYPES = ["first_record", "first_in_tick", "new_host", "new_taxon", "invasive", "first_human_case", "first_study",
@@ -163,9 +164,15 @@ when the record makes no claim. Each claim is an object with keys:
   other_first       any other first about ticks or tick-borne pathogens
 - "organism": the organism that is new, AS WRITTEN (the tick, the pathogen, the new species name; for
   first_human_case the disease or pathogen; for first_study what was studied, e.g. "tick-borne pathogens").
+  Never a pronoun or a generic word ("it", "this tick", "the virus", "the disease", "ticks"): give the name the
+  other sentences or the title use for it; if no sentence names it, leave the claim out.
 - "organism_kind": one of {KINDS}.
 - "with": the second organism AS WRITTEN or "": the tick in which a pathogen was found (first_in_tick), the host
-  (new_host), the tick in which a novel pathogen was found (new_taxon).
+  (new_host), the tick in which a novel pathogen was found (new_taxon). Also for first_record when the claim is
+  limited to a tick or host: "the first report of R. africae in Uganda in Rh. appendiculatus" -> with
+  "Rh. appendiculatus" (it is NOT the first R. africae in Uganda).
+- "qualifier": other words that limit the claim, AS WRITTEN, or "": e.g. "questing", "established population",
+  "autochthonous", "in humans", "adults", "in urban areas", "molecular evidence".
 - "place": the place the claim is about AS WRITTEN, or ""; "country": ISO 3166 alpha-3 of that place, or "".
 - "scope": one of {SCOPES} (world = first ever / new to science).
 - "own": true when THIS study reports it as its own finding ("we report", "this is the first", "here we describe");
@@ -220,7 +227,8 @@ def validate_claims(o: dict) -> dict | None:
         out.append({"type": X._enum(c.get("type"), TYPES, "other_first"),
                     "organism": G.S(c.get("organism")).strip(),
                     "organism_kind": X._enum(c.get("organism_kind"), KINDS, "other"),
-                    "with": G.S(c.get("with")).strip(), "place": G.S(c.get("place")).strip(),
+                    "with": G.S(c.get("with")).strip(), "qualifier": G.S(c.get("qualifier")).strip(),
+                    "place": G.S(c.get("place")).strip(),
                     "country": _country(c.get("country")), "scope": X._enum(c.get("scope"), SCOPES, "not_stated"),
                     "own": _bool(c.get("own")), "hedged": _bool(c.get("hedged")) or bool(_HEDGE.search(ev)),
                     "section": G.S(c.get("section")).strip().lower().strip("[]"), "evidence": ev})
@@ -228,7 +236,7 @@ def validate_claims(o: dict) -> dict | None:
 
 
 # ---------------------------------------------------------------- tables and checks
-COLS = ["oa_id", "n", "type", "organism", "organism_kind", "with", "place", "country", "scope", "own", "hedged",
+COLS = ["oa_id", "n", "type", "organism", "organism_kind", "with", "qualifier", "place", "country", "scope", "own", "hedged",
         "section", "evidence"]
 
 
@@ -262,7 +270,12 @@ def checks(t: pd.DataFrame, texts: dict) -> pd.DataFrame:
                                  for o, e in zip(t.organism, t.evidence)]
     t["cited_marker"] = t.evidence.map(lambda e: bool(_CITED.search(G.S(e))))
     t["own_suspect"] = t.own & t.cited_marker
+    t["organism_unresolved"] = t.organism.map(lambda o: bool(_GENERIC.match(G.S(o).strip())))
     return t
+
+
+_GENERIC = re.compile(r"(?i)^(?:it|they|this|these|that|those|the|such)\b(?!\s+[A-Z][a-z]+ [a-z]+)|"
+                      r"^(?:ticks?|pathogens?|viruses?|bacteria|species|the disease|disease)$")
 
 
 def _key(name: str) -> tuple:
@@ -276,7 +289,7 @@ def _key(name: str) -> tuple:
 
 def earlier_in_corpus(t: pd.DataFrame, occ: pd.DataFrame | None = None, prev: pd.DataFrame | None = None,
                       years: dict | None = None, mentions: pd.DataFrame | None = None) -> pd.DataFrame:
-    """For own first_record claims with a country: other papers of the corpus, published EARLIER, that already
+    """For own first_record claims at country level (scope country / not stated): other papers of the corpus, published EARLIER, that already
     report the same organism in that country.
       earlier_papers    records: occurrences (tick present) or field prevalence with n_positive > 0 (pathogen)
       earlier_mentions  weaker: papers whose abstract-level entities name the organism AND the country
@@ -294,6 +307,7 @@ def earlier_in_corpus(t: pd.DataFrame, occ: pd.DataFrame | None = None, prev: pd
         return d
 
     rec: dict[tuple, set] = {}
+    rec_with: dict[tuple, set] = {}                  # (pathogen, tick, country): for claims limited to a tick
     if occ is not None and len(occ):
         o = occ[occ.status.eq("present")] if "status" in occ else occ
         rec = index(o.oa_id, o["scientificName"] if "scientificName" in o else o["species"], o.country.fillna(""))
@@ -301,16 +315,27 @@ def earlier_in_corpus(t: pd.DataFrame, occ: pd.DataFrame | None = None, prev: pd
         p = prev[prev.get("setting", pd.Series("field", index=prev.index)).eq("field") & prev.n_positive.fillna(0).gt(0)]
         for k, v in index(p.oa_id, p.pathogen, p.country.fillna("")).items():
             rec.setdefault(k, set()).update(v)
+        for w, n, tk, c in zip(p.oa_id, p.pathogen, p.get("tested_organism", pd.Series("", index=p.index)).fillna(""),
+                               p.country.fillna("")):
+            if c and tk:
+                rec_with.setdefault((_key(n), _key(tk), c), set()).add(w)
     men = index(mentions.oa_id, mentions.name, mentions.country.fillna("")) if mentions is not None and len(mentions) else {}
 
-    def earlier(d, w, org, c):
-        y = years.get(w)
-        return " ".join(sorted(x for x in d.get((_key(org), c), set())
-                               if x != w and y and years.get(x) and years[x] < y))
+    def earlier(ws):
+        return lambda w: " ".join(sorted(x for x in ws if x != w and years.get(w) and years.get(x)
+                                         and years[x] < years[w]))
 
-    ok = t.type.eq("first_record") & t.own & t.country.fillna("").ne("")
-    t["earlier_papers"] = [earlier(rec, w, o, c) if k else "" for w, o, c, k in zip(t.oa_id, t.organism, t.country, ok)]
-    t["earlier_mentions"] = [earlier(men, w, o, c) if k else "" for w, o, c, k in zip(t.oa_id, t.organism, t.country, ok)]
+    # only claims at COUNTRY level can be checked with country-level records (a first record for a county or a
+    # province says nothing about the rest of the country); a claim limited to a tick ("with") needs the same tick
+    wth = t["with"].fillna("") if "with" in t else pd.Series("", index=t.index)
+    ok = (t.type.eq("first_record") & t.own & t.country.fillna("").ne("")
+          & t.scope.isin(["country", "not_stated"])
+          & ~t.get("organism_unresolved", pd.Series(False, index=t.index)).astype(bool))
+    t["earlier_papers"] = [earlier(rec_with.get((_key(o), _key(x), c), set()) if x else rec.get((_key(o), c), set()))(w)
+                           if k else "" for w, o, x, c, k in zip(t.oa_id, t.organism, wth, t.country, ok)]
+    t["earlier_mentions"] = [earlier(men.get((_key(o), c), set()))(w) if k and not x else ""
+                             for w, o, x, c, k in zip(t.oa_id, t.organism, wth, t.country, ok)]
+    t["earlier_checked"] = ok
     return t
 
 
@@ -344,7 +369,7 @@ def review_sheet(t: pd.DataFrame, path, n_papers: int = 30, seed: int = 13) -> p
     """Your check: one row per claim of n_papers papers with claims. Columns 'correct' (yes / no / unsure) and 'fix'. Decisions typed before are kept."""
     path = Path(path)
     ids = pd.Series(t.oa_id.unique()).sample(min(n_papers, t.oa_id.nunique()), random_state=seed)
-    cols = ["oa_id", "n", "type", "organism", "with", "place", "country", "scope", "own", "hedged", "section", "evidence"]
+    cols = ["oa_id", "n", "type", "organism", "with", "qualifier", "place", "country", "scope", "own", "hedged", "section", "evidence"]
     r = t[t.oa_id.isin(ids)][[c for c in cols if c in t]].copy()
     r["correct"], r["fix"] = "", ""
     if path.exists():

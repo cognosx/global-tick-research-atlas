@@ -805,3 +805,16 @@ Checks: evidence in the text, organism in the evidence, citation marker on an "o
 first records the EARLIER papers of the corpus with the same organism in the same country: records (occurrences,
 positive field prevalence) and, weaker, abstract-level mentions (release of notebook 07). Regression: 12 cases C01-C12.
 Notebook 13 now also builds the host–tick–pathogen network (cell 9d, as notebook 15) after the occurrences.
+
+## 2026-12-06 · Claims pilot audit (v1) -> v2
+Pilot v1: regression 13/13; 117 of 200 papers had candidate sentences (84,000 characters, 0.04 M input tokens);
+217 claims from 88 papers; evidence sentence in the text 100%; organism in the evidence 93%. Read all 217:
+own vs cited is right in nearly all cases (cited firsts in Introduction / Discussion marked own = false); hedging
+caught (13%); the types are sensible (molecular-biology firsts land in first_study / other_first, easy to filter).
+Problems: (1) 9 claims name "it", "this tick", "the virus", "the disease"; (2) country-level earlier-paper check run
+on claims about a county or province (false "earlier" hits, e.g. D. albipictus in Hunterdon County vs a Virginia
+paper); (3) claims limited to a tick ("first R. africae in Uganda in Rh. appendiculatus") checked as if they were
+the first R. africae in Uganda (OpenAlex confirms R. africae in Uganda in 2013: the earlier-paper check found it,
+but the claim itself is narrower). Fixes: v2 prompt (names instead of pronouns; "with" and "qualifier" on first
+records), flag organism_unresolved, earlier check only at country level and with the same tick when "with" is
+given (column earlier_checked). Regression cases C13 (pronoun) and C14 (claim limited to a tick).

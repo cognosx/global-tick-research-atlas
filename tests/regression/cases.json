@@ -1173,6 +1173,47 @@
      }
     }
    ]
+  },
+  {
+   "id": "C13",
+   "kind": "claims",
+   "why": "a pronoun is replaced by the organism's name",
+   "title": "Hyalomma lusitanicum in Italy",
+   "abstract": "",
+   "text": "## Discussion\nHyalomma lusitanicum was collected from deer in Tuscany. It was recorded for the first time in Italy in this survey.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "organism~": "lusitanicum",
+      "country": "ITA"
+     }
+    },
+    {
+     "in": "claims",
+     "none": {
+      "organism": "It"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C14",
+   "kind": "claims",
+   "why": "a first record limited to a tick keeps the tick in 'with'",
+   "title": "Rickettsia in Rhipicephalus ticks from Uganda",
+   "abstract": "",
+   "text": "## Discussion\nThis is the first report of Rickettsia africae in Uganda in Rhipicephalus appendiculatus ticks.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "organism~": "africae",
+      "with~": "appendiculatus",
+      "country": "UGA"
+     }
+    }
+   ]
   }
  ]
 }
