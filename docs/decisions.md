@@ -545,3 +545,12 @@ Kits keep "and". Stats: GAM/MIR case-sensitive, Poisson–Boltzmann, correlation
 (phylogenetics separate). Data statements: "made available by the authors", MendeleyData, unnamed repositories.
 Free clean-up F.clean(): no institutions as places, tick species moved out of pathogens. New grounding cells:
 notebook 11 cell 7c, notebook 12 cell 7 (numbers written in Methods + Results + tables).
+
+## 2026-12-05 · Re-evaluation after reruns (notebooks 11 + 12)
+Notebook 12: unchanged LLM answers; rule scan of 13,096 papers with fixed rules (1,987 papers with own deposits,
+71,038 accessions; 1,468 with coordinates; 717 altitude); prevalence grounding 922/926 field records (99.6%).
+Note: prevalence_pct is sometimes a share among positives (e.g. 9/261 reported as 19.1%): use
+prevalence_calc_pct (n_positive / n_tested) for analysis; prevalence_pct is kept as written.
+Notebook 11 (clean-up now before the comparison): places grounding 89.5%, pathogens 94%, period 99%.
+Changes: "Ixodida"-type group words no longer count as gained tick items; place grounding accepts a place
+whose every word is in the text ("Santa Maria, Rio Grande do Sul"). Module-only change: notebooks unchanged.

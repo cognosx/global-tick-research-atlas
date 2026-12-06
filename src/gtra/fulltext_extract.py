@@ -328,6 +328,8 @@ def compare(abs_answers: dict, ft_answers: dict, sample: pd.DataFrame | None = N
                 refined |= {x for x in lost if x in GROUP_WORDS}
             if f == "pathogens" and b:
                 refined |= {x for x in lost if x in PATHOGEN_GROUP_WORDS}
+            if f == "tick_mentions":                       # "Ixodida" for "ticks" adds no information
+                gained = {y for y in gained if y not in GROUP_WORDS}
             refines = {y for y in gained if cb[y] and cb[y] in a}
             generalised = {x for x in lost if ca[x] and ca[x] in b}             # species -> its genus only
             lost = lost - refined
@@ -454,6 +456,9 @@ def grounding(cmp: pd.DataFrame, texts: dict[str, str], fields=("tick_mentions",
             if not hit and f in ("tick_mentions", "pathogens", "other_organisms") and len(n.split()) >= 2:
                 a, *b = n.split()
                 hit = f"{a[0]} {' '.join(b)}" in t
+            if not hit and f == "study_places":            # "santa maria rio grande do sul": every word in the text
+                ws = [x for x in n.split() if len(x) > 2]
+                hit = bool(ws) and all(re.search(rf"\b{re.escape(x)}\b", t) for x in ws)
             if not hit and f == "study_period":
                 ys = re.findall(r"\d{4}", n)
                 hit = bool(ys) and all(y in t for y in ys)

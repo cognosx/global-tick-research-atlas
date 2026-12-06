@@ -365,3 +365,14 @@ def test_ft_clean():
                  "pathogens": ["Rickettsia africae", "Dermacentor variabilis"], "detail": {"tick_mentions": []}})
     assert o["study_places"] == ["Nakuru"] and o["pathogens"] == ["Rickettsia africae"]
     assert o["detail"]["tick_mentions"][0]["as_written"] == "Dermacentor variabilis"
+
+
+def test_group_words_not_gained_and_place_grounding():
+    import pandas as pd
+    import gtra.fulltext_extract as F
+    c = F.compare({"W1": {"detail": {"tick_mentions": [{"as_written": "Ixodes ricinus"}]}}},
+                  {"W1": {"detail": {"tick_mentions": [{"as_written": "Ixodes ricinus"}, {"as_written": "Ixodida"}]}}})
+    assert c.set_index("field").loc["tick_mentions", "gained"] == []
+    g = F.grounding(pd.DataFrame({"oa_id": ["W1"], "field": ["study_places"], "gained": [["santa maria rio grande do sul"]]}),
+                    {"W1": "Ticks from Santa Maria, Rio Grande do Sul, Brazil."}, fields=("study_places",))
+    assert g.loc["study_places", "in_text"] == 1
