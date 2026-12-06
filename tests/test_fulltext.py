@@ -285,7 +285,8 @@ def test_fulltext_extraction_pilot_helpers():
                 "pathogens": []}}
     c = F.compare(a, f).set_index("field")
     assert c.loc["tick_mentions", "gained"] == ["dermacentor reticulatus"] and c.loc["pathogens", "lost"] == ["babesia"]
-    assert F.FT_PROMPT.startswith(__import__("gtra.entities", fromlist=["x"]).ENTITY_PROMPT_V11)
+    v11 = __import__("gtra.entities", fromlist=["x"]).ENTITY_PROMPT_V11
+    assert F.FT_PROMPT_V6.startswith(v11) and F.FT_PROMPT.startswith(v11[:300])
 
 
 def test_fulltext_compare_with_resolver():
@@ -346,7 +347,7 @@ def test_fulltext_v4_rules():
     o = F.validate_ft({"pathogens": ["Rickettsia", "uncultured bacterium 7", "OTU 12", "plastid clone"],
                        "study_design": "field_survey"})
     assert o["pathogens"] == ["Rickettsia"]
-    assert "Escherichia coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v6")
+    assert "Escherichia coli DH5a" in F.FT_PROMPT_V6 and "E. coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v7")
 
 
 def test_fulltext_review_flag(tmp_path):
@@ -376,3 +377,31 @@ def test_group_words_not_gained_and_place_grounding():
     g = F.grounding(pd.DataFrame({"oa_id": ["W1"], "field": ["study_places"], "gained": [["santa maria rio grande do sul"]]}),
                     {"W1": "Ticks from Santa Maria, Rio Grande do Sul, Brazil."}, fields=("study_places",))
     assert g.loc["study_places", "in_text"] == 1
+
+
+def test_v7_roles_split_and_quotes():
+    import gtra.fulltext_extract as F
+    o = {"study_design": "field_survey",
+         "tick_mentions": [{"as_written": "Ixodes ricinus", "level": "species", "role": "detected", "quote": "312 I. ricinus"},
+                           {"as_written": "Hyalomma marginatum", "level": "species", "role": "background",
+                            "quote": "Hyalomma ticks are vectors of CCHF virus"}],
+         "pathogens": [{"as_written": "R. raoultii", "en": "Rickettsia raoultii", "role": "detected",
+                        "quote": "sequences were 100% identical to R. raoultii"},
+                       {"as_written": "E. coli DH5a", "role": "lab_tool", "quote": "cloned in E. coli DH5a"},
+                       {"as_written": "Anaplasma phagocytophilum", "role": "Tested negative", "quote": "no A. phagocytophilum"},
+                       {"as_written": "Coxiella burnetii", "role": "reference", "quote": "C. burnetii RSA493 (AE016828)"},
+                       "Babesia"]}                                  # no role: an older answer, kept
+    v = F.validate_ft(o)
+    assert v["pathogens"] == ["Rickettsia raoultii", "Anaplasma phagocytophilum", "Babesia"]
+    assert [t["as_written"] for t in v["detail"]["tick_mentions"]] == ["Ixodes ricinus"]
+    R = F.roles_table({"W1": v})
+    assert R.set_index("as_written").loc["Anaplasma phagocytophilum", "role"] == "tested_negative"
+    assert R.set_index("as_written").loc["Babesia", "role"] == "unlabelled"
+    assert R.included.tolist().count(False) == 3
+    text = "Title. We collected 312 I. ricinus. Our sequences were 100 % identical to R. raoultii; cloned in E. coli DH5a."
+    q = F.quote_check(R, {"W1": text}).set_index("as_written")
+    assert q.loc["R. raoultii", "quote_in_text"] and q.loc["R. raoultii", "name_in_quote"]
+    assert not q.loc["Coxiella burnetii", "quote_in_text"] and not q.loc["Coxiella burnetii", "name_in_text"]
+    assert q.loc["Ixodes ricinus", "name_in_text"]                  # abbreviated in the text
+    s = F.role_summary(F.quote_check(R, {"W1": text}))
+    assert s.loc[("pathogens", "detected"), "items"] == 1

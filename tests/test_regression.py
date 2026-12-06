@@ -1,0 +1,86 @@
+"""The regression set and its scorer (no network)."""
+import gtra.fulltext_extract as F
+import gtra.fulltext_facts as X
+import gtra.regression as RG
+
+
+def test_cases_are_well_formed():
+    cs = RG.load_cases()
+    assert len(RG.load_cases("entities")) >= 20 and len(RG.load_cases("facts")) >= 10
+    assert len({c["id"] for c in cs}) == len(cs)
+    for c in cs:
+        assert c["text"] and c["checks"] and c["why"]
+        for ch in c["checks"]:
+            if c["kind"] == "entities":
+                assert ch["field"] in F.FIELDS and (ch.get("include") or ch.get("exclude"))
+            else:
+                assert "path" in ch or ch.get("in") in ("prevalence", "infestation", "lab_work", "strains", "control")
+    r = RG.records(cs)
+    assert r.oa_id.is_unique and r.oa_id.str.startswith("REG-").all()
+
+
+def test_name_matching():
+    assert RG.same("Rickettsia raoultii", "R. raoultii") and RG.same("R. raoultii", "Rickettsia raoultii")
+    assert not RG.same("Rickettsia raoultii", "Rickettsia africae") and not RG.same("Babesia canis", "Ehrlichia canis")
+    assert RG.same("Ehrlichia", "Ehrlichia sp.") and not RG.same("Ehrlichia chaffeensis", "Ehrlichia")
+    assert RG.same("Borrelia burgdorferi", "Borrelia burgdorferi s.l.")
+    assert RG._match("CCHFV", ["Crimean-Congo hemorrhagic fever virus"])
+
+
+def _ent(case, raw):
+    c = [c for c in RG.load_cases("entities") if c["id"] == case]
+    return c, {RG._oa_id(c[0]): F.validate_ft({"study_design": "field_survey", **raw})}
+
+
+def test_score_entities_catches_v5_regression_and_lab_tools():
+    c, good = _ent("E01", {"pathogens": [{"as_written": "R. raoultii", "role": "detected", "quote": "identical to R. raoultii"}],
+                           "tick_mentions": [{"as_written": "Dermacentor marginatus", "level": "species", "role": "detected"}]})
+    assert RG.score_entities(c, good).passed.all()
+    c, bad = _ent("E01", {"pathogens": [{"as_written": "R. raoultii", "role": "reference"}],   # v5-like: dropped
+                          "tick_mentions": [{"as_written": "Dermacentor marginatus", "level": "species"}]})
+    s = RG.score_entities(c, bad)
+    assert s.passed.tolist() == [False, True]
+    c, ok = _ent("E06", {"pathogens": [{"as_written": "B. gibsoni", "role": "detected"},
+                                       {"as_written": "Babesia canis", "role": "lab_tool"},
+                                       {"as_written": "Babesia vogeli", "role": "lab_tool"},
+                                       {"as_written": "Hepatozoon canis", "role": "lab_tool"}]})
+    assert RG.score_entities(c, ok).passed.all()
+    c, leak = _ent("E06", {"pathogens": ["Babesia gibsoni", "Babesia canis"]})               # v4-like: panel kept
+    s = RG.score_entities(c, leak)
+    assert s.passed.sum() == 3 and s.loc[~s.passed, "check"].item() == "pathogens excludes Babesia canis"
+    assert not RG.score_entities(c, {}).passed.any()                                         # no answer = fail
+
+
+def test_score_facts():
+    cs = {c["id"]: c for c in RG.load_cases("facts")}
+    good = {RG._oa_id(cs["F03"]): X.validate_facts({"prevalence": [
+        {"pathogen": "Borrelia burgdorferi s.l.", "n_tested": 512, "n_positive": 67, "level": "total"},
+        {"pathogen": "B. afzelii", "n_tested": 512, "n_positive": 41, "of_positive": 67}]}),
+        RG._oa_id(cs["F01"]): X.validate_facts({"sampling": {"n_ticks_collected": 1054, "n_ticks_tested": 167}}),
+        RG._oa_id(cs["F09"]): X.validate_facts({"sampling": {"identification": "morphology",
+                                                             "identification_key": "Walker et al. 2003"}})}
+    s = RG.score_facts([cs["F03"], cs["F01"], cs["F09"]], good)
+    assert s.passed.all(), s[~s.passed]
+    bad = {RG._oa_id(cs["F03"]): X.validate_facts({"prevalence": [{"pathogen": "B. afzelii", "n_tested": 67, "n_positive": 41}]})}
+    s = RG.score_facts([cs["F03"]], bad)
+    assert s.passed.tolist() == [False, False, False]
+    nosum = {RG._oa_id(cs["F02"]): X.validate_facts({"sampling": {"n_ticks_collected": 435,
+                                                                  "counts_as_written": ["153 ticks at site A"]}})}
+    assert RG.score_facts([cs["F02"]], nosum).passed.tolist() == [False, True]
+
+
+def test_role_review_sheet(tmp_path):
+    import pandas as pd
+    v = F.validate_ft({"study_design": "field_survey", "pathogens": [
+        {"as_written": "R. africae", "role": "detected", "quote": "R. africae in 15"},
+        {"as_written": "E. coli DH5a", "role": "lab_tool", "quote": "cloned in E. coli DH5a"},
+        {"as_written": "Coxiella", "role": "unclear", "quote": "Coxiella"}]})
+    q = F.quote_check(F.roles_table({"W1": v}), {"W1": "cloned in E. coli DH5a; R. africae in 15"})
+    S = pd.DataFrame({"oa_id": ["W1"], "oa_title": ["T"]})
+    p = tmp_path / "r.xlsx"
+    df = F.role_review_sheet(q, S, p)
+    assert df["item"].tolist() == ["E. coli DH5a", "Coxiella"]
+    x = pd.read_excel(p, sheet_name="review", dtype=str).fillna(""); x.loc[0, "correct"] = "yes"
+    with pd.ExcelWriter(p) as xw:
+        x.to_excel(xw, sheet_name="review", index=False)
+    assert F.role_review_sheet(q, S, p).loc[0, "correct"] == "yes"

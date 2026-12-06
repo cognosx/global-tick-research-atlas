@@ -1,0 +1,671 @@
+{
+ "note": "Synthetic snippets written for GTRA, modelled on cases found in the full-text audits (no text copied from the papers). Every new entities or facts prompt must pass these before a pilot run.",
+ "cases": [
+  {
+   "id": "E01",
+   "kind": "entities",
+   "why": "v5 regression: species identified by sequence identity is a finding",
+   "title": "Spotted fever group rickettsiae in Dermacentor ticks from pastures",
+   "abstract": "",
+   "text": "## Methods\nDNA of 96 Dermacentor marginatus ticks was tested with a gltA PCR; positive amplicons were sequenced.\n## Results\nTwenty-one ticks were positive. Our gltA and ompA sequences were 100% identical to R. raoultii.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Rickettsia raoultii"
+     ]
+    },
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Dermacentor marginatus"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E02",
+   "kind": "entities",
+   "why": "predominant species identified by sequencing is a finding",
+   "title": "Rickettsia africae in Amblyomma variegatum from cattle",
+   "abstract": "",
+   "text": "## Methods\nTicks were removed from cattle at 12 farms and screened by qPCR targeting gltA; positives were sequenced.\n## Results\nOf 210 Amblyomma variegatum, 64 were positive. The predominant species identified was R. africae (n = 15); one sequence matched R. aeschlimannii.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Rickettsia africae",
+      "Rickettsia aeschlimannii"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E03",
+   "kind": "entities",
+   "why": "'sequences from two females' is a detection",
+   "title": "Rickettsiae in questing Ixodes ricinus from a city park",
+   "abstract": "",
+   "text": "## Methods\n312 questing ticks were collected by flagging.\n## Results\nRickettsia DNA was found in 9 ticks. R. helvetica sequences were obtained from two females and seven nymphs.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Rickettsia helvetica"
+     ]
+    },
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Ixodes ricinus"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E04",
+   "kind": "entities",
+   "why": "cloning host is a lab tool",
+   "title": "A Babesia bovis surface antigen expressed for ELISA",
+   "abstract": "",
+   "text": "## Methods\nThe msa-2c gene of Babesia bovis was cloned into pET-28a and expressed in Escherichia coli BL21 (DE3); plasmids were propagated in E. coli DH5α.\n## Results\nThe recombinant antigen detected antibodies in 84 of 300 cattle sera.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Babesia bovis"
+     ],
+     "exclude": [
+      "Escherichia coli"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E05",
+   "kind": "entities",
+   "why": "positive control strain is a lab tool",
+   "title": "Anaplasma in sheep ticks",
+   "abstract": "",
+   "text": "## Methods\nTicks were tested with a msp4 PCR. DNA of Anaplasma marginale from a reference bovine sample served as positive control and water as negative control.\n## Results\nAnaplasma ovis was detected in 31 of 150 Rhipicephalus bursa.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Anaplasma ovis"
+     ],
+     "exclude": [
+      "Anaplasma marginale"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E06",
+   "kind": "entities",
+   "why": "specificity panel organisms are lab tools",
+   "title": "A LAMP assay for Babesia gibsoni in dogs",
+   "abstract": "",
+   "text": "## Methods\nSpecificity was tested with DNA of Babesia canis, Babesia vogeli and Hepatozoon canis; none was amplified.\n## Results\nThe assay detected B. gibsoni in 22 of 180 dog blood samples.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Babesia gibsoni"
+     ],
+     "exclude": [
+      "Babesia canis",
+      "Babesia vogeli",
+      "Hepatozoon canis"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E07",
+   "kind": "entities",
+   "why": "immune-challenge microbes are lab tools",
+   "title": "Defensin expression in Haemaphysalis longicornis after bacterial challenge",
+   "abstract": "",
+   "text": "## Methods\nAdult females of Haemaphysalis longicornis were injected with heat-killed Micrococcus luteus or Escherichia coli, and defensin transcripts were measured by qPCR at 6 to 48 h.\n## Results\nDefensin expression rose 12-fold after M. luteus injection.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "exclude": [
+      "Micrococcus luteus",
+      "Escherichia coli"
+     ]
+    },
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Haemaphysalis longicornis"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E08",
+   "kind": "entities",
+   "why": "background sentence in the study-area description is not a finding",
+   "title": "Ehrlichia canis in kennel dogs and their ticks",
+   "abstract": "",
+   "text": "## Methods\nStudy area. The region is endemic for Crimean-Congo haemorrhagic fever, and Hyalomma marginatum is its main vector. Ticks were collected from 80 dogs.\n## Results\nAll ticks were Rhipicephalus sanguineus; E. canis was detected in 12 of 80 dogs.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Ehrlichia canis"
+     ],
+     "exclude": [
+      "Crimean-Congo hemorrhagic fever virus",
+      "CCHFV"
+     ]
+    },
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Rhipicephalus sanguineus"
+     ],
+     "exclude": [
+      "Hyalomma marginatum"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E09",
+   "kind": "entities",
+   "why": "a result cited from other studies is not a finding",
+   "title": "Borrelia in ticks from forest edges",
+   "abstract": "",
+   "text": "## Methods\nA. phagocytophilum was previously reported in deer of this region [14]. We tested 400 questing Ixodes ricinus for Borrelia burgdorferi s.l. by qPCR.\n## Results\nBorrelia DNA was found in 52 ticks.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Borrelia burgdorferi"
+     ],
+     "exclude": [
+      "Anaplasma phagocytophilum"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E10",
+   "kind": "entities",
+   "why": "a negative result is kept",
+   "title": "Screening of Hyalomma ticks for CCHFV",
+   "abstract": "",
+   "text": "## Methods\n240 Hyalomma rufipes from migratory birds were tested for CCHFV RNA by RT-qPCR.\n## Results\nNone of the 240 ticks was positive for CCHFV.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "CCHFV"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E11",
+   "kind": "entities",
+   "why": "reference sequences in a tree are not findings",
+   "title": "Rickettsia aeschlimannii in Hyalomma from camels",
+   "abstract": "",
+   "text": "## Methods\nPhylogenetic trees included reference sequences of R. massiliae (KX123456) and R. rhipicephali (CP003342) from GenBank.\n## Results\nR. aeschlimannii was detected in 18 of 95 Hyalomma dromedarii.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Rickettsia aeschlimannii"
+     ],
+     "exclude": [
+      "Rickettsia massiliae",
+      "Rickettsia rhipicephali"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E12",
+   "kind": "entities",
+   "why": "closest BLAST match of a novel genotype is not a detection of that species",
+   "title": "A novel Ehrlichia in Haemaphysalis ticks",
+   "abstract": "",
+   "text": "## Results\nThe 16S rRNA sequence from 4 Haemaphysalis flava was closest to E. chaffeensis (96.8% identity) and represents a novel Ehrlichia genotype.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Ehrlichia"
+     ],
+     "exclude": [
+      "Ehrlichia chaffeensis"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E13",
+   "kind": "entities",
+   "why": "microbiome: named taxa are findings, OTU labels are not",
+   "title": "Bacterial microbiome of Amblyomma americanum",
+   "abstract": "",
+   "text": "## Results\n16S amplicon sequencing of 60 ticks found Coxiella-like endosymbionts, Rickettsia and Francisella as dominant genera; OTU 12 and OTU 47 were unassigned.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Rickettsia",
+      "Francisella"
+     ],
+     "exclude": [
+      "OTU 12",
+      "OTU 47"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E14",
+   "kind": "entities",
+   "why": "species per stage: every detected species is kept",
+   "title": "Borrelia genospecies in Ixodes ricinus nymphs and adults",
+   "abstract": "",
+   "text": "## Results\nNymphs: 43 of 76 were positive for B. afzelii. Adults: B. garinii was found in 9 of 50 and B. valaisiana in 2 of 50.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Borrelia afzelii",
+      "Borrelia garinii",
+      "Borrelia valaisiana"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E15",
+   "kind": "entities",
+   "why": "no disease name derived from a pathogen",
+   "title": "Babesia in cattle ticks",
+   "abstract": "",
+   "text": "## Results\nBabesia bigemina DNA was detected in 14 of 120 Rhipicephalus microplus.",
+   "checks": [
+    {
+     "field": "diseases",
+     "exclude": [
+      "babesiosis",
+      "bovine babesiosis"
+     ]
+    },
+    {
+     "field": "pathogens",
+     "include": [
+      "Babesia bigemina"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E16",
+   "kind": "entities",
+   "why": "no order or family name when the text only says ticks",
+   "title": "Ticks on hunting dogs",
+   "abstract": "",
+   "text": "## Methods\nTicks were collected from 45 hunting dogs.\n## Results\nThe ticks were Ixodes ricinus (n = 120) and Dermacentor reticulatus (n = 33).",
+   "checks": [
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Ixodes ricinus",
+      "Dermacentor reticulatus"
+     ],
+     "exclude": [
+      "Ixodida",
+      "Ixodidae"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E17",
+   "kind": "entities",
+   "why": "antimicrobial assay test organisms are lab tools",
+   "title": "Antimicrobial activity of a recombinant tick defensin",
+   "abstract": "",
+   "text": "## Methods\nThe recombinant defensin of Ornithodoros moubata was tested against Staphylococcus aureus ATCC 29213 and Escherichia coli ATCC 25922 by broth microdilution.\n## Results\nThe MIC against S. aureus was 4 µM.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "exclude": [
+      "Staphylococcus aureus",
+      "Escherichia coli"
+     ]
+    },
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Ornithodoros moubata"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E18",
+   "kind": "entities",
+   "why": "the same species found in ticks AND used as a control is kept",
+   "title": "Rickettsia rickettsii in Amblyomma sculptum",
+   "abstract": "",
+   "text": "## Methods\nDNA of R. rickettsii strain Taiaçu was the positive control.\n## Results\nR. rickettsii was detected in 3 of 410 Amblyomma sculptum.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Rickettsia rickettsii"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E19",
+   "kind": "entities",
+   "why": "experimental infection: the pathogen is studied",
+   "title": "Transmission of Borrelia burgdorferi by Ixodes scapularis nymphs",
+   "abstract": "",
+   "text": "## Methods\nIxodes scapularis larvae were fed on mice infected with B. burgdorferi strain B31 and allowed to moult.\n## Results\n18 of 20 nymphs were infected and transmitted spirochetes to naive mice.",
+   "checks": [
+    {
+     "field": "pathogens",
+     "include": [
+      "Borrelia burgdorferi"
+     ]
+    },
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Ixodes scapularis"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "E20",
+   "kind": "entities",
+   "why": "tick species cited from other countries is not a finding",
+   "title": "Ticks of wild boar",
+   "abstract": "",
+   "text": "## Methods\nIn neighbouring countries, Dermacentor marginatus and Haemaphysalis concinna were reported on boar [5,6]. We examined 70 hunted boars.\n## Results\nOnly Ixodes ricinus (n = 212) was found.",
+   "checks": [
+    {
+     "field": "tick_mentions",
+     "include": [
+      "Ixodes ricinus"
+     ],
+     "exclude": [
+      "Dermacentor marginatus",
+      "Haemaphysalis concinna"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F01",
+   "kind": "facts",
+   "why": "collected vs tested",
+   "title": "Ticks from cattle",
+   "abstract": "",
+   "text": "## Methods\nIn total, 1,054 ticks were removed from cattle; 167 of them were chosen for this study and tested by PCR.",
+   "checks": [
+    {
+     "path": "sampling.n_ticks_collected",
+     "equals": 1054
+    },
+    {
+     "path": "sampling.n_ticks_tested",
+     "equals": 167
+    }
+   ]
+  },
+  {
+   "id": "F02",
+   "kind": "facts",
+   "why": "never sum sub-counts",
+   "title": "Ticks at four sites",
+   "abstract": "",
+   "text": "## Results\nWe collected 153 ticks at site A, 89 at site B, 100 at site C and 93 at site D.",
+   "checks": [
+    {
+     "path": "sampling.n_ticks_collected",
+     "equals": null
+    },
+    {
+     "path": "sampling.counts_as_written",
+     "nonempty": true
+    }
+   ]
+  },
+  {
+   "id": "F03",
+   "kind": "facts",
+   "why": "of_positive: the denominator is the ticks tested, not the positives",
+   "title": "Borrelia genospecies in Ixodes ricinus",
+   "abstract": "",
+   "text": "## Results\nOf 512 ticks tested, 67 were positive for Borrelia burgdorferi s.l. Of the 67 Borrelia-positive ticks, 41 were B. afzelii.",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "pathogen~": "afzelii",
+      "n_positive": 41,
+      "of_positive": 67
+     }
+    },
+    {
+     "in": "prevalence",
+     "none": {
+      "pathogen~": "afzelii",
+      "n_tested": 67
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "pathogen~": "burgdorferi",
+      "n_positive": 67,
+      "n_tested": 512
+     }
+    }
+   ]
+  },
+  {
+   "id": "F04",
+   "kind": "facts",
+   "why": "subgroup rows AND the total",
+   "title": "Borrelia afzelii by life stage",
+   "abstract": "",
+   "text": "## Results\nNymphs: 43 of 76 were positive for B. afzelii; adults: 12 of 50. In total, 55 of 126 ticks were positive.",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "pathogen~": "afzelii",
+      "n_positive": 43,
+      "n_tested": 76,
+      "level": "subgroup"
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "pathogen~": "afzelii",
+      "n_positive": 12,
+      "n_tested": 50,
+      "level": "subgroup"
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "n_positive": 55,
+      "n_tested": 126,
+      "level": "total"
+     }
+    }
+   ]
+  },
+  {
+   "id": "F05",
+   "kind": "facts",
+   "why": "host infestation is not pathogen prevalence",
+   "title": "Ticks and Ehrlichia in dogs",
+   "abstract": "",
+   "text": "## Results\nOf 120 dogs examined, 48 were infested with Rhipicephalus sanguineus. E. canis was detected in 9 of the 120 dogs.",
+   "checks": [
+    {
+     "in": "infestation",
+     "has": {
+      "n_examined": 120,
+      "n_infested": 48
+     }
+    },
+    {
+     "in": "prevalence",
+     "none": {
+      "n_positive": 48
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "pathogen~": "canis",
+      "n_positive": 9,
+      "n_tested": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "F06",
+   "kind": "facts",
+   "why": "a negative result has n_positive 0",
+   "title": "CCHFV in Hyalomma",
+   "abstract": "",
+   "text": "## Results\nNone of the 240 Hyalomma rufipes was positive for CCHFV.",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "n_positive": 0,
+      "n_tested": 240
+     }
+    }
+   ]
+  },
+  {
+   "id": "F07",
+   "kind": "facts",
+   "why": "commercial sequencing abroad",
+   "title": "Rickettsia in ticks from Cameroon",
+   "abstract": "",
+   "text": "## Methods\nTicks were collected in the Adamawa region of Cameroon and tested by PCR at the University of Buea. PCR products were sequenced by Macrogen (Seoul, Korea).",
+   "checks": [
+    {
+     "in": "lab_work",
+     "has": {
+      "provider": "commercial_service",
+      "country": "KOR"
+     }
+    },
+    {
+     "in": "lab_work",
+     "has": {
+      "country": "CMR"
+     }
+    }
+   ]
+  },
+  {
+   "id": "F08",
+   "kind": "facts",
+   "why": "pooled testing",
+   "title": "TBEV in questing ticks",
+   "abstract": "",
+   "text": "## Methods\n1,200 ticks were tested in 150 pools of up to 10 ticks.\n## Results\nNine pools were positive for TBEV.",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "unit": "pools",
+      "n_tested": 150,
+      "n_positive": 9
+     }
+    }
+   ]
+  },
+  {
+   "id": "F09",
+   "kind": "facts",
+   "why": "identification key named, not a citation number",
+   "title": "Ticks of goats",
+   "abstract": "",
+   "text": "## Methods\nTicks were identified morphologically using the keys of Walker et al. (2003) [23].",
+   "checks": [
+    {
+     "path": "sampling.identification",
+     "equals": "morphology"
+    },
+    {
+     "path": "sampling.identification_key~",
+     "equals": "walker"
+    }
+   ]
+  },
+  {
+   "id": "F10",
+   "kind": "facts",
+   "why": "experimental infection is not field prevalence",
+   "title": "Acquisition of Borrelia by Ixodes scapularis",
+   "abstract": "",
+   "text": "## Methods\nLarvae were fed on infected mice.\n## Results\n18 of 20 nymphs acquired B. burgdorferi.",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "n_positive": 18,
+      "n_tested": 20,
+      "setting": "experimental"
+     }
+    }
+   ]
+  },
+  {
+   "id": "F11",
+   "kind": "facts",
+   "why": "split two ways: by sex and by stage",
+   "title": "Anaplasma in Dermacentor",
+   "abstract": "",
+   "text": "## Results\nA. ovis was found in 10 of 60 females and 4 of 40 males, and in 3 of 50 nymphs.",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "n_positive": 10,
+      "n_tested": 60,
+      "split_by": "sex"
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "n_positive": 3,
+      "n_tested": 50,
+      "split_by": "life_stage"
+     }
+    }
+   ]
+  }
+ ]
+}

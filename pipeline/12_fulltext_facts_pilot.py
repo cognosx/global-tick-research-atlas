@@ -44,7 +44,8 @@ import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.entities as E, gtra.llm_label as LL, gtra.screen_llm as G
 import gtra.fulltext_extract as F, gtra.fulltext_facts as X
-for mod in (G, E, LL, F, X): importlib.reload(mod)
+import gtra.regression as RG
+for mod in (G, E, LL, F, X, RG): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
 
 # %%
@@ -120,11 +121,23 @@ if PRICE_IN and PRICE_OUT:
     print(f"≈ ${tok_in / 1e6 * PRICE_IN + tok_out / 1e6 * PRICE_OUT:,.2f}")
 
 # %%
-# 6 · LLM facts (set RUN_LLM = True after reading cell 5). Safe to stop and rerun: answers are cached.
+# 5b · Regression check: ~11 short test texts built from the audit cases (collected vs tested, no sums, of_positive,
+#      subgroup rows + total, infestation, negative results, pools, commercial sequencing abroad, experimental setting,
+#      identification key). A new prompt must pass them before the pilot run. Small calls, cached.
+RUN_REGRESSION = False                         # True once per prompt version
+REG = RG.run("facts", cache_dir=LLM_CACHE, call=RUN_REGRESSION)
+REG.to_csv(OUT_X / f"regression_{X.FACTS_VERSION}.csv", index=False)
+REG_OK = len(REG) > 0 and bool(REG.passed.all())
+display(REG[~REG.passed][["case", "why", "check", "got"]])
+
+# %%
+# 6 · LLM facts (set RUN_LLM = True after reading cells 5 and 5b). Safe to stop and rerun: answers are cached.
 RUN_LLM = False
+RUN_DESPITE_FAILED_REGRESSION = False         # True only after reading the failed checks in cell 5b
 LL.WORKERS = 8
 if RUN_LLM:
     assert FACTS_VERSION == X.FACTS_VERSION, "RUN_LLM uses the newest prompt: set FACTS_VERSION = X.FACTS_VERSION in cell 2"
+    assert REG_OK or RUN_DESPITE_FAILED_REGRESSION, "the prompt fails regression checks (cell 5b): fix it, or read them and set RUN_DESPITE_FAILED_REGRESSION"
     LL.extract(S, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=1)
 ANS = LL.cached_answers(S, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
@@ -135,6 +148,7 @@ print(f"facts answers: {len(ANS)} of {len(S)}")
 assert ANS, "No answers yet: set RUN_LLM = True in cell 6 and run it."
 T = X.tables(ANS, S)
 ENT = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"] or \
+      LL.cached_answers(S, "gtra-entities-ft-pilot-v6", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, "gtra-entities-ft-pilot-v5", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, "gtra-entities-ft-pilot-v4", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]       # full-text entities if run, else abstract

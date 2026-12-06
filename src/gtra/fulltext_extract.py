@@ -24,9 +24,9 @@ import pandas as pd
 from . import entities as E
 from . import screen_llm as G
 
-FT_VERSION = "gtra-entities-ft-pilot-v6"           # v6 = v5 + species identified by sequencing ARE findings
+# v6 (not run): v5 + species identified by sequencing ARE findings
 # v5 (run 2026-12-06): diseases as written, background rules; over-excluded species identified by sequence identity
-FT_NOTE = """
+FT_NOTE_V6 = """
 
 FULL TEXT. After the abstract, each record carries the full METHODS and RESULTS sections of the article, in reading
 order. Read all of it and use it for every key: tick species identified (also those only in Methods or Results),
@@ -62,7 +62,65 @@ Diseases: list only disease names WRITTEN in the text; do not derive one from a 
 does not mean "babesiosis" unless the text says so). Ticks: when the text only says "ticks", do not add an order or
 family name (Ixodida, Ixodidae) as a tick mention.
 """
-FT_PROMPT = E.ENTITY_PROMPT_V11 + FT_NOTE
+FT_PROMPT_V6 = E.ENTITY_PROMPT_V11 + FT_NOTE_V6
+
+# v7: label, don't exclude. Every organism the text names gets a ROLE and a short QUOTE; the code decides which
+# roles count as findings (INCLUDE_ROLES), and keeps the others in detail.excluded_organisms for audit.
+FT_VERSION = "gtra-entities-ft-pilot-v7"
+ROLES = ["detected", "tested_negative", "studied", "reference", "lab_tool", "background", "unclear"]
+INCLUDE_ROLES = {"detected", "tested_negative", "studied", "unclear"}     # unclear is kept and flagged for review
+ROLE_FIELDS = ("tick_mentions", "pathogens", "other_organisms")
+FT_NOTE = """
+
+FULL TEXT. After the abstract, each record carries the full METHODS and RESULTS sections of the article, in reading
+order (with tables when available). Read all of it and use it for every key: tick species identified (also those
+only in Methods or Results), pathogens tested and detected, hosts sampled, every study country and sampling place
+(district, village, park, farm), the exact sampling period, lab techniques, molecular targets, control tools and
+outcomes, and the factors (drivers) the study tested. List every item; there is no maximum. For places, periods
+and the other keys, report only what THIS study did or found, not what it cites from other studies.
+
+ORGANISMS: LABEL, DO NOT LEAVE OUT. In tick_mentions, pathogens and other_organisms, list EVERY organism the
+Methods and Results name, and add to each item two keys:
+- "role", one of:
+  detected        found in THIS study's own ticks, hosts, people or environment (positive result), also when it is
+                  identified by sequencing of the study's own samples, even if worded as a comparison ("our
+                  sequences were 100% identical to R. raoultii" -> R. raoultii detected; "R. helvetica sequences
+                  from two females" -> detected). For ticks: collected, identified or examined by this study.
+  tested_negative this study looked for it in its own samples and did not find it.
+  studied         the study works with it without a field detection: experimental infection, transmission or
+                  vector-competence work, a lab colony, an antigen or vaccine source, a cell line's organism, a
+                  model. For ticks: reared, treated, used in a bioassay or experiment.
+  reference       only a reference: GenBank sequences or strains from other studies in a tree or alignment, the
+                  closest BLAST match when the text does not say the study found that organism.
+  lab_tool        only a laboratory tool: cloning or expression host (E. coli DH5a / BL21, Pichia), helper phage,
+                  positive or negative control strain, quality-control strain, test organism of an antimicrobial
+                  or toxicity assay, organism of a specificity panel the assay must NOT detect, microbe injected or
+                  fed only to provoke an immune response (Micrococcus luteus, E. coli, Candida challenges).
+  background      named only as general knowledge or as a result of other studies ("R. rickettsii causes Rocky
+                  Mountain spotted fever", "Hyalomma ticks are vectors of CCHF virus", "X was reported in Y [12]").
+  unclear         you cannot tell from the text.
+  When the study's own question is about a control or challenge organism, its role is studied, not lab_tool.
+- "quote": the shortest exact span of the text (<= 25 words, copied character for character, no "...") that names
+  the organism and shows its role. If the abbreviation is used ("R. raoultii"), quote it as written.
+One item per organism and role: the same species can appear twice if it has two roles (e.g. detected in ticks AND
+used as a positive control). A tick species goes in tick_mentions, never in pathogens.
+Microbiome studies: list the taxa the study reports by name (genus or species), with role detected; never list
+sequence or clone labels (e.g. "uncultured bacterium 7", "OTU 12", "clone A3").
+Use 'other' (lab techniques, drivers, outcomes) only when no listed category fits; never 'other > other'.
+Diseases: list only disease names WRITTEN in the text; do not derive one from a pathogen name (Babesia detected
+does not mean "babesiosis" unless the text says so). Ticks: when the text only says "ticks", do not add an order or
+family name (Ixodida, Ixodidae) as a tick mention.
+Before answering, check: every name, number and quote you return appears in the text; otherwise leave it out.
+"""
+FT_PROMPT = (E.ENTITY_PROMPT_V11
+    .replace('- tick_mentions: every way the studied ticks are named: [{"as_written","en","level"}]',
+             '- tick_mentions: every way the ticks are named: [{"as_written","en","level","role","quote"}]')
+    .replace('- pathogens: microorganisms detected, studied or tested: [{"as_written","en"}]. Not biocontrol agents, not background.',
+             '- pathogens: microorganisms named in Methods and Results: [{"as_written","en","role","quote"}], every role (see\n'
+             '  ORGANISMS below). Not biocontrol agents.')
+    .replace('- other_organisms: organisms studied that are NOT ticks, pathogens or vertebrate hosts: [{"as_written","en","kind"}]',
+             '- other_organisms: organisms that are NOT ticks, pathogens or vertebrate hosts: [{"as_written","en","kind","role","quote"}]')
+    + FT_NOTE)
 
 # fields compared (keys of the validated v11 object)
 FIELDS = ["tick_mentions", "pathogens", "hosts", "diseases", "other_organisms", "study_countries", "study_places",
@@ -164,13 +222,56 @@ def clean(o: dict) -> dict:
     return o
 
 
+_ROLE_ALIASES = {"positive": "detected", "found": "detected", "identified": "detected", "collected": "detected",
+                 "sequence_match": "detected", "negative": "tested_negative", "not_detected": "tested_negative",
+                 "absent": "tested_negative", "control": "lab_tool", "tool": "lab_tool", "specificity": "lab_tool",
+                 "cited": "background", "literature": "background", "experimental": "studied", "unknown": "unclear"}
+
+
+def _role(x) -> str:
+    r = re.sub(r"[\s\-]+", "_", G.S(x).strip().lower())
+    r = _ROLE_ALIASES.get(r, r)
+    return r if r in ROLES else ("unclear" if r else "")
+
+
+def split_roles(o: dict, include=INCLUDE_ROLES) -> tuple[dict, list[dict]]:
+    """v7 answers label every organism with a role and a quote. Returns the answer with only the items whose role
+    counts as a finding (include), and one row per organism item: field, as_written, en, role, quote, included.
+    Items without a role (answers from v6 and earlier) are kept, with role 'unlabelled'."""
+    if not isinstance(o, dict):
+        return o, []
+    o, rows = dict(o), []
+    for f in ROLE_FIELDS:
+        if not isinstance(o.get(f), list):
+            continue
+        keep = []
+        for it in o[f]:
+            d = it if isinstance(it, dict) else {"as_written": it}
+            name = G.S(d.get("as_written") or d.get("en")).strip()
+            if not name:
+                continue
+            role = _role(d.get("role"))
+            inc = role in include or role == ""
+            rows.append({"field": f, "as_written": name, "en": G.S(d.get("en")).strip(), "role": role or "unlabelled",
+                         "quote": G.S(d.get("quote")).strip(), "included": inc})
+            if inc:
+                keep.append(it)
+        o[f] = keep
+    return o, rows
+
+
 def validate_ft(o: dict) -> dict | None:
     """The v11 validator with no cap on the number of items (abstract runs keep their caps); sequence or clone
-    labels ('uncultured bacterium 7', 'OTU 12') and 'other > other' drivers are dropped."""
+    labels ('uncultured bacterium 7', 'OTU 12') and 'other > other' drivers are dropped. v7: organisms whose role
+    is not a finding (reference, lab_tool, background) are left out of the fields and kept, with every role and
+    quote, in detail.organism_roles."""
+    o, roles = split_roles(o)
     with E.uncapped():
         out = E.llm_validate_v11(o)
     if out is None:
         return None
+    if roles:
+        out.setdefault("detail", {})["organism_roles"] = roles
     for f in ("pathogens", "other_organisms"):
         if isinstance(out.get(f), list):
             out[f] = [x for x in out[f] if not _LABEL_RX.search(G.S(x).strip())]
@@ -481,3 +582,68 @@ def grounding(cmp: pd.DataFrame, texts: dict[str, str], fields=("tick_mentions",
     out = pd.DataFrame(rows).set_index("field")
     out["not_in_text_examples"] = [ex[f] for f in out.index]
     return out
+
+
+def roles_table(answers: dict) -> pd.DataFrame:
+    """One row per organism item of v7 answers (detail.organism_roles): oa_id, field, as_written, role, quote,
+    included. Answers without roles give no rows."""
+    rows = [{"oa_id": w, **r} for w, o in answers.items() for r in ((o or {}).get("detail") or {}).get("organism_roles") or []]
+    return pd.DataFrame(rows, columns=["oa_id", "field", "as_written", "en", "role", "quote", "included"])
+
+
+def _name_in(name: str, t: str) -> bool:
+    n = _gnorm(name)
+    if not n:
+        return False
+    if n in t:
+        return True
+    w = n.split()
+    if len(w) >= 2 and f"{w[0][0]} {' '.join(w[1:])}" in t:       # "rickettsia raoultii" -> "r raoultii"
+        return True
+    return len(w) >= 2 and len(w[0]) <= 2 and bool(re.search(rf"\b{re.escape(w[-1])}\b", t))   # "R. raoultii" vs text
+
+
+def quote_check(roles: pd.DataFrame, texts: dict[str, str]) -> pd.DataFrame:
+    """Checks every v7 quote against the text the model read (title, abstract, Methods + Results), ignoring case,
+    spaces and punctuation. Adds: quote_in_text (the quote is really in the text), name_in_quote (the organism is
+    named in its quote), name_in_text (the organism is named anywhere in the text)."""
+    T = {w: _gnorm(t) for w, t in texts.items()}
+    r = roles.copy()
+    q = r["quote"].map(_gnorm)
+    r["quote_in_text"] = [bool(x) and x in T.get(w, "") for w, x in zip(r.oa_id, q)]
+    r["name_in_quote"] = [_name_in(n, x) or _name_in(e, x) for n, e, x in zip(r.as_written, r.en, q)]
+    r["name_in_text"] = [_name_in(n, T.get(w, "")) or _name_in(e, T.get(w, "")) for w, n, e in zip(r.oa_id, r.as_written, r.en)]
+    return r
+
+
+def role_summary(checked: pd.DataFrame) -> pd.DataFrame:
+    """Per field x role: items, share included, share with a quote really in the text, share named in their quote."""
+    if checked.empty:
+        return pd.DataFrame()
+    g = checked.groupby(["field", "role"])
+    return pd.DataFrame({"items": g.size(), "papers": g["oa_id"].nunique(),
+                         "quote_in_text": g["quote_in_text"].mean().round(3),
+                         "name_in_quote": g["name_in_quote"].mean().round(3),
+                         "name_in_text": g["name_in_text"].mean().round(3)})
+
+
+def role_review_sheet(checked: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 40, seed: int = 13) -> pd.DataFrame:
+    """Excel sheet to check the v7 roles: for n_papers papers, every organism LEFT OUT (reference, lab_tool,
+    background) and every 'unclear' one, with its quote. 'correct' = is the role right? Rerunning keeps answers."""
+    x = checked[(~checked.included) | checked.role.eq("unclear")]
+    ids = pd.Series(sorted(x.oa_id.unique()))
+    ids = set(ids.sample(min(n_papers, len(ids)), random_state=seed)) if len(ids) else set()
+    t = sample.set_index("oa_id")
+    df = x[x.oa_id.isin(ids)].assign(
+        title=lambda d: d.oa_id.map(lambda w: G.S(t.loc[w, "oa_title"]) if w in t.index else ""),
+        item=lambda d: d.as_written, change=lambda d: "role " + d.role, correct="", note="")
+    df = df[["oa_id", "title", "field", "change", "item", "quote", "quote_in_text", "correct", "note"]].sort_values(["oa_id", "field"])
+    df = _keep_answers(df.reset_index(drop=True), path)
+    with pd.ExcelWriter(path) as xw:
+        df.to_excel(xw, sheet_name="review", index=False)
+        pd.DataFrame({"how to fill": [
+            "Each row is an organism the model named but labelled as NOT a finding of this study (reference, "
+            "lab_tool, background) or as unclear. correct: yes = the role is right (it is not a finding / really "
+            "unclear); no = it IS a finding of this study (should be kept), or the role is wrong; unsure."]}
+        ).to_excel(xw, sheet_name="instructions", index=False)
+    return df

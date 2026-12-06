@@ -11,8 +11,10 @@
 # validator v11), plus a short note on how to use the full text. The record carries TITLE, ABSTRACT, KEYWORDS and the
 # full METHODS and RESULTS sections (including "Results and discussion" and case presentations), in reading order.
 # Nothing is cut, and the validator keeps every item (no 30-item cap). Introduction, Discussion, back matter and
-# references are not sent. One paper per call. Prompt v4 adds rules from the first pilot: organisms that are only lab
-# tools (cloning hosts, controls, test panels, reference sequences) are not pathogens; no clone / OTU labels.
+# references are not sent. One paper per call. Prompt v7 asks for every organism named in Methods and Results with a
+# ROLE (detected, tested negative, studied, reference, lab tool, background, unclear) and a short exact QUOTE; the code
+# keeps the findings and stores the rest for audit (cell 7d). Before a run, the prompt must pass the regression set
+# (cell 5b): about 20 short test texts built from the cases found in the audits.
 # The abstract answers already in the cache are the comparison, so only the full-text calls cost money.
 # 
 # **Outputs** (folder `entities_pilot/fulltext_pilot/`): the comparison table, a summary per field and per source,
@@ -36,8 +38,8 @@ KEYS = load_keys()
 import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.entities as E, gtra.lookups as L, gtra.llm_label as LL, gtra.screen_llm as G, gtra.rescreen as R
-import gtra.fulltext_extract as F
-for mod in (G, L, E, LL, R, F): importlib.reload(mod)
+import gtra.fulltext_extract as F, gtra.regression as RG
+for mod in (G, L, E, LL, R, F, RG): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
 
 # %%
@@ -55,7 +57,7 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 N_PILOT = 200
-FT_VERSION = F.FT_VERSION          # newest prompt; "gtra-entities-ft-pilot-v5" = reuse the last pilot answers (no cost)
+FT_VERSION = F.FT_VERSION          # newest prompt (v7, roles); "gtra-entities-ft-pilot-v5" = reuse the last pilot answers (no cost)
 INCLUDE_TABLES = False                          # True = also send tables (as text) and figure captions
 PRICE_IN, PRICE_OUT = None, None                # <-- $ per 1M input / output tokens, to see the cost in cell 5
 
@@ -117,11 +119,23 @@ else:
     print("set PRICE_IN / PRICE_OUT in cell 2 to see the cost")
 
 # %%
-# 6 · Full-text extraction (set RUN_LLM = True after reading cell 5). Safe to stop and rerun: answers are cached.
+# 5b · Regression check: ~20 short test texts built from the audit cases (sequence identity = finding, cloning hosts,
+#      controls, specificity panels, immune challenges, background and cited species, reference sequences, OTU labels,
+#      diseases not derived...). A new prompt must pass them before the pilot run. 20 small calls, cached.
+RUN_REGRESSION = False                         # True once per prompt version
+REG = RG.run("entities", cache_dir=LLM_CACHE, call=RUN_REGRESSION)
+REG.to_csv(OUT_FT / f"regression_{F.FT_VERSION}.csv", index=False)
+REG_OK = len(REG) > 0 and bool(REG.passed.all())
+display(REG[~REG.passed][["case", "why", "check", "got"]])
+
+# %%
+# 6 · Full-text extraction (set RUN_LLM = True after reading cells 5 and 5b). Safe to stop and rerun: answers are cached.
 RUN_LLM = False
+RUN_DESPITE_FAILED_REGRESSION = False         # True only after reading the failed checks in cell 5b
 LL.WORKERS = 8
 if RUN_LLM:
     assert FT_VERSION == F.FT_VERSION, "RUN_LLM uses the newest prompt: set FT_VERSION = F.FT_VERSION in cell 2"
+    assert REG_OK or RUN_DESPITE_FAILED_REGRESSION, "the prompt fails regression checks (cell 5b): fix it, or read them and set RUN_DESPITE_FAILED_REGRESSION"
     LL.extract(S, F.FT_PROMPT, F.message_ft, F.validate_ft, FT_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=1)
 ft_ans = LL.cached_answers(S, FT_VERSION, LLM_CACHE)["gpt_6_luna"]
@@ -164,10 +178,29 @@ display(pd.DataFrame(rows).set_index("run"))
 
 # %%
 # 7c · Grounding: are the items gained with full text written in the text the model read? (no cost)
-GR = F.grounding(CMP[CMP.study], dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" +
-                                          S.kw_author.fillna("") + "\n" + S.full_text.fillna(""))))
+TEXTS = dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" + S.kw_author.fillna("") + "\n"
+                 + S.full_text.fillna("")))
+GR = F.grounding(CMP[CMP.study], TEXTS)
 GR.to_csv(OUT_FT / "grounding.csv")
 display(GR)
+
+# %%
+# 7d · v7 roles and quotes (no cost): which organisms were left out, and why? Is each quote really in the text?
+ROLES = F.roles_table(ft_ans)
+if ROLES.empty or ROLES.role.eq("unlabelled").all():
+    print(f"{FT_VERSION} answers carry no roles (v7 and later only)")
+else:
+    QC = F.quote_check(ROLES, TEXTS)
+    QC.to_parquet(OUT_FT / "organism_roles.parquet", index=False)      # private (quotes from the papers)
+    print(f"{len(QC):,} organism items in {QC.oa_id.nunique()} papers | kept as findings: {QC.included.mean():.1%} | "
+          f"quote really in the text: {QC.quote_in_text.mean():.1%} | name in its quote: {QC.name_in_quote.mean():.1%}")
+    display(F.role_summary(QC))
+    print("Left out, most frequent names per role (check that none is a real finding):")
+    display(QC[~QC.included].groupby("role").as_written.agg(lambda x: x.value_counts().head(10).to_dict()).to_frame("names"))
+    print("Quotes NOT found in the text (invented or reworded):")
+    display(QC[~QC.quote_in_text][["oa_id", "field", "as_written", "role", "quote"]].head(25))
+    RR = F.role_review_sheet(QC, S, OUT_FT / "organism_roles_review.xlsx", n_papers=40)
+    print(f"{len(RR)} left-out or unclear items to check -> organism_roles_review.xlsx")
 
 # %%
 # 8 · Same, by full-text source: is GROBID / PyMuPDF / HTML text as useful as JATS?

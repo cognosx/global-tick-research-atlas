@@ -614,3 +614,18 @@ Denominators: some species typed within a group used the group's positives as n_
 Borrelia s.l. positives of 370). post() now repairs this (n_tested from the group, old value -> of_positive,
 flag denominator_repaired): 25 records in 2 papers. Union: 86 prevalence pathogens in 26 papers are missing from
 entity v5 answers -> take the union in the final tables (cross_check).
+
+## 2026-12-06 · Regression set and entities v7 (roles + quotes)
+Why: each prompt version fixed one error and caused another (v4 kept lab tools; v5 dropped species identified by
+sequencing). Two changes:
+1. Regression set (tests/regression/cases.json, src/gtra/regression.py): 20 entity and 11 facts snippets, written
+   for GTRA (no text copied from the papers), each modelled on an audit case with the answer a correct extraction
+   must give. Notebook 11/12 cell 5b runs them (small cached calls); the pilot run cell refuses to start while a
+   check fails unless RUN_DESPITE_FAILED_REGRESSION is set. Offline tests check the scorer.
+2. Entities v7 ("label, don't exclude"): every organism named in Methods and Results comes back with a role
+   (detected, tested_negative, studied, reference, lab_tool, background, unclear) and an exact quote of <= 25
+   words. The code decides: INCLUDE_ROLES = detected, tested_negative, studied, unclear (unclear kept and flagged).
+   The others are stored in detail.organism_roles, so a wrong exclusion is visible and reversible without a rerun.
+   Cell 7d: roles per field, quote really in the text, name in its quote, most frequent left-out names, and
+   organism_roles_review.xlsx (left-out and unclear items of 40 papers, column correct). Answers of v6 and earlier
+   carry no roles and keep all items ('unlabelled'). Not run yet.
