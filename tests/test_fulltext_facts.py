@@ -146,3 +146,17 @@ def test_repair_denominators():
     p = X.tables({"W1": o})["prevalence"].set_index("pathogen")
     assert p.loc["B. afzelii", "n_tested"] == 370 and p.loc["B. afzelii", "of_positive"] == 76 and p.loc["B. afzelii", "denominator_repaired"]
     assert p.loc["Rickettsia helvetica", "n_tested"] == 76 and not p.loc["Rickettsia helvetica", "denominator_repaired"]
+
+
+def test_of_positive_repaired_in_answers():
+    from gtra import fulltext_facts as X
+    b = dict(tested_organism="Ixodes ricinus", place="", period="")
+    o = {"prevalence": [dict(b, pathogen="Borrelia burgdorferi s.l.", n_tested=512, n_positive=67, level="total"),
+                        dict(b, pathogen="B. afzelii", n_tested=67, n_positive=41, of_positive=67),
+                        dict(b, pathogen="Rickettsia helvetica", n_tested=67, n_positive=5)]}
+    p = {r["pathogen"]: r for r in X.validate_facts(o)["prevalence"]}
+    assert (p["B. afzelii"]["n_tested"], p["B. afzelii"]["of_positive"]) == (512, 67)
+    assert p["Rickettsia helvetica"]["n_tested"] == 67          # other genus: untouched
+    o["prevalence"][1].pop("of_positive")
+    p = {r["pathogen"]: r for r in X.validate_facts(o)["prevalence"]}
+    assert (p["B. afzelii"]["n_tested"], p["B. afzelii"]["of_positive"]) == (512, 67)

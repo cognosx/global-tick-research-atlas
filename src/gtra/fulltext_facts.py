@@ -575,6 +575,7 @@ def validate_facts(o: dict) -> dict | None:
                 and _enum(p.get("life_stage"), STAGES, "") in ("female", "male") else {}),
              "evidence": G.S(p.get("evidence")).strip()}
         prev.append(r)
+    prev = _fix_of_positive(prev)
     lab = [{"step": _enum(x.get("step"), LAB_STEPS, "other"), "country": _iso3(x.get("country")),
             "institution": G.S(x.get("institution")).strip(),
             "provider": provider_type(x.get("institution"), x.get("provider")), "evidence": G.S(x.get("evidence")).strip()}
@@ -669,13 +670,34 @@ def _same_genus(a: str, b: str) -> bool:
     return long_.startswith(short)
 
 
+def _fix_of_positive(prev: list[dict]) -> list[dict]:
+    """Answer-level version of _repair_denominators (also runs in the regression): a species typed within a broader
+    group must not keep the group's positives as its n_tested. If n_tested equals of_positive, or equals the
+    n_positive of a broader record of the same genus and context, n_tested becomes that record's n_tested (or null
+    when none is found) and the positives go to of_positive."""
+    ctx = ("tested_organism", "setting", "life_stage", "place", "period")
+    broad = [b for b in prev if _BROAD.search(b["pathogen"]) and b["n_tested"] is not None and b["n_positive"] is not None]
+    for r in prev:
+        r.setdefault("denominator_repaired", False)
+        if r in broad or r["n_tested"] is None:
+            continue
+        cands = [b for b in broad if _same_genus(b["pathogen"], r["pathogen"]) and all(b[k] == r[k] for k in ctx)
+                 and b["n_tested"] > r["n_tested"]]
+        hit = next((b for b in cands if b["n_positive"] == (r["of_positive"] or r["n_tested"])), None)
+        if r["of_positive"] is not None and r["n_tested"] == r["of_positive"]:
+            r["n_tested"], r["denominator_repaired"] = (hit["n_tested"] if hit else None), True
+        elif r["of_positive"] is None and hit and (r["n_positive"] or 0) <= r["n_tested"]:
+            r["of_positive"], r["n_tested"], r["denominator_repaired"] = r["n_tested"], hit["n_tested"], True
+    return prev
+
+
 def _repair_denominators(p: pd.DataFrame) -> pd.DataFrame:
     """A species typed within a broader group often gets the group's POSITIVES as its n_tested ("B. afzelii 43 of
     76", 76 = Borrelia s.l. positives of 370 ticks). When n_tested equals the n_positive of a broader record of the
     same genus, paper, setting, stage, place, period and split, n_tested becomes that record's n_tested and the
     old value goes to of_positive. Repaired rows: denominator_repaired = True."""
     p = p.copy()
-    p["denominator_repaired"] = False
+    p["denominator_repaired"] = p["denominator_repaired"].fillna(False).astype(bool) if "denominator_repaired" in p else False
     if "of_positive" not in p:
         p["of_positive"] = None
     keys = [c for c in ("oa_id", "setting", "life_stage", "place", "period", "split_by", "tested_organism") if c in p]

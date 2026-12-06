@@ -769,3 +769,11 @@ answers, add_source() takes it from the tested organism text; otherwise the netw
 that tick from one host group only (basis same_paper, kept apart as a weaker link). Pilot (v4, 200 papers): 962
 tick-host, 1,160 pathogen-tick, 323 pathogen-tick-host (320 same_paper, 3 stated), 292 pathogen-host links; cats
 found with ticks in 4 papers, never screened; Hyalomma truncatum and R. appendiculatus collected, never tested.
+
+## 2026-12-06 · Facts v5 regression: of_positive repaired in the answers too
+Facts v5 regression gave 24/25: in F03 the model kept the 67 Borrelia positives as the n_tested of *B. afzelii*.
+The table-level repair (`_repair_denominators`) already fixed this in the pilot tables, but the regression scores the
+answers. `validate_facts` now runs the same rule (`_fix_of_positive`): if n_tested equals of_positive, or equals the
+positives of a broader record of the same genus and context, n_tested takes that record's n_tested (null if none)
+and the positives go to of_positive. Changed rows are flagged `denominator_repaired`. No prompt change, no new cost:
+cached answers are re-validated.
