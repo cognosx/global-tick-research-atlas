@@ -347,7 +347,7 @@ def test_fulltext_v4_rules():
     o = F.validate_ft({"pathogens": ["Rickettsia", "uncultured bacterium 7", "OTU 12", "plastid clone"],
                        "study_design": "field_survey"})
     assert o["pathogens"] == ["Rickettsia"]
-    assert "Escherichia coli DH5a" in F.FT_PROMPT_V6 and "E. coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v7")
+    assert "Escherichia coli DH5a" in F.FT_PROMPT_V6 and "E. coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v8")
 
 
 def test_fulltext_review_flag(tmp_path):
@@ -405,3 +405,14 @@ def test_v7_roles_split_and_quotes():
     assert q.loc["Ixodes ricinus", "name_in_text"]                  # abbreviated in the text
     s = F.role_summary(F.quote_check(R, {"W1": text}))
     assert s.loc[("pathogens", "detected"), "items"] == 1
+
+
+def test_specificity_panel_is_lab_tool():
+    import gtra.fulltext_extract as F
+    v = F.validate_ft({"study_design": "method_development", "pathogens": [
+        {"as_written": "Babesia gibsoni", "role": "detected", "quote": "detected B. gibsoni in 22 of 180"},
+        {"as_written": "Babesia canis", "role": "tested_negative",
+         "quote": "Specificity was tested with DNA of Babesia canis"},
+        {"as_written": "Anaplasma platys", "role": "tested_negative", "quote": "no dog was positive for A. platys"}]})
+    assert v["pathogens"] == ["Babesia gibsoni", "Anaplasma platys"]
+    assert {r["as_written"]: r["role"] for r in v["detail"]["organism_roles"]}["Babesia canis"] == "lab_tool"

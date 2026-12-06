@@ -66,7 +66,8 @@ FT_PROMPT_V6 = E.ENTITY_PROMPT_V11 + FT_NOTE_V6
 
 # v7: label, don't exclude. Every organism the text names gets a ROLE and a short QUOTE; the code decides which
 # roles count as findings (INCLUDE_ROLES), and keeps the others in detail.excluded_organisms for audit.
-FT_VERSION = "gtra-entities-ft-pilot-v7"
+FT_VERSION = "gtra-entities-ft-pilot-v8"            # v8 = v7 + specificity panels are lab_tool, not tested_negative
+# v7 (regression 2026-12-06): 50/53 checks; specificity-panel species labelled as findings (case E06)
 ROLES = ["detected", "tested_negative", "studied", "reference", "lab_tool", "background", "unclear"]
 INCLUDE_ROLES = {"detected", "tested_negative", "studied", "unclear"}     # unclear is kept and flagged for review
 ROLE_FIELDS = ("tick_mentions", "pathogens", "other_organisms")
@@ -86,7 +87,9 @@ Methods and Results name, and add to each item two keys:
                   identified by sequencing of the study's own samples, even if worded as a comparison ("our
                   sequences were 100% identical to R. raoultii" -> R. raoultii detected; "R. helvetica sequences
                   from two females" -> detected). For ticks: collected, identified or examined by this study.
-  tested_negative this study looked for it in its own samples and did not find it.
+  tested_negative this study looked for it in its own field, clinical or experimental samples and did not find it.
+                  NOT for organisms of a specificity or cross-reactivity panel that a test did not amplify: those
+                  are lab_tool.
   studied         the study works with it without a field detection: experimental infection, transmission or
                   vector-competence work, a lab colony, an antigen or vaccine source, a cell line's organism, a
                   model. For ticks: reared, treated, used in a bioassay or experiment.
@@ -228,6 +231,9 @@ _ROLE_ALIASES = {"positive": "detected", "found": "detected", "identified": "det
                  "cited": "background", "literature": "background", "experimental": "studied", "unknown": "unclear"}
 
 
+_PANEL = re.compile(r"specificit|cross[- ]?reactiv|exclusivity|non[- ]?target|panel of", re.I)
+
+
 def _role(x) -> str:
     r = re.sub(r"[\s\-]+", "_", G.S(x).strip().lower())
     r = _ROLE_ALIASES.get(r, r)
@@ -251,6 +257,8 @@ def split_roles(o: dict, include=INCLUDE_ROLES) -> tuple[dict, list[dict]]:
             if not name:
                 continue
             role = _role(d.get("role"))
+            if role in ("tested_negative", "detected", "unclear") and _PANEL.search(G.S(d.get("quote"))):
+                role = "lab_tool"                    # a specificity / cross-reactivity panel, whatever the label
             inc = role in include or role == ""
             rows.append({"field": f, "as_written": name, "en": G.S(d.get("en")).strip(), "role": role or "unlabelled",
                          "quote": G.S(d.get("quote")).strip(), "included": inc})

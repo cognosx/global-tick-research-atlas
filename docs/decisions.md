@@ -629,3 +629,9 @@ sequencing). Two changes:
    Cell 7d: roles per field, quote really in the text, name in its quote, most frequent left-out names, and
    organism_roles_review.xlsx (left-out and unclear items of 40 papers, column correct). Answers of v6 and earlier
    carry no roles and keep all items ('unlabelled'). Not run yet.
+
+## 2026-12-06 · Entities v7 regression: 50/53 checks, 19/20 cases -> v8
+Only E06 failed: the species of a specificity panel ("none was amplified") were kept as findings, most likely
+labelled tested_negative. v8: the prompt says tested_negative is only for the study's own samples and panel
+organisms are lab_tool; and the code relabels any detected / tested_negative / unclear item whose quote speaks of
+specificity, cross-reactivity, exclusivity, non-target or a panel as lab_tool (kept in organism_roles).
