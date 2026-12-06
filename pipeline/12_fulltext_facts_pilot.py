@@ -59,6 +59,7 @@ OUT_X  = OUT_E / "fulltext_facts";  OUT_X.mkdir(parents=True, exist_ok=True)
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 INCLUDE_TABLES = True                                   # prevalence is often only in tables
+FACTS_VERSION = X.FACTS_VERSION          # newest prompt; "gtra-facts-ft-pilot-v2" = reuse the last pilot answers (no cost)
 PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost
 
 # %%
@@ -109,7 +110,7 @@ print(f"{len(S)} papers | characters per paper (with tables): median {int(n.medi
 
 # %%
 # 5 · Estimate before paying
-done = LL.cached_answers(S, X.FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
+done = LL.cached_answers(S, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
 todo = S[~S.oa_id.isin(done)]
 per_call = [len(X.FACTS_PROMPT) + len(X.message_facts([r])) for r in todo.to_dict("records")]
 tok_in, tok_out = sum(per_call) / 4, len(todo) * 8000 / 4
@@ -123,9 +124,10 @@ if PRICE_IN and PRICE_OUT:
 RUN_LLM = False
 LL.WORKERS = 8
 if RUN_LLM:
-    LL.extract(S, X.FACTS_PROMPT, X.message_facts, X.validate_facts, X.FACTS_VERSION, cache_dir=LLM_CACHE,
+    assert FACTS_VERSION == X.FACTS_VERSION, "RUN_LLM uses the newest prompt: set FACTS_VERSION = X.FACTS_VERSION in cell 2"
+    LL.extract(S, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=1)
-ANS = LL.cached_answers(S, X.FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
+ANS = LL.cached_answers(S, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
 print(f"facts answers: {len(ANS)} of {len(S)}")
 
 # %%
@@ -133,6 +135,7 @@ print(f"facts answers: {len(ANS)} of {len(S)}")
 assert ANS, "No answers yet: set RUN_LLM = True in cell 6 and run it."
 T = X.tables(ANS, S)
 ENT = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"] or \
+      LL.cached_answers(S, "gtra-entities-ft-pilot-v4", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]       # full-text entities if run, else abstract
 REV_IDS = {w for w in S.oa_id if F.is_review(ENT.get(w))}
 print(f"reviews (study design review_synthesis), kept in the tables but left out of the summaries: {len(REV_IDS)}")

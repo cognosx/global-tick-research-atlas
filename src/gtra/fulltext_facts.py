@@ -368,7 +368,7 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v2"            # v2: setting, denominators, infestation, provider type
+FACTS_VERSION = "gtra-facts-ft-pilot-v3"            # v3: collected vs tested counts, no sums, key names
 COLLECTION = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
               "environment_other", "lab_colony", "museum_collection", "not_stated", "other"]
 IDENTIFICATION = ["morphology", "molecular", "morphology_and_molecular", "not_stated"]
@@ -396,10 +396,17 @@ Return ONLY a JSON array, one object per record, same order, with keys:
 - i: record number.
 - sampling: {{
     "collection_methods": list from {COLLECTION};
-    "n_sites": integer or null; "n_ticks_collected": integer or null; "n_hosts_examined": integer or null;
+    "n_sites": integer or null; "n_ticks_collected": integer or null (ticks COLLECTED in total);
+    "n_ticks_tested": integer or null (ticks TESTED in the lab, often a subset: "1,054 ticks were removed ... 167 were
+    chosen for this study" -> collected 1054, tested 167); "n_hosts_examined": integer or null;
     "n_people": integer or null (people sampled or surveyed);
+    "counts_as_written": list of the count phrases as written ("369 bird-feeding I. ricinus", "2,918 ticks in 2020"),
+    each <= 12 words, when the paper gives counts per year, site, host group or species instead of one total;
     "duration": sampling duration or dates as written, or "";
-    "identification": one of {IDENTIFICATION}; "identification_key": key or reference used, as written, or "" }}
+    "identification": one of {IDENTIFICATION}; "identification_key": the key, author or guide named (e.g. "Walker et
+    al. 2003", "Estrada-Peña"), never a citation number like "[23]"; "" if only a number is given }}
+  Copy every number as written: never add up sub-counts (if the paper gives 153 + 89 + 100 + 93 and no total, leave
+  n_ticks_collected null and list the parts in counts_as_written); a number only in a table is fine.
 - prevalence: list, one record per pathogen x tested organism, split by life stage, place or period ONLY when the
   paper reports them separately (also give the overall total as a record with level "total" when reported). Keys:
   "setting" from {SETTINGS} (field = ticks / hosts / people sampled in the field; experimental = lab infection,
@@ -520,10 +527,13 @@ def validate_facts(o: dict) -> dict | None:
     sp = o.get("sampling") if isinstance(o.get("sampling"), dict) else {}
     sampling = {"collection_methods": sorted({_enum(m, COLLECTION, "other") for m in _list(sp.get("collection_methods"))}),
                 "n_sites": _int(sp.get("n_sites")), "n_ticks_collected": _int(sp.get("n_ticks_collected")),
+                "n_ticks_tested": _int(sp.get("n_ticks_tested")),
+                "counts_as_written": [G.S(x).strip() for x in _list(sp.get("counts_as_written")) if G.S(x).strip()],
                 "n_hosts_examined": _int(sp.get("n_hosts_examined")), "n_people": _int(sp.get("n_people")),
                 "duration": G.S(sp.get("duration")).strip(),
                 "identification": _enum(sp.get("identification"), IDENTIFICATION, "not_stated"),
-                "identification_key": G.S(sp.get("identification_key")).strip()}
+                "identification_key": "" if re.fullmatch(r"[\[\(]?[\d\s,;\-–]+[\]\)]?", G.S(sp.get("identification_key")).strip())
+                else G.S(sp.get("identification_key")).strip()}
     prev = []
     for p in _list(o.get("prevalence")):
         if not isinstance(p, dict) or not G.S(p.get("pathogen")).strip():
@@ -571,6 +581,7 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
     for w, o in answers.items():
         sp = dict(o.get("sampling") or {})
         sp["collection_methods"] = "; ".join(sp.get("collection_methods") or [])
+        sp["counts_as_written"] = " | ".join(sp.get("counts_as_written") or [])
         t["sampling"].append({"oa_id": w, "parser": par.get(w, ""), **sp,
                               "citizen_science": o.get("citizen_science", False),
                               "collections": "; ".join(o.get("collections") or [])})

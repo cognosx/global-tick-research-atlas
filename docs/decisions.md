@@ -554,3 +554,23 @@ prevalence_calc_pct (n_positive / n_tested) for analysis; prevalence_pct is kept
 Notebook 11 (clean-up now before the comparison): places grounding 89.5%, pathogens 94%, period 99%.
 Changes: "Ixodida"-type group words no longer count as gained tick items; place grounding accepts a place
 whose every word is in the text ("Santa Maria, Rio Grande do Sul"). Module-only change: notebooks unchanged.
+
+## 2026-12-05 · Deep audit: outputs vs the papers' text (coverage and truth), 200-paper sample
+Reference built from the text itself (abstract + Methods + Results): tick and pathogen binomials (abbreviations
+resolved only when one genus has that initial), positivity statements, stated tick totals; every miss read in
+context. Results:
+- Tick species: raw recall 81%, but all ~55 candidate misses read were correct exclusions (reference sequences,
+  BLAST hits, cited studies, comparison species, rejected synonyms, a reference list leaking into Results).
+  Effective recall of the study's own species ~100% in this sample.
+- Pathogens: raw recall 61%; misses read were positive controls, specificity panels, background lists, cited
+  studies, the paper's own misspellings extracted under the right name. No real miss found in the cases read.
+- Prevalence coverage: 32/38 papers with positivity statements have records; the 6 others are infestation papers
+  (captured in the infestation table), one review, two lab experiments. Numbers grounded 99.6% (earlier check).
+- Sampling numbers: weakest. Ticks collected vs tested mixed ("1,054 removed ... 167 chosen" -> 167), sub-counts
+  summed by the model (435 = 153+89+100+93), totals per year / in tables missed (8/49).
+- Strains 77% literally in Methods/Results (rest in tables); lab institutions 93%; control agents 96%.
+- identification_key often a citation number ("[33]").
+- Text: PDF word breaks ("vari egatum"); reference list inside Results in 2/200 (PyMuPDF, Russian papers).
+Changes: facts v3 (n_ticks_collected vs n_ticks_tested, counts_as_written, never sum, key names not citation
+numbers); entities v5 (diseases only as written, no order/family names for "ticks"). Notebooks 11/12: version
+setting in cell 2 (reuse the last pilot answers for free, or run the new prompt).

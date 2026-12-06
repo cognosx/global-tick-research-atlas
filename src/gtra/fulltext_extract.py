@@ -24,7 +24,7 @@ import pandas as pd
 from . import entities as E
 from . import screen_llm as G
 
-FT_VERSION = "gtra-entities-ft-pilot-v4"           # v4: + rules for lab-tool organisms, OTU lists, 'other'
+FT_VERSION = "gtra-entities-ft-pilot-v5"           # v5: + diseases only as written, no order names for "ticks"
 FT_NOTE = """
 
 FULL TEXT. After the abstract, each record carries the full METHODS and RESULTS sections of the article, in reading
@@ -49,6 +49,9 @@ List a pathogen only if this study looked for it or detected it in its own ticks
 Microbiome studies: list the taxa the study reports by name (genus or species) as other_organisms (or pathogens if
 known pathogens); never list sequence or clone labels (e.g. "uncultured bacterium 7", "OTU 12", "clone A3").
 Use 'other' (lab techniques, drivers, outcomes) only when no listed category fits; never 'other > other'.
+Diseases: list only disease names WRITTEN in the text; do not derive one from a pathogen name (Babesia detected
+does not mean "babesiosis" unless the text says so). Ticks: when the text only says "ticks", do not add an order or
+family name (Ixodida, Ixodidae) as a tick mention.
 """
 FT_PROMPT = E.ENTITY_PROMPT_V11 + FT_NOTE
 

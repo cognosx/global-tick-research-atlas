@@ -113,3 +113,13 @@ def test_grounding():
     c = pd.DataFrame({"oa_id": ["W1"], "field": ["tick_mentions"], "gained": [["ixodes ricinus", "hyalomma marginatum"]]})
     r = F.grounding(c, {"W1": "We collected I. ricinus."}, fields=("tick_mentions",))
     assert r.loc["tick_mentions", "in_text"] == 1
+
+
+def test_facts_v3_sampling():
+    o = X.validate_facts({"sampling": {"n_ticks_collected": "1,054", "n_ticks_tested": 167,
+                                       "counts_as_written": ["369 bird-feeding I. ricinus", ""], "identification_key": "[23, 24]"}})
+    sp = o["sampling"]
+    assert sp["n_ticks_collected"] == 1054 and sp["n_ticks_tested"] == 167 and sp["identification_key"] == ""
+    assert sp["counts_as_written"] == ["369 bird-feeding I. ricinus"]
+    assert X.validate_facts({"sampling": {"identification_key": "Walker et al. 2003"}})["sampling"]["identification_key"] == "Walker et al. 2003"
+    assert "never add up sub-counts" in X.FACTS_PROMPT and X.FACTS_VERSION.endswith("v3")

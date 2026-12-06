@@ -55,6 +55,7 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 N_PILOT = 200
+FT_VERSION = F.FT_VERSION          # newest prompt; "gtra-entities-ft-pilot-v4" = reuse the last pilot answers (no cost)
 INCLUDE_TABLES = False                          # True = also send tables (as text) and figure captions
 PRICE_IN, PRICE_OUT = None, None                # <-- $ per 1M input / output tokens, to see the cost in cell 5
 
@@ -104,7 +105,7 @@ print(f"abstract answers already in the cache: {len(abs_ans)} of {len(S)}")
 
 # %%
 # 5 · Estimate before paying (one paper per call; ≈ 4 characters per token)
-done = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
+done = LL.cached_answers(S, FT_VERSION, LLM_CACHE)["gpt_6_luna"]
 todo = S[~S.oa_id.isin(done)]
 per_call = [len(F.FT_PROMPT) + len(F.message_ft([r])) for r in todo.to_dict("records")]
 tok_in, tok_out = sum(per_call) / 4, len(todo) * 6000 / 4
@@ -120,9 +121,10 @@ else:
 RUN_LLM = False
 LL.WORKERS = 8
 if RUN_LLM:
-    LL.extract(S, F.FT_PROMPT, F.message_ft, F.validate_ft, F.FT_VERSION, cache_dir=LLM_CACHE,
+    assert FT_VERSION == F.FT_VERSION, "RUN_LLM uses the newest prompt: set FT_VERSION = F.FT_VERSION in cell 2"
+    LL.extract(S, F.FT_PROMPT, F.message_ft, F.validate_ft, FT_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=1)
-ft_ans = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
+ft_ans = LL.cached_answers(S, FT_VERSION, LLM_CACHE)["gpt_6_luna"]
 print(f"full-text answers: {len(ft_ans)} of {len(S)}")
 
 # %%
@@ -153,7 +155,7 @@ TOOLS = r"escherichia coli|pichia|m13|candida albicans|micrococcus|staphylococcu
 old = LL.cached_answers(S, "gtra-entities-ft-pilot-v3", LLM_CACHE)["gpt_6_luna"]
 import re
 rows = []
-for name, ans in (("v3 (earlier pilot)", old), (F.FT_VERSION, ft_ans)):
+for name, ans in (("v3 (earlier pilot)", old), (FT_VERSION, ft_ans)):
     its = [i for o in ans.values() for f in ("pathogens", "other_organisms") for i in F._items(o, f)]
     rows.append({"run": name, "papers": len(ans), "pathogen + organism items": len(its),
                  "lab-tool / label items": sum(bool(re.search(TOOLS, i)) for i in its),
