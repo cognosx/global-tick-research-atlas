@@ -31,7 +31,7 @@ import os, sys, json, importlib
 if not os.path.exists('/content/gtra'):
     !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
 else:
-    !git -C /content/gtra pull -q
+    !git -C /content/gtra fetch -q && git -C /content/gtra reset -q --hard origin/main   # read-only copy: always = GitHub
 sys.path.insert(0, '/content/gtra/src')
 from gtra.secrets import load_keys
 KEYS = load_keys()
