@@ -134,8 +134,8 @@ import gtra.taxa_lexicon as TX
 lex = TX.load_or_build(PRE / "lexicon" / "taxa_lexicon.parquet", "/content/ncbi_taxdump")
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL] if ADD_LOCAL.exists() else None)
-CMP = F.compare(abs_ans, ft_ans, S, resolver=resolver)
 ft_ans = {w: F.clean(o) for w, o in ft_ans.items()}     # no institutions as places, no ticks among pathogens
+CMP = F.compare(abs_ans, ft_ans, S, resolver=resolver)
 REV_IDS = {w for w in ft_ans if F.is_review(abs_ans.get(w), ft_ans.get(w))}    # study design = review_synthesis
 CMP["study"] = ~CMP.oa_id.isin(REV_IDS)
 CMP.to_parquet(OUT_FT / "comparison.parquet", index=False)
