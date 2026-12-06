@@ -244,3 +244,30 @@ def test_occurrence_resolver():
     d = pd.DataFrame({"oa_id": ["W", "W"], "species": ["I. ricinus", "Hy. dromeddari"]})
     out = O.scientific_names(d, {"W": "Ixodes ricinus Hyalomma"}, resolver=T.Resolver(LEX))
     assert out.values[:, -2:].tolist() == [["Ixodes ricinus", "NCBI:txid34613"], ["Hyalomma dromeddari", ""]]
+
+
+class _FakeResolver:
+    SPECIES = {"Hyalomma dromedarii": 34627, "Haemaphysalis sulcata": 1, "Rhipicephalus decoloratus": 2,
+               "Ixodes ricinus": 34613, "Hyalomma marginatum": 3}
+    GENERA = {"Hyalomma": 34625, "Haemaphysalis": 34622, "Rhipicephalus": 34630, "Ixodes": 6944}
+
+    def resolve_name(self, n):
+        if n in self.SPECIES:
+            return [{"facet": "tick_taxa", "name": n, "taxid": self.SPECIES[n], "level": "species", "rank": "species"}]
+        if n.startswith("Hyalomma marginatum"):
+            return [{"facet": "tick_taxa", "name": "Hyalomma marginatum", "taxid": 3, "level": "species", "rank": "species"}]
+        g = n.split()[0]
+        return [{"facet": "tick_taxa", "name": g, "taxid": self.GENERA[g], "level": "genus", "rank": "genus"}] if g in self.GENERA else []
+
+
+def test_resolve_never_falls_back_to_genus():
+    import gtra.fulltext_occurrence as O
+    r, pool = _FakeResolver(), ["Hyalomma dromedarii", "Rhipicephalus decoloratus"]
+    assert O.resolve("Hyalomma dromeddari", r, pool) == ("Hyalomma dromedarii", "NCBI:txid34627")
+    assert O.resolve("Rhipicephalus decolaratus", r, pool) == ("Rhipicephalus decoloratus", "NCBI:txid2")
+    assert O.resolve("H. sulcata", r, pool) == ("Haemaphysalis sulcata", "NCBI:txid1")
+    assert O.resolve("Haemaphysalis longinus", r, pool) == ("Haemaphysalis longinus", "")       # no genus fallback
+    assert O.resolve("Hyalomma spp.", r, pool) == ("Hyalomma", "NCBI:txid34625")              # genus asked: genus
+    assert O.resolve("Hyalomma marginatum marginatum", r, pool)[1] == "NCBI:txid3"
+    assert O.resolve("Hyalomma m. marginatum", r, pool)[1] == "NCBI:txid3"
+    assert O.resolve("H. m. marginatum", r, pool)[1] == "NCBI:txid3"

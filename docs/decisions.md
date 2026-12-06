@@ -708,3 +708,10 @@ sheet. Notebook 13: regression of all three prompts (cell 4b), estimate per prom
 cell 6 (same inputs as facts: Methods + Results + tables), cell 9b: table, checks, names expanded and resolved to
 NCBI tick taxa with the cell-8 resolver (taxonID "NCBI:txid..."; non-tick matches are not taken), Darwin Core public /
 private (field studies only), list of names without an NCBI tick taxon (spelling to check).
+Notebook 13 cell 9b (200 cached papers): "NCBI taxon 99.9%" was inflated: the resolver fell back to the genus for
+species names it did not know, so 56 species-level records became a bare genus (Hy. dromeddari, Hy. trunctaum,
+Rh. decolaratus, Argas persieus -> genus; 12 x H. m. marginatum -> Hyalomma; H. sulcata -> Hyalomma, wrong genus).
+resolve(): a species name is never resolved to its genus; an ambiguous abbreviation is tried with every tick genus of
+that initial and kept only if exactly one is a known species (H. sulcata -> Haemaphysalis sulcata); "Genus x.
+epithet" is read as a subspecies; a misspelt epithet is matched to the closest species of the same genus in the corpus
+(>= 0.85); otherwise the name stays as written with no taxonID and appears in the "not matched" list.

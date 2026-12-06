@@ -364,11 +364,78 @@ def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, know
     d["scientificName"] = d.scientificName.map(corpus)
     d["taxonID"] = ""
     if resolver is not None:
-        cache = {}
-        for i, n in d.scientificName.items():
-            if n not in cache:
-                hit = [h for h in resolver.resolve_name(n) if h.get("facet") in ("tick_taxa", "ticks", "tick")]
-                cache[n] = (hit[0].get("name") or n, f"NCBI:txid{hit[0]['taxid']}" if hit[0].get("taxid") else "") \
-                    if hit else (n, "")                   # only a tick match is taken; otherwise the expanded name stays
-            d.loc[i, "scientificName"], d.loc[i, "taxonID"] = cache[n]
+        d["scientificName"], d["taxonID"] = zip(*[resolve(n, resolver, pool) for n, pool in
+                                                  zip(d.scientificName, [_pool(d, known)] * len(d))]) if len(d) else ([], [])
     return d
+
+
+_NOT_EPITHET = {"sp", "spp", "spec", "species", "group", "complex", "near", "cf", "aff", "larvae", "nymphs", "s", "l", "sl",
+                "sensu", "lato", "stricto"}
+
+
+def _epithets(n: str) -> list[str]:
+    rest = G.S(n).strip().split(" ", 1)[1].lower() if " " in G.S(n).strip() else ""
+    return [x for x in re.findall(r"[a-z]+", rest) if x not in _NOT_EPITHET and len(x) >= 3]
+
+
+def _wants_species(n: str) -> bool:
+    return bool(_epithets(n))
+
+
+def _pool(d: pd.DataFrame, known: dict) -> list[str]:
+    return sorted({G.S(n) for n in d.scientificName} | {G.S(k) for v in (known or {}).values() for k in v})
+
+
+_RES_CACHE: dict = {}
+
+
+def _species_hit(name: str, resolver):
+    key = (id(resolver), name)
+    if key not in _RES_CACHE:
+        hits = [h for h in resolver.resolve_name(name) if h.get("facet") in ("tick_taxa", "ticks", "tick")]
+        _RES_CACHE[key] = hits[0] if hits else None
+    return _RES_CACHE[key]
+
+
+def _is_species_level(h) -> bool:
+    return bool(h) and (G.S(h.get("level")) in ("species", "subspecies", "complex") or
+                        G.S(h.get("rank")) in ("species", "subspecies", "species group", "species subgroup"))
+
+
+def resolve(name: str, resolver, pool: list[str] | None = None) -> tuple[str, str]:
+    """Accepted name and NCBI taxonID for one occurrence name. A species name is never resolved to its genus: an
+    ambiguous abbreviation ('H. sulcata') is tried with every tick genus of that initial and kept only if exactly
+    one is a known species (Haemaphysalis sulcata); a misspelt epithet ('Hyalomma dromeddari', 'Rh. decolaratus') is
+    matched to the closest known species of the same genus (similarity >= 0.85) among `pool` (names of the corpus).
+    Otherwise the name stays as written with no taxonID, to be checked by hand."""
+    import difflib
+    n = G.S(name).strip()
+    fmt = lambda h, fallback: (h.get("name") or fallback, f"NCBI:txid{h['taxid']}" if h.get("taxid") else "")
+    m = re.match(r"^([A-Z][a-z]{0,3})\.\s*(.+)$", n)
+    if m:                                                    # still abbreviated: try each genus of that initial
+        tries = [f"{g.capitalize()} {m.group(2)}" for g in TICK_GENERA if g.startswith(m.group(1).lower())]
+        ok = {r for r in (resolve(t, resolver, pool) for t in tries) if r[1]}
+        return ok.pop() if len(ok) == 1 else (n, "")
+    sub = re.match(r"^([A-Z][a-z]+)\s+[a-z]\.\s*([a-z]{3,})$", n)          # Hyalomma m. marginatum
+    if sub:
+        for t in (f"{sub.group(1)} {sub.group(2)} {sub.group(2)}", f"{sub.group(1)} {sub.group(2)}"):
+            h = _species_hit(t, resolver)
+            if _is_species_level(h):
+                return fmt(h, t)
+    h = _species_hit(n, resolver)
+    if not _wants_species(n):
+        return fmt(h, n) if h else (n, "")
+    if _is_species_level(h):
+        return fmt(h, n)
+    g, ep = n.split()[0].lower(), _epithets(n)[0]
+    cands = {}
+    for p in pool or []:
+        w = G.S(p).strip().split()
+        if len(w) >= 2 and w[0].lower() == g and w[1].lower() != ep and re.fullmatch(r"[a-z]+", w[1].lower()):
+            cands[w[1].lower()] = f"{w[0].capitalize()} {w[1].lower()}"
+    close = difflib.get_close_matches(ep, list(cands), n=1, cutoff=0.85)
+    if close:
+        h2 = _species_hit(cands[close[0]], resolver)
+        if _is_species_level(h2):
+            return fmt(h2, cands[close[0]])
+    return n, ""
