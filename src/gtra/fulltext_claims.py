@@ -269,11 +269,15 @@ def checks(t: pd.DataFrame, texts: dict) -> pd.DataFrame:
     t["organism_in_evidence"] = [bool(_norm(o).split()) and _norm(o).split()[-1] in _norm(e)
                                  for o, e in zip(t.organism, t.evidence)]
     t["cited_marker"] = t.evidence.map(lambda e: bool(_CITED.search(G.S(e))))
-    t["own_suspect"] = t.own & t.cited_marker
+    own_cue = t.evidence.map(lambda e: bool(_OWN.search(G.S(e))))
+    t["own_suspect"] = t.own & t.cited_marker & ~own_cue      # "previously described in X [29], but this is the first ..." is own
     t["organism_unresolved"] = t.organism.map(lambda o: bool(_GENERIC.match(G.S(o).strip())))
     return t
 
 
+_OWN = re.compile(r"(?i)\b(?:this|the present|our|current) (?:study|work|survey|report|observation|research|investigation|"
+                  r"paper|detection|finding|record)\b|\bwe (?:report|describe|present|found|detected|record|show)|\bherein\b|"
+                  r"\bhere we\b|\bthis is the first\b")
 _GENERIC = re.compile(r"(?i)^(?:it|they|this|these|that|those|the|such)\b(?!\s+[A-Z][a-z]+ [a-z]+)|"
                       r"^(?:ticks?|pathogens?|viruses?|bacteria|species|the disease|disease)$")
 

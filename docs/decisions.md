@@ -818,3 +818,11 @@ the first R. africae in Uganda (OpenAlex confirms R. africae in Uganda in 2013: 
 but the claim itself is narrower). Fixes: v2 prompt (names instead of pronouns; "with" and "qualifier" on first
 records), flag organism_unresolved, earlier check only at country level and with the same tick when "with" is
 given (column earlier_checked). Regression cases C13 (pronoun) and C14 (claim limited to a tick).
+
+## 2026-12-06 · Claims v2 pilot: accepted for the full run
+Regression 16/16 (14 cases). 205 claims from 82 papers; evidence in the text 100%; organism in the evidence 94.6%;
+no pronoun or generic organism left (v1: 9); qualifiers filled ("questing", "established populations"); claims
+limited to a tick carry it in "with". Earlier-paper check now on 15 country-level own first records. The citation
+flag (own_suspect) rose to 14 because v2 quotes longer sentences ("previously described in X [29], but this is the
+first ..."): a citation marker no longer flags a sentence that also says "this study / we report / this is the
+first / herein".
