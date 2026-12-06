@@ -234,3 +234,13 @@ def test_occurrence_known_names():
     assert out.scientificName.tolist() == ["Haemaphysalis punctata", "Hyalomma dromedarii"]
     d2 = pd.DataFrame({"oa_id": ["V", "W"], "species": ["H. dromedarii", "Hyalomma dromedarii"]})
     assert O.scientific_names(d2, {}).scientificName.tolist() == ["Hyalomma dromedarii"] * 2   # corpus-wide
+
+
+def test_occurrence_resolver():
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    import gtra.taxa_lexicon as T
+    from tests.test_taxa_lexicon import LEX
+    d = pd.DataFrame({"oa_id": ["W", "W"], "species": ["I. ricinus", "Hy. dromeddari"]})
+    out = O.scientific_names(d, {"W": "Ixodes ricinus Hyalomma"}, resolver=T.Resolver(LEX))
+    assert out.values[:, -2:].tolist() == [["Ixodes ricinus", "NCBI:txid34613"], ["Hyalomma dromeddari", ""]]

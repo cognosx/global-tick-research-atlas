@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 13 · Full-text extraction, full run: entities (v8) and facts (v4) for every included paper with a full text
+# # 13 · Full-text extraction, full run: entities (v8), facts (v4) and occurrence records (v1) for every included paper with a full text
 # 
 # **What it does.** The prompts tested in notebooks 11 and 12 (four audits against the papers' text, regression set
 # passed) run on every included paper whose full text has Methods or Results sections (notebook 10). Same inputs as in
@@ -11,6 +11,10 @@
 # background are left out of the findings but kept in `organism_roles`); the facts tables and checks of notebook 12;
 # the **union** of pathogens (field prevalence records of the facts answer added to the entity answer when missing,
 # with provenance); then the same dataset builder as notebook 07 (names step, papers, long tables, reference tables).
+# 
+# **Occurrences** (prompt validated in notebook 14): species x place x date x life stage x count per table row, with
+# explicit absences; checks against the text, names expanded and resolved to NCBI taxa, Darwin Core table
+# (MaterialCitation, public without quotes) for distribution models, seasonality and GBIF.
 # 
 # **Outputs** (`fulltext_full/`): `release_ft_v8/public` (no text from the papers) and `release_ft_v8/private`
 # (with evidence quotes), `organism_roles`, `facts_*` tables (public: quotes removed), `union_added.csv`, checks.
@@ -33,8 +37,8 @@ import numpy as np, pandas as pd
 from pathlib import Path
 import gtra.entities as E, gtra.taxa_lexicon as TX, gtra.lookups as L, gtra.llm_label as LL, gtra.screen_llm as G
 import gtra.rescreen as R, gtra.dataset as D
-import gtra.fulltext_extract as F, gtra.fulltext_facts as X, gtra.regression as RG
-for mod in (G, L, E, TX, LL, R, D, F, X, RG): importlib.reload(mod)
+import gtra.fulltext_extract as F, gtra.fulltext_facts as X, gtra.regression as RG, gtra.fulltext_occurrence as O
+for mod in (G, L, E, TX, LL, R, D, F, X, RG, O): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
 
 # %%
@@ -53,9 +57,10 @@ ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v4, as validated in notebooks 11-12
+OCC_VERSION = O.OCC_VERSION                                         # v1, as validated in notebook 14
 TAG = "ft_v8"
 PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost in 5
-print(ENT_VERSION, "|", FACTS_VERSION, "|", OUT)
+print(ENT_VERSION, "|", FACTS_VERSION, "|", OCC_VERSION, "|", OUT)
 
 # %%
 # 3 · Included papers (as notebook 07 cell 3) + author keywords (notebook 07 cell 4)
@@ -100,8 +105,9 @@ TEXTS = dict(zip(SE.oa_id, SE.oa_title.fillna("") + "\n" + SE.abstract.fillna(""
 # 4b · Regression check of both prompts (cached: no cost if notebooks 11 and 12 ran it)
 REG_E = RG.run("entities", cache_dir=LLM_CACHE, call=True)
 REG_X = RG.run("facts", cache_dir=LLM_CACHE, call=True)
-REG_OK = bool(REG_E.passed.all() and REG_X.passed.all())
-display(pd.concat([REG_E, REG_X])[lambda d: ~d.passed])
+REG_O = RG.run("occurrence", cache_dir=LLM_CACHE, call=True)
+REG_OK = bool(REG_E.passed.all() and REG_X.passed.all() and REG_O.passed.all())
+display(pd.concat([REG_E, REG_X, REG_O])[lambda d: ~d.passed])
 
 # %%
 # 5 · Estimate before paying (one paper per call; ≈ 4 characters per token; answers ≈ pilot size)
@@ -111,7 +117,8 @@ def est(S, prompt, msg, version, out_chars):
     tin = (len(prompt) * len(todo) + todo.full_text.str.len().sum() + todo.abstract.str.len().sum()) / 4
     return len(done), len(todo), tin, len(todo) * out_chars / 4
 rows = {"entities": est(SE, F.FT_PROMPT, F.message_ft, ENT_VERSION, 6000),
-        "facts": est(SX, X.FACTS_PROMPT, X.message_facts, FACTS_VERSION, 8000)}
+        "facts": est(SX, X.FACTS_PROMPT, X.message_facts, FACTS_VERSION, 8000),
+        "occurrences": est(SX, O.OCC_PROMPT, O.message_occ, OCC_VERSION, 10000)}
 E5 = pd.DataFrame(rows, index=["answered", "to ask", "input tokens", "output tokens"]).T
 E5["input M"], E5["output M"] = (E5["input tokens"] / 1e6).round(1), (E5["output tokens"] / 1e6).round(1)
 display(E5[["answered", "to ask", "input M", "output M"]])
@@ -119,19 +126,21 @@ if PRICE_IN and PRICE_OUT:
     print(f"≈ ${(E5['input tokens'].sum() * PRICE_IN + E5['output tokens'].sum() * PRICE_OUT) / 1e6:,.0f} for both")
 else:
     print("set PRICE_IN / PRICE_OUT in cell 2 to see the cost")
-print(f"time ≈ {(E5['to ask'].sum()) * 30 / 10 / 3600:,.1f} h at ~30 s per call with 10 calls in parallel")
+print(f"time ≈ {(E5['to ask'].sum()) * 30 / 10 / 3600:,.1f} h for all three at ~30 s per call with 10 calls in parallel")
 
 # %%
-# 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS = True after reading 4b and 5). In chunks; safe to stop and rerun.
-RUN_ENTITIES, RUN_FACTS = False, False
+# 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS / RUN_OCCURRENCES = True after reading 4b and 5). In chunks; safe to
+#     stop and rerun (one prompt per session is easiest).
+RUN_ENTITIES, RUN_FACTS, RUN_OCCURRENCES = False, False, False
 CHUNK = 1000
 LL.WORKERS = 10                                      # more in parallel = faster, if your OpenAI rate limit allows
-if RUN_ENTITIES or RUN_FACTS:
+if RUN_ENTITIES or RUN_FACTS or RUN_OCCURRENCES:
     assert REG_OK, "a regression check fails (cell 4b): fix it before the full run"
 t0 = time.time()
 for name, on, S_, prompt, msg, val, ver in (
         ("entities", RUN_ENTITIES, SE, F.FT_PROMPT, F.message_ft, F.validate_ft, ENT_VERSION),
-        ("facts", RUN_FACTS, SX, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION)):
+        ("facts", RUN_FACTS, SX, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION),
+        ("occurrences", RUN_OCCURRENCES, SX, O.OCC_PROMPT, O.message_occ, O.validate_occ, OCC_VERSION)):
     if not on:
         continue
     for s in range(0, len(S_), CHUNK):
@@ -139,7 +148,9 @@ for name, on, S_, prompt, msg, val, ver in (
         print(f"  {name}: {min(s + CHUNK, len(S_)):,} / {len(S_):,} | {(time.time() - t0) / 60:,.0f} min")
 ENT0 = LL.cached_answers(SE, ENT_VERSION, LLM_CACHE)["gpt_6_luna"]
 ANS = LL.cached_answers(SX, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
-print(f"answers: entities {len(ENT0):,} of {len(SE):,} | facts {len(ANS):,} of {len(SX):,}")
+OANS = {w: O.validate_occ(o) for w, o in LL.cached_answers(SX, OCC_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
+print(f"answers: entities {len(ENT0):,} of {len(SE):,} | facts {len(ANS):,} of {len(SX):,} | "
+      f"occurrences {len(OANS):,} of {len(SX):,}")
 
 # %%
 # 7 · After the LLM (no cost): clean-up and roles (as notebook 11), facts tables and checks (as notebook 12), union
@@ -210,6 +221,28 @@ REL = OUT / f"release_{TAG}"
 D.write_release(REL / "public", A, B, C, v3, public=True, tag=TAG)
 D.write_release(REL / "private", A, D.build_long(v3, public=False), C, v3, public=False, tag=TAG)
 print(f"papers {A.shape} | " + " | ".join(f"{k} {len(v):,}" for k, v in B.items()))
+
+# %%
+# 9b · Occurrence records (as notebook 14): table, checks against the text, names expanded and resolved to NCBI taxa
+#      with the resolver of cell 8, Darwin Core (field studies only; reviews, non-ticks and unidentified set aside)
+XTEXT = dict(zip(SX.oa_id, SX.oa_title.fillna("") + "\n" + SX.abstract.fillna("") + "\n" + SX.kw_author.fillna("") + "\n"
+                 + SX.full_text.fillna("")))
+OCC = O.table(OANS, SX)
+OCC = O.checks(OCC, XTEXT, dict(zip(SX.oa_id, SX.oa_year)))
+OCC["review_paper"] = OCC.oa_id.isin({w for w, o in ENT.items() if F.is_review(o)})
+KNOWN = {w: F._items(o, "tick_mentions") for w, o in ENT.items()}
+OCC = O.scientific_names(OCC, XTEXT, resolver=resolver, known=KNOWN)
+OCC.to_parquet(OUT / "occurrences_checked_private.parquet", index=False)
+display(O.summary(OCC[~OCC.review_paper]))
+FIELD = OCC[~OCC.review_paper]
+DWC = O.to_dwc(FIELD, RS, public=True)
+DWC.to_csv(OUT / f"occurrence_dwc_{TAG}_public.csv", index=False)
+O.to_dwc(FIELD, RS, public=False).to_csv(OUT / f"occurrence_dwc_{TAG}_private.csv", index=False)
+print(f"Darwin Core: {len(DWC):,} records from {DWC.occurrenceID.str.split(':').str[1].nunique():,} papers | "
+      f"NCBI taxon {DWC.taxonID.ne('').mean():.1%} | coordinates {DWC.decimalLatitude.notna().mean():.1%} | "
+      f"eventDate {DWC.eventDate.ne('').mean():.1%} | absences {DWC.occurrenceStatus.eq('absent').sum():,}")
+print("names not matched to an NCBI tick taxon (check spelling):",
+      FIELD[FIELD.taxon_group.eq("tick") & FIELD.taxonID.eq("")].scientificName.value_counts().head(20).to_dict())
 
 # %%
 # 10 · Checks: full text vs the abstract dataset of notebook 07, on the same papers

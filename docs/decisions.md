@@ -701,3 +701,10 @@ scientificName: abbreviations expanded from the full genus written in the same p
 then corpus-wide when the epithet belongs to one genus only; Boophilus as subgenus of Rhipicephalus; genus
 misspellings fixed; still-ambiguous names left as written (218 written names -> 162 in the pilot). Wrong-hemisphere
 coordinates keep the published values as verbatimCoordinates. One paper without answer (W2018256602): rerun cell 6.
+
+## 2026-12-06 · Occurrences added to the full run (notebook 13)
+After the occurrence pilot audit (notebook 14), the user decided to add occurrences now, before filling the review
+sheet. Notebook 13: regression of all three prompts (cell 4b), estimate per prompt (cell 5), RUN_OCCURRENCES in
+cell 6 (same inputs as facts: Methods + Results + tables), cell 9b: table, checks, names expanded and resolved to
+NCBI tick taxa with the cell-8 resolver (taxonID "NCBI:txid..."; non-tick matches are not taken), Darwin Core public /
+private (field studies only), list of names without an NCBI tick taxon (spelling to check).

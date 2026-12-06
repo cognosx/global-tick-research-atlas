@@ -367,7 +367,8 @@ def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, know
         cache = {}
         for i, n in d.scientificName.items():
             if n not in cache:
-                hit = [h for h in resolver.resolve_name(n) if h.get("facet") in ("tick", "ticks", "")] or resolver.resolve_name(n)
-                cache[n] = (hit[0].get("name") or n, str(hit[0].get("taxid") or "")) if hit else (n, "")
+                hit = [h for h in resolver.resolve_name(n) if h.get("facet") in ("tick_taxa", "ticks", "tick")]
+                cache[n] = (hit[0].get("name") or n, f"NCBI:txid{hit[0]['taxid']}" if hit[0].get("taxid") else "") \
+                    if hit else (n, "")                   # only a tick match is taken; otherwise the expanded name stays
             d.loc[i, "scientificName"], d.loc[i, "taxonID"] = cache[n]
     return d
