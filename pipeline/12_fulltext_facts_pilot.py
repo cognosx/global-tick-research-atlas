@@ -152,6 +152,9 @@ ENT = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, "gtra-entities-ft-pilot-v5", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, "gtra-entities-ft-pilot-v4", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]       # full-text entities if run, else abstract
+ENT = {w: F.clean(o) for w, o in ENT.items()}               # same clean-up as notebook 11 cell 7
+if "full_text" in S:
+    ENT = F.reapply_roles(ENT, dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" + S.full_text.fillna(""))))
 REV_IDS = {w for w in S.oa_id if F.is_review(ENT.get(w))}
 print(f"reviews (study design review_synthesis), kept in the tables but left out of the summaries: {len(REV_IDS)}")
 for k, d in T.items():
