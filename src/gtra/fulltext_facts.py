@@ -627,16 +627,29 @@ _SRC_RX = re.compile(r"\b(?:collected |removed |taken |feeding )?(?:from|on|off)
 _QUESTING = re.compile(r"\b(questing|host-seeking|vegetation|flagging|dragging|flagged|dragged|free-living|environment)\b", re.I)
 
 
-def add_source(p: pd.DataFrame) -> pd.DataFrame:
+QUESTING_METHODS = {"flagging", "dragging", "co2_trap", "walking_or_visual", "environment_other", "burrow_nest"}
+
+
+def add_source(p: pd.DataFrame, sampling: pd.DataFrame | None = None) -> pd.DataFrame:
     """source / source_basis of prevalence records: "stated" by the model (v5), else "from_tested_organism"
-    ("ticks from livestock") for tick and arthropod samples. Safe to call twice."""
+    ("ticks from livestock") for tick and arthropod samples. Safe to call twice.
+    sampling (facts sampling table): a "vegetation" source in a paper whose collection methods are known and
+    include no questing method (only ticks from hosts) is a default, not a fact: it is cleared
+    (source_basis "vegetation_unconfirmed"), so the same-paper rule of the network can still apply."""
     p = p.copy()
     if "source" not in p:                             # v4 answers: no source field
         p["source"] = ""
     p["source"] = p.source.fillna("")
     if "source_basis" not in p:
         p["source_basis"] = p.source.map(lambda x: "stated" if G.S(x) else "")
-    der = p.source.eq("") & p.sample_type.isin(["tick", "other_arthropod"])
+    if sampling is not None and len(sampling) and "collection_methods" in sampling:
+        meth = {w: {x.strip() for x in G.S(m).split(";") if x.strip()} for w, m in
+                zip(sampling.oa_id, sampling.collection_methods)}
+        host_only = {w for w, m in meth.items() if m and not m <= {"not_stated", "other"} and not m & QUESTING_METHODS}
+        bad = p.source.eq("vegetation") & p.oa_id.isin(host_only)
+        p.loc[bad, "source"] = ""
+        p.loc[bad, "source_basis"] = "vegetation_unconfirmed"
+    der = p.source.eq("") & p.sample_type.isin(["tick", "other_arthropod"]) & p.source_basis.ne("vegetation_unconfirmed")
     got = p.loc[der, "tested_organism"].map(source_from_text)
     p.loc[der, "source"] = got
     p.loc[der & got.ne(""), "source_basis"] = "from_tested_organism"
@@ -736,7 +749,7 @@ def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
                                   "n_examined": inf.n_tested, "n_infested": inf.n_positive, "evidence": inf.evidence})
             out["infestation"] = pd.concat([out["infestation"], extra], ignore_index=True)
             p = p[~p.index.isin(inf.index)].copy()
-        p = add_source(p)
+        p = add_source(p, out.get("sampling"))
         if "split_by" in p and "life_stage" in p:      # "females / males" is a split by sex, whatever the model said
             p.loc[p.split_by.eq("life_stage") & p.life_stage.isin(["female", "male"]), "split_by"] = "sex"
         key = [c for c in ("oa_id", "setting", "pathogen", "tested_organism", "sample_type", "life_stage", "place", "period",

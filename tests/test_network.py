@@ -40,11 +40,11 @@ def test_names():
 def test_edges_summary_gaps():
     t, occ = _tables()
     e = N.edges(t, occ)
-    assert sorted(e.kind.value_counts().items()) == [("pathogen_host", 1), ("pathogen_tick", 3), ("pathogen_tick_host", 3),
+    assert sorted(e.kind.value_counts().items()) == [("pathogen_host", 1), ("pathogen_tick", 3), ("pathogen_tick_host", 2),
                                                      ("tick_host", 2)]
     pth = e[e.kind == "pathogen_tick_host"].set_index("host")
     assert pth.loc["cattle", "basis"] == "stated" and pth.loc["cattle", "n_positive"] == 9
-    assert pth.loc[N.QUESTING, "host_group"] == "environment"
+    assert N.QUESTING not in pth.index                                       # questing ticks have no host
     assert pth.loc["Capreolus capreolus", "basis"] == "same_paper"          # W2 took its ticks from roe deer only
     assert "experimental" not in e.basis.tolist() and "W3" not in set(e.oa_id)  # lab results are not field links
     s = N.summary(e)
@@ -59,3 +59,28 @@ def test_edges_summary_gaps():
     assert neg.empty or (neg.n_tested > 0).all()
     assert "evidence" not in N.public(e) and N.public(e).ref.str.contains("Table").any()
     assert {"pathogen", "tick", "host"} <= set(N.nodes(e).type) and len(N.graph_edges(s)) > 0
+
+
+def test_host_names_and_groups():
+    from gtra import network as N
+    assert N.host_name("Bos") == ("Bos", "cattle")
+    assert N.host_name("Ovis aries") == ("Ovis aries", "small_ruminants")
+    assert N.host_name("cães") == ("cães", "dogs")
+    assert N.host_name("buffaloes") == ("buffalo", "cattle")
+    assert N.host_name("dogs") == ("dog", "dogs")
+    assert N.host_name("vaca")[1] == "cattle" and N.host_name("caninos")[1] == "dogs"
+    assert N.host_name("c. elaphus")[1] == "wild_mammals" and N.host_name("t. merula")[1] == "birds"
+    assert N.host_name("animal")[1] == "unspecified"
+    assert N.host_name("Homo sapiens") == ("Homo sapiens", "humans")
+
+
+def test_questing_is_not_a_host():
+    import pandas as pd
+    from gtra import network as N
+    prev = pd.DataFrame([{"oa_id": "W1", "pathogen": "Borrelia afzelii", "tested_organism": "Ixodes ricinus", "source": "vegetation",
+                          "sample_type": "tick", "setting": "field", "n_tested": 100, "n_positive": 5, "evidence": "Table 1"},
+                         {"oa_id": "W1", "pathogen": "Borrelia afzelii", "tested_organism": "Ixodes ricinus", "source": "dogs",
+                          "sample_type": "tick", "setting": "field", "n_tested": 10, "n_positive": 1, "evidence": "Table 1"}])
+    e = N.edges({"prevalence": prev})
+    assert e.kind.value_counts().to_dict() == {"pathogen_tick": 2, "pathogen_tick_host": 1}
+    assert e[e.kind == "pathogen_tick_host"].host_group.tolist() == ["dogs"]

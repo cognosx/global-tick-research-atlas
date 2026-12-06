@@ -777,3 +777,16 @@ answers. `validate_facts` now runs the same rule (`_fix_of_positive`): if n_test
 positives of a broader record of the same genus and context, n_tested takes that record's n_tested (null if none)
 and the positives go to of_positive. Changed rows are flagged `denominator_repaired`. No prompt change, no new cost:
 cached answers are re-validated.
+
+## 2026-12-06 · Network after facts v5: questing ticks are not a host; host names and groups
+Audit of the facts v5 `source` field (200-paper pilot, 1,219 field tick records): host sources checked against the
+papers were right in the sample read; "vegetation" was right in 23 of 26 papers. In 2 papers that collected ticks
+from hosts only (birds in Estonia, livestock in Iran) the model put "vegetation" on the overall total. Fix:
+`add_source(p, sampling)` clears a "vegetation" source when the paper's collection methods are known and include no
+questing method (source_basis "vegetation_unconfirmed"); the same-paper rule can then apply.
+Network: questing ticks ("vegetation") no longer make `pathogen_tick_host` or `tick_host` links (environment is not
+a host; they stay in `pathogen_tick`). This removes ~550 rows that dominated the top pathogen-tick-host links.
+Host names: the plural rule no longer cuts Latin or non-English names ("Bos" -> "Bo", "Ovis aries" -> "Ovis arie",
+"cães" -> "cãe", "Homo sapiens" -> "Homo sapien"); "buffaloes" -> "buffalo". New host words (Portuguese, Spanish,
+Russian; abbreviated binomials "C. elaphus", "T. merula"; bats, birds) and an "unspecified" group ("animal",
+"naturally infested animal"). Abbreviated host binomials are expanded with the paper's own names, like ticks.

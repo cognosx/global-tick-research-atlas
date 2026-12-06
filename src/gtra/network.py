@@ -62,6 +62,26 @@ EXTRA_HOSTS = {          # groups the GTRA host list does not cover; the resolve
              r"\bphylloscopus\b|\bemberiza\b|\banthus\b|\bgallus\b",
     "reptiles": r"\btestudo\b|\blacerta\b|\bpodarcis\b",
 }
+EXTRA_HOSTS_2 = {        # words in other languages, abbreviated binomials ("C. elaphus") and bird / mammal names
+    "dogs": r"\bcanin(o|e)s?\b|\bc[ãa]o\b|\bcachorros?\b|\bsobak|собак",
+    "cattle": r"\bbuffalos?\b|\bvacas?\b|\bnovilh|\bbezerr|\bterneros?\b|\bbos\b|\bboi\b|\bbois\b|\byaks?\b|коров|крупн",
+    "horses": r"\bcaballos?\b|\bcavalos?\b|\bequidae\b|\bequus\b",
+    "small_ruminants": r"\bovelhas?\b|\bovejas?\b|\bcabras?\b",
+    "birds": r"\bfowls?\b|\bgulls?\b|\bterns?\b|\bpenguins?\b|\blayers?\b|\bwarblers?\b|\belaenia\b|\bthrush|"
+             r"\bblackbirds?\b|\btits?\b|\brobins?\b|\bsparrows?\b|\bfinch|\bacrocephalus\b|\b[a]\. (palustris|"
+             r"scirpaceus|dumetorum|arundinaceus|schoenobaenus)\b|\bt\. (merula|philomel\w*|iliacus|troglodyt\w*)\b|"
+             r"\bp\. major\b|\bc\. (coccothraust\w*|chloris)\b|\bs\. (communis|atricapilla|borin)\b",
+    "wild_mammals": r"\bcoyotes?\b|\bungulates?\b|\bartiodactyls?\b|\bcervids?\b|\bc\. (elaphus|capreolus)\b|"
+                    r"\bs\. scrofa\b|\bpipistrellus\b|\bminiopterus\b|\bmyotis\b|\beptesicus\b|\bvespertilio\b|\bplecotus\b|"
+                    r"\bnyctalus\b|\bbalantiopteryx\b|\brhinolophus\b|\bgazella\b|\bgazelles?\b",
+    "small_mammals": r"\be\. myurus\b",
+    "rodents": r"\b[am]\. (argenteus|speciosus|rex|rufocanus|rutilus|namaquensis|azarae|agrarius|flavicollis|sylvaticus|"
+               r"glareolus|arvalis|musculus)\b|\bmyodes\b|\bmicrotus\b|\bmastomys\b|\bakodon\b",
+    "livestock_mixed": r"\bdomestic(ated)? mammals?\b|\bcompanion animals?\b|домашних живот",
+    "humans": r"\bhomo sapiens?\b|\bhomo\b|\bhuman hosts?\b|\bindividuals?\b|\bpersonnel\b|\bsoldiers?\b|\bpersons?\b",
+    "rodents_latin": r"\bsciurus\b|\btamias\b|\bneotoma\b|\brattus\b|\bmus\b",
+    "unspecified": r"^(naturally |infested |naturally infested )*animals?$|^unidentified( host)?s?$|^hosts?$",
+}
 _BINOMIAL = re.compile(r"\(([A-Z][a-z]+ [a-z]+)\)|^([A-Z][a-z]+ [a-z]+)$")
 
 
@@ -74,20 +94,50 @@ def host_name(name: str, resolver=None) -> tuple[str, str]:
     if re.search(r"(?i)\b(vegetation|questing|flagging|dragging|environment)\b", n):
         return QUESTING, "environment"
     low = n.lower()
-    grp = next((g for g, rx in E.HOSTS.items() if re.search(rx, low)), "") or \
-        next((g for g, rx in EXTRA_HOSTS.items() if re.search(rx, low)), "")
+    grp = host_group(low)
     if re.fullmatch(r"(?i)humans?|people|persons?|patients?|man", n):
         grp = "humans"
     m = _BINOMIAL.search(n)
-    host = (m.group(1) or m.group(2)) if m else re.sub(r"\s+", " ", low)
+    host = (m.group(1) or m.group(2)) if m else n if re.fullmatch(r"[A-Z][a-z]+", n) and grp and \
+        not re.search(E.HOSTS.get(grp, "^$"), low) else re.sub(r"\s+", " ", low)
+    hit = []
     if resolver is not None:
         hit = [h for h in resolver.resolve_name(host) if h.get("facet") == "hosts"]
         if hit:
             host = hit[0].get("name") or host
             grp = hit[0].get("host_group") or grp
-    if not m:                                      # plural common names -> singular ("dogs" -> "dog")
-        host = re.sub(r"(?<=[a-z])s$", "", host) if not host.endswith(("ss", "us", "is")) else host
+    if not m and not hit:
+        host = singular(host)
     return host, grp or "other"
+
+
+def host_group(low: str) -> str:
+    low = G.S(low).lower().strip()
+    return next((g for g, rx in E.HOSTS.items() if re.search(rx, low)), "") or \
+        next((g for g, rx in EXTRA_HOSTS.items() if re.search(rx, low)), "") or \
+        next((g.replace("_latin", "") for g, rx in EXTRA_HOSTS_2.items() if re.search(rx, low)), "")
+
+
+def singular(host: str) -> str:
+    """English plural common names only ("dogs" -> "dog", "buffaloes" -> "buffalo", "mice" -> "mouse"). Latin
+    names, abbreviations ("C. elaphus") and other languages ("cães", "vacas") are left as written."""
+    h = G.S(host)
+    if not h or not h.isascii() or re.search(r"\b[A-Za-z]\.\s", h) or re.search(r"[A-Z]", h[1:]):
+        return h
+    last = h.split()[-1]
+    irregular = {"mice": "mouse", "geese": "goose", "people": "people", "sheep": "sheep", "deer": "deer",
+                 "cattle": "cattle", "calves": "calf", "wolves": "wolf", "children": "child", "species": "species"}
+    if last in irregular:
+        new = irregular[last]
+    elif re.search(r"(?:o|x|ch|sh|ss)es$", last):
+        new = last[:-2]
+    elif re.search(r"ies$", last) and len(last) > 4:
+        new = last[:-3] + "y"
+    elif last.endswith("s") and not last.endswith(("ss", "us", "is", "os")) and len(last) > 3:
+        new = last[:-1]
+    else:
+        new = last
+    return h[: len(h) - len(last)] + new
 
 
 def pathogen_name(name: str, resolver=None) -> str:
@@ -158,7 +208,7 @@ def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=
     for r in inf.to_dict("records") if len(inf) else []:
         tk = c(tick_name, r.get("tick"))
         h, g = c(host_name, r.get("host"))
-        if tk and h:
+        if tk and h and g != "environment":
             rows.append({"kind": "tick_host", "tick": tk, "host": h, "host_group": g, "n_examined": r.get("n_examined"),
                          "n_infested": r.get("n_infested"), "country": r.get("country", ""), "place": r.get("place", ""),
                          "basis": "infestation", "oa_id": r["oa_id"], "ref": _ref(r.get("evidence")),
@@ -170,7 +220,7 @@ def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=
         for r in o.to_dict("records"):
             tk = G.S(r.get("scientificName")) or c(tick_name, r.get("species"))
             h, g = c(host_name, r.get("host"))
-            if tk and h:
+            if tk and h and g != "environment":
                 rows.append({"kind": "tick_host", "tick": tk, "host": h, "host_group": g, "n_ticks": r.get("count"),
                              "life_stage": r.get("life_stage", ""), "country": r.get("country", ""),
                              "place": r.get("place", ""), "basis": "occurrence", "oa_id": r["oa_id"],
@@ -197,6 +247,8 @@ def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=
             src = G.S(r.get("source"))
             if src:
                 h, g = c(host_name, src)
+                if g == "environment":                 # questing ticks: no host (counted by questing_share)
+                    continue
                 rows.append({**base, "kind": "pathogen_tick_host", "tick": tk, "host": h, "host_group": g,
                              "basis": G.S(r.get("source_basis")) or "stated"})
             else:
@@ -212,6 +264,14 @@ def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=
     e = pd.DataFrame(rows, columns=COLS)
     for col in ("tick", "pathogen"):
         e[col] = harmonize(e[col], e.oa_id, known)
+    if len(e):                                          # "c. elaphus" -> "Cervus elaphus" with the paper's own names
+        h0 = e.host.fillna("")
+        cap = h0.str.replace(r"^([a-z])\. ", lambda m: m.group(1).upper() + ". ", regex=True)
+        h1 = harmonize(cap, e.oa_id, known)
+        changed = h1.ne(cap)
+        e.loc[changed, "host"] = h1[changed]
+        regroup = changed & e.host_group.isin(["other", "unspecified", ""])
+        e.loc[regroup, "host_group"] = [host_group(x) or g for x, g in zip(e.loc[regroup, "host"], e.loc[regroup, "host_group"])]
     for col in ("n_tested", "n_positive", "n_examined", "n_infested", "n_ticks"):
         e[col] = pd.to_numeric(e[col], errors="coerce")
     return e
