@@ -247,12 +247,16 @@ def to_dwc(d: pd.DataFrame, sample: pd.DataFrame | None = None, public: bool = T
     if "coords_sign_ok" in d:                    # coordinates as published fall in the wrong hemisphere for the country
         bad = d.coords_sign_ok.eq(False)
         remark[bad] = "coordinates as published do not fall in the stated country; kept as verbatimCoordinates only"
+        miss = bad & d.coords_as_written.fillna("").eq("")
+        d.loc[miss, "coords_as_written"] = [f"{a}, {b}" for a, b in zip(d.loc[miss, "lat"], d.loc[miss, "lon"])]
         d.loc[bad, ["lat", "lon"]] = None
     ev = [a if a == b else f"{a}/{b}" if a else "" for a, b in zip(d.date_from, d.date_to)]
     stage = d.life_stage.map(lambda s: {"female": "adult", "male": "adult", "not_stated": ""}.get(s, s))
     sex = d.life_stage.map(lambda s: s if s in ("female", "male") else "")
     out = pd.DataFrame({
         "occurrenceID": "gtra:" + d.oa_id + ":" + d["n"].astype(str), "basisOfRecord": "MaterialCitation",
+        "scientificName": d["scientificName"] if "scientificName" in d else d.species.map(full_name),
+        "taxonID": d["taxonID"] if "taxonID" in d else "",
         "verbatimIdentification": d.species, "taxonRank": d.level, "occurrenceStatus": d.status,
         "lifeStage": stage, "sex": sex, "individualCount": d["count"].astype("Int64"),
         "locality": d.place, "stateProvince": d.admin, "countryCode": d.country.map(_iso2),
@@ -292,3 +296,78 @@ def review_sheet(d: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 30
             "in 'fix'); unsure. Also note in 'fix' records the paper reports but that are missing for that paper."]}
         ).to_excel(xw, sheet_name="instructions", index=False)
     return x
+
+
+def full_name(species: str, text: str = "") -> str:
+    """'I. ricinus' -> 'Ixodes ricinus', 'Hy. dromeddari' -> 'Hyalomma dromeddari', 'R (B). microplus' ->
+    'Rhipicephalus microplus', 'Ambylomma americanum' -> 'Amblyomma americanum'. An abbreviation is expanded with the
+    tick genus of the same paper that starts with those letters and is written in full in the text (or, if the text
+    names none, the only tick genus starting with them). Other names are returned unchanged."""
+    import difflib
+    n = re.sub(r"\s+", " ", G.S(species)).strip()
+    n = re.sub(r"\s*\((?:Boophilus|B\.?)\)\.?\s*", " ", n).strip()           # subgenus: R. (B.) microplus -> R. microplus
+    n = re.sub(r"^([A-Z][a-z]{0,3})(?<!\.)\s(?=[a-z])", r"\1. ", n) if re.match(r"^[A-Z][a-z]{0,1}\s[a-z]", n) else n
+    n = re.sub(r"^(\S+\.?\s)([A-Z])([a-z]+)", lambda m: m.group(1) + m.group(2).lower() + m.group(3), n)  # Rh. Sanguineus
+    m = re.match(r"^([A-Z][a-z]{0,3})\.\s*([a-z].*)$", n)
+    if m:
+        pre, rest = m.group(1).lower(), m.group(2)
+        cands = [g for g in TICK_GENERA if g.startswith(pre)]
+        if pre == "b" and "boophilus" in cands:
+            cands = ["rhipicephalus"]                    # Boophilus is a subgenus of Rhipicephalus
+            rest = rest
+        written = [g for g in cands if re.search(rf"\b{g}\b", G.S(text), re.I)]
+        ep = rest.split()[-1] if re.match(r"^[a-z]\.\s", rest) else rest.split()[0]     # H. m. marginatum
+        pick = written if len(written) == 1 else cands if len(cands) == 1 else \
+            [g for g in written if re.search(rf"\b{g}\s+(?:\w+\s+)?{re.escape(ep)}", G.S(text), re.I)]
+        return f"{pick[0].capitalize()} {rest}" if len(pick) == 1 else n
+    w = n.split(" ", 1)
+    if len(w) == 2 and w[0].lower() == "boophilus":
+        return f"Rhipicephalus {w[1]}"
+    if len(w) == 2 and w[0].lower() not in TICK_GENERA:
+        close = difflib.get_close_matches(w[0].lower(), TICK_GENERA, n=1, cutoff=0.8)
+        if close:
+            return f"{close[0].capitalize()} {w[1]}"
+    return n
+
+
+def _from_known(name: str, known: list[str]) -> str:
+    m = re.match(r"^([A-Z][a-z]{0,3})\.\s*(?:[a-z]\.\s*)?([a-z-]+)", name)
+    if not m:
+        return name
+    hit = {k.strip().lower() for k in known
+           if re.match(rf"^{m.group(1)}[a-z]+\s+(?:\w+\s+)?{re.escape(m.group(2))}\b", k.strip(), re.I)}
+    return (lambda k: k[0].upper() + k[1:])(hit.pop()) if len(hit) == 1 else name
+
+
+def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, known: dict | None = None) -> pd.DataFrame:
+    """Adds scientificName (abbreviation expanded, genus spelling fixed; an abbreviation still ambiguous is matched
+    to a full name of the same paper from `known` = {oa_id: [tick names of the entity answer]}; with a
+    taxa_lexicon.Resolver: the accepted name and taxonID) to an occurrence table."""
+    d = d.copy()
+    known = known or {}
+    d["scientificName"] = [_from_known(full_name(s, texts.get(w, "")), known.get(w, []))
+                           for w, s in zip(d.oa_id, d.species)]
+    # corpus-wide fallback: an epithet written in full with only one genus of that initial anywhere in the corpus
+    full = [n for n in list(d.scientificName) + [k for v in known.values() for k in v]
+            if re.match(r"^[A-Za-z]{4,}\s+[a-z-]{3,}", G.S(n).strip())]
+    gen_of = {}
+    for n in full:
+        g_, ep = G.S(n).strip().lower().split()[:2]
+        if g_ in TICK_GENERA:
+            gen_of.setdefault((g_[0], ep), set()).add(g_)
+    def corpus(n):
+        m = re.match(r"^([A-Z])[a-z]{0,3}\.\s*(?:[a-z]\.\s*)?([a-z-]+)(.*)$", n)
+        if not m:
+            return n
+        gs = gen_of.get((m.group(1).lower(), m.group(2)), set())
+        return f"{gs.pop().capitalize()} {m.group(2)}{m.group(3)}" if len(gs) == 1 else n
+    d["scientificName"] = d.scientificName.map(corpus)
+    d["taxonID"] = ""
+    if resolver is not None:
+        cache = {}
+        for i, n in d.scientificName.items():
+            if n not in cache:
+                hit = [h for h in resolver.resolve_name(n) if h.get("facet") in ("tick", "ticks", "")] or resolver.resolve_name(n)
+                cache[n] = (hit[0].get("name") or n, str(hit[0].get("taxid") or "")) if hit else (n, "")
+            d.loc[i, "scientificName"], d.loc[i, "taxonID"] = cache[n]
+    return d

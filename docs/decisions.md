@@ -695,3 +695,9 @@ taxon_group() (abbreviations and misspellings of tick genera count as ticks). Re
 without records, field studies either give no species-level collection (W4413636645 lists "Ticks" per county only)
 or use experimental populations. Rule-based coordinates: Unicode minus and prime marks normalised; "Latitude x°
 North and Longitude y° East" and bare signed pairs with >= 4 decimals added (notebook 12 cell 3 benefits).
+Rerun after fixes: 1,803 tick records (88 more: identical records no longer merged), coordinates also found by the
+rules 82.9% (was 76.2%); notebook 12 rule scan: papers with GPS coordinates 1,468 -> 1,649. Darwin Core now has
+scientificName: abbreviations expanded from the full genus written in the same paper, then from the entity answer,
+then corpus-wide when the epithet belongs to one genus only; Boophilus as subgenus of Rhipicephalus; genus
+misspellings fixed; still-ambiguous names left as written (218 written names -> 162 in the pilot). Wrong-hemisphere
+coordinates keep the published values as verbatimCoordinates. One paper without answer (W2018256602): rerun cell 6.

@@ -108,6 +108,9 @@ ENT = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"]
 REV_IDS = {w for w in S.oa_id if F.is_review(ENT.get(w))}
 CHK = O.checks(OCC, TEXTS, dict(zip(S.oa_id, S.oa_year)))
 CHK["review_paper"] = CHK.oa_id.isin(REV_IDS)
+KNOWN = {w: F._items(F.clean(o), "tick_mentions") for w, o in ENT.items()}     # full names of the entity answer
+CHK = O.scientific_names(CHK, TEXTS, known=KNOWN)                               # I. ricinus -> Ixodes ricinus ...
+print(f"tick names: {CHK.species.nunique()} as written -> {CHK.scientificName.nunique()} after expanding abbreviations")
 CHK.to_parquet(OUT_O / "occurrences_checked.parquet", index=False)
 print(f"reviews in the sample: {len(REV_IDS)} (their records are compiled, not field data: kept apart below)")
 display(O.summary(CHK[~CHK.review_paper]))
@@ -141,7 +144,7 @@ for w in OCC.oa_id.value_counts().head(3).index:
 m = CHK[~CHK.review_paper & CHK.status.eq("present") & CHK.date_precision.isin(["month", "day"])].copy()
 m["month"] = m.date_from.str[5:7]
 print(f"\nrecords with a month: {len(m)} from {m.oa_id.nunique()} papers")
-display(m.groupby(["species", "month"]).size().unstack(fill_value=0).loc[lambda t: t.sum(axis=1).sort_values(ascending=False).index[:8]])
+display(m.groupby(["scientificName", "month"]).size().unstack(fill_value=0).loc[lambda t: t.sum(axis=1).sort_values(ascending=False).index[:8]])
 
 # %%
 # 10 · Darwin Core tables (public: no quotes from the papers; private: with evidence), field studies only

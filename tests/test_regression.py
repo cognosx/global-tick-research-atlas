@@ -205,3 +205,32 @@ def test_occurrence_taxon_groups_duplicates_and_bad_coords():
     dwc = O.to_dwc(c)
     assert len(dwc) == 2 and dwc.decimalLatitude.isna().all() and dwc.georeferenceRemarks.str.len().gt(0).all()
     assert O.summary(c).loc["set aside: not ticks", "value"] == 1
+
+
+def test_occurrence_full_names():
+    import gtra.fulltext_occurrence as O
+    t = "Hyalomma dromedarii and Hy. trunctaum; Haemaphysalis punctata, Ixodes ricinus; Rhipicephalus (Boophilus) microplus"
+    assert O.full_name("Hy. dromeddari", t) == "Hyalomma dromeddari"
+    assert O.full_name("Hae. punctata", t) == "Haemaphysalis punctata"
+    assert O.full_name("I. ricinus", t) == "Ixodes ricinus"
+    assert O.full_name("R (B). microplus", t) == "Rhipicephalus microplus"
+    assert O.full_name("Ambylomma americanum") == "Amblyomma americanum"
+    assert O.full_name("H. marginatum", "Hyalomma marginatum and Haemaphysalis concinna") == "Hyalomma marginatum"
+    assert O.full_name("H. marginatum", "no genus written") == "H. marginatum"     # ambiguous: left as written
+    assert O.full_name("Pulex irritans") == "Pulex irritans"
+    assert O.full_name("R. (B.) decoloratus", t) == "Rhipicephalus decoloratus"
+    assert O.full_name("Rhipicephalus (Boophilus) microplus") == "Rhipicephalus microplus"
+    assert O.full_name("B. annulatus", "") == "Rhipicephalus annulatus"
+    assert O.full_name("Rh. Sanguineus", "Rhipicephalus sanguineus") == "Rhipicephalus sanguineus"
+    assert O.full_name("H. m. marginatum", "Hyalomma marginatum marginatum and Haemaphysalis") == "Hyalomma m. marginatum"
+
+
+def test_occurrence_known_names():
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    d = pd.DataFrame({"oa_id": ["W", "W"], "species": ["H. punctata", "H. dromedarii"]})
+    out = O.scientific_names(d, {"W": "Hyalomma and Haemaphysalis"},
+                             known={"W": ["Haemaphysalis punctata", "Hyalomma dromedarii", "Ixodes ricinus"]})
+    assert out.scientificName.tolist() == ["Haemaphysalis punctata", "Hyalomma dromedarii"]
+    d2 = pd.DataFrame({"oa_id": ["V", "W"], "species": ["H. dromedarii", "Hyalomma dromedarii"]})
+    assert O.scientific_names(d2, {}).scientificName.tolist() == ["Hyalomma dromedarii"] * 2   # corpus-wide
