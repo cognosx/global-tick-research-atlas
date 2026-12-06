@@ -720,3 +720,9 @@ abbreviation, misspelling) go to a small prompt (gtra-occurrence-names-v1; name,
 tick names, text around the name; 10 names per call). A suggestion is kept only with high / medium confidence AND
 when the resolver confirms it as a tick taxon at the level asked; name_method records ncbi / llm+ncbi / unmatched;
 decisions in occurrence_names_llm_decisions.csv.
+Rerun with LLM name help (200 cached papers): 9 names reached the LLM; 4 accepted after NCBI confirmation (Hyalomma
+sulcata -> Haemaphysalis sulcata, bandictota -> bandicota, longinus -> longicornis, Hyalommasp. -> Hyalomma); NCBI
+rejected its wrong guesses (H. otophila / H. numidiana -> Hyalomma). Records: ncbi 1,775, llm+ncbi 12, unmatched 17.
+No species-level name collapses to a genus any more; misspellings resolved (dromeddari, trunctaum, decolaratus,
+persieus, detritium). Undescribed taxa ("Rhipicephalus sp. near warburtoni", "near pravus", "cf.", "sp. nov.") now
+get the genus taxon with Darwin Core identificationQualifier and taxonRank genus; "Boophilus" alone -> Rhipicephalus.

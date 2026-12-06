@@ -257,7 +257,9 @@ def to_dwc(d: pd.DataFrame, sample: pd.DataFrame | None = None, public: bool = T
         "occurrenceID": "gtra:" + d.oa_id + ":" + d["n"].astype(str), "basisOfRecord": "MaterialCitation",
         "scientificName": d["scientificName"] if "scientificName" in d else d.species.map(full_name),
         "taxonID": d["taxonID"] if "taxonID" in d else "",
-        "verbatimIdentification": d.species, "taxonRank": d.level, "occurrenceStatus": d.status,
+        "verbatimIdentification": d.species,
+        "identificationQualifier": d["identificationQualifier"] if "identificationQualifier" in d else "",
+        "taxonRank": d.level.where(d["identificationQualifier"].eq(""), "genus") if "identificationQualifier" in d else d.level, "occurrenceStatus": d.status,
         "lifeStage": stage, "sex": sex, "individualCount": d["count"].astype("Int64"),
         "locality": d.place, "stateProvince": d.admin, "countryCode": d.country.map(_iso2),
         "decimalLatitude": d.lat, "decimalLongitude": d.lon, "verbatimCoordinates": d.coords_as_written,
@@ -362,6 +364,7 @@ def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, know
         gs = gen_of.get((m.group(1).lower(), m.group(2)), set())
         return f"{gs.pop().capitalize()} {m.group(2)}{m.group(3)}" if len(gs) == 1 else n
     d["scientificName"] = d.scientificName.map(corpus)
+    d["identificationQualifier"] = [qualifier(f) for f in d.scientificName] if len(d) else []
     d["taxonID"] = ""
     if resolver is not None and len(d):
         pool = _pool(d, known)
@@ -369,6 +372,16 @@ def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, know
         d["scientificName"], d["taxonID"] = zip(*[res[n] for n in d.scientificName])
     d["name_method"] = d.taxonID.map(lambda t: "ncbi" if t else "unmatched")
     return d
+
+
+_QUAL = re.compile(r"\b(?:sp\.?|spp\.?)?\s*(?:near|nr\.?|cf\.?|aff\.?)\s+[a-z]+.*$|\s+sp\.?\s+(?:nov\.?|[A-Z0-9][\w-]*).*$")
+
+
+def qualifier(name: str) -> str:
+    """'sp. near warburtoni', 'cf. ricinus', 'sp. nov.', 'sp. A' -> the identificationQualifier; '' otherwise."""
+    n = G.S(name).strip()
+    m = _QUAL.search(n) if " " in n else None
+    return m.group(0).strip() if m else ""
 
 
 _NOT_EPITHET = {"sp", "spp", "spec", "species", "group", "complex", "near", "cf", "aff", "larvae", "nymphs", "s", "l", "sl",
@@ -413,6 +426,11 @@ def resolve(name: str, resolver, pool: list[str] | None = None) -> tuple[str, st
     import difflib
     n = G.S(name).strip()
     fmt = lambda h, fallback: (h.get("name") or fallback, f"NCBI:txid{h['taxid']}" if h.get("taxid") else "")
+    if re.fullmatch(r"(?i)boophilus(\s+spp?\.?)?", n):
+        n = "Rhipicephalus"
+    if qualifier(n):                                         # "Rhipicephalus sp. near warburtoni": the genus
+        h = _species_hit(n.split()[0], resolver)
+        return fmt(h, n.split()[0]) if h else (n, "")
     m = re.match(r"^([A-Z][a-z]{0,3})\.\s*(.+)$", n)
     if m:                                                    # still abbreviated: try each genus of that initial
         tries = [f"{g.capitalize()} {m.group(2)}" for g in TICK_GENERA if g.startswith(m.group(1).lower())]

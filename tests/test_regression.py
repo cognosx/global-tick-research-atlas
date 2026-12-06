@@ -292,3 +292,22 @@ def test_llm_name_help_only_when_ncbi_confirms():
     ans2 = {q.oa_id[0]: O.occ_names_validate({"name": "Hyalomma otophila", "confidence": "high"})}  # not a known species
     assert not O.apply_llm_names(d, q, ans2, r)[1].accepted.iloc[0]
     assert "NAME: H. otophila" in O.occ_names_message(q.to_dict("records"))
+
+
+def test_qualifier_and_boophilus():
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    assert O.qualifier("Rhipicephalus sp. near warburtoni") == "sp. near warburtoni"
+    assert O.qualifier("Rhipicephalus near pravus") == "near pravus"
+    assert O.qualifier("Ixodes cf. ricinus") == "cf. ricinus"
+    assert O.qualifier("Ixodes ricinus") == "" and O.qualifier("Amblyomma spp.") == ""
+    r = _FakeResolver()
+    d = pd.DataFrame({"oa_id": ["W"] * 3, "species": ["Rhipicephalus sp. near warburtoni", "Boophilus", "Ixodes ricinus"],
+                      "level": ["species", "genus", "species"]})
+    out = O.scientific_names(d, {}, resolver=r)
+    assert out.scientificName.tolist() == ["Rhipicephalus", "Rhipicephalus", "Ixodes ricinus"]
+    assert out.taxonID.tolist()[:2] == ["NCBI:txid34630"] * 2
+    dwc = O.to_dwc(out.assign(status="present", life_stage="adult", count=1, place="", admin="", country="", lat=None,
+                              lon=None, coords_as_written="", elevation_m=None, date_from="", date_to="",
+                              date_as_written="", protocol="", host="", habitat="", evidence="", n=[1, 2, 3]))
+    assert dwc.identificationQualifier.tolist() == ["sp. near warburtoni", "", ""] and dwc.taxonRank.tolist()[0] == "genus"
