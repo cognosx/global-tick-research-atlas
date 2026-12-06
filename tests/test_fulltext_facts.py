@@ -123,3 +123,16 @@ def test_facts_v3_sampling():
     assert sp["counts_as_written"] == ["369 bird-feeding I. ricinus"]
     assert X.validate_facts({"sampling": {"identification_key": "Walker et al. 2003"}})["sampling"]["identification_key"] == "Walker et al. 2003"
     assert "never add up sub-counts" in X.FACTS_PROMPT and X.FACTS_VERSION.endswith("v3")
+
+
+def test_v3_dupes_split_cross():
+    o = X.validate_facts({"prevalence": [
+        {"pathogen": "R. helvetica", "tested_organism": "I. ricinus", "n_tested": 100, "n_positive": 9, "level": "subgroup", "split_by": "sex"},
+        {"pathogen": "R. helvetica", "tested_organism": "I. ricinus", "n_tested": 100, "n_positive": 9, "level": "subgroup", "split_by": "sex"},
+        {"pathogen": "R. helvetica", "tested_organism": "fleas", "sample_type": "other_arthropod", "n_tested": 5, "n_positive": 0, "level": "total"}]})
+    T = X.tables({"W1": o})
+    p = T["prevalence"]
+    assert len(p) == 2 and set(p.split_by) == {"sex", ""} and "other_arthropod" in set(p.sample_type)
+    cc = X.cross_check(T, {"W1": {"pathogens": ["Borrelia afzelii"]}})
+    assert list(cc.pathogen_in_prevalence) == ["R. helvetica"]
+    assert X.cross_check(T, {"W1": {"pathogens": ["Rickettsia helvetica"]}}).empty

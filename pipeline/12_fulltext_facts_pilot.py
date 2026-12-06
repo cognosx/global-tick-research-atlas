@@ -153,6 +153,12 @@ f = GP[GP.setting.eq("field") & GP.n_tested.notna() & GP.n_positive.notna()]
 print(f"field records with both numbers: {len(f)} | both written in the text: {int(f.grounded.sum())} ({f.grounded.mean():.1%})")
 display(f[~f.grounded][["oa_id", "pathogen", "n_tested", "n_positive", "evidence"]].head(20))
 
+# Cross-check: pathogens with field prevalence records missing from the same paper's entity answer (-> union later)
+CC = X.cross_check(T, ENT)
+CC.to_csv(OUT_X / "cross_check_pathogens.csv", index=False)
+print(f"pathogens in prevalence but not in the entity answer: {len(CC)} (papers {CC.oa_id.nunique()})")
+display(CC.head(15))
+
 # %%
 # 8 · Sampling: how ticks were collected and identified; which numbers the papers give
 sp = T["sampling"]

@@ -372,8 +372,8 @@ FACTS_VERSION = "gtra-facts-ft-pilot-v3"            # v3: collected vs tested co
 COLLECTION = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
               "environment_other", "lab_colony", "museum_collection", "not_stated", "other"]
 IDENTIFICATION = ["morphology", "molecular", "morphology_and_molecular", "not_stated"]
-SAMPLE_TYPES = ["tick", "host_blood", "host_tissue", "host_serum", "human_blood", "human_serum", "human_other",
-                "environment", "other"]
+SAMPLE_TYPES = ["tick", "other_arthropod", "host_blood", "host_tissue", "host_serum", "human_blood", "human_serum",
+                "human_other", "environment", "other"]
 STAGES = ["larva", "nymph", "adult", "female", "male", "mixed", "not_stated"]
 TESTS = ["conventional_pcr", "qpcr", "nested_pcr", "lamp", "reverse_line_blot", "sequencing_ngs", "elisa", "ifa",
          "other_serology", "culture", "microscopy", "rapid_test", "other"]
@@ -413,10 +413,13 @@ Return ONLY a JSON array, one object per record, same order, with keys:
   transmission or vector-competence experiments, lab colonies; clinical = patients or clinical cases; compilation =
   numbers compiled from other studies, e.g. in a review or meta-analysis),
   "pathogen" (as written), "tested_organism" (tick or host species as written, or "humans"),
-  "sample_type" from {SAMPLE_TYPES}, "life_stage" from {STAGES}, "place" (as written or ""), "country" (ISO 3166
+  "sample_type" from {SAMPLE_TYPES} (fleas, lice, mites, mosquitoes = other_arthropod), "life_stage" from {STAGES}, "place" (as written or ""), "country" (ISO 3166
   alpha-3 or ""), "period" (as written or ""), "n_tested" (integer or null), "n_positive" (integer or null; 0 for a
   negative result), "unit" ("individuals" or "pools"), "pool_size" (integer or null), "prevalence_pct" (as reported,
-  number or null), "test" from {TESTS}, "level" ("total" or "subgroup"), "evidence" (<= 25 words, or "Table n").
+  number or null), "test" from {TESTS}, "level" ("total" or "subgroup"), "split_by" (for a subgroup: what it is split by, one
+  of "life_stage", "sex", "place", "period", "host", "tick_species", "other"; "" for a total; when a paper splits the
+  same ticks two ways, e.g. by sex and by stage, give both sets, each with its own split_by), "evidence" (<= 25
+  words, or "Table n"). Report each record once.
   Include negative results (pathogen tested, none found). Not lab-tool organisms (cloning hosts, controls, panels).
   n_tested is the number of ticks / hosts / people / pools TESTED for that pathogen, never the number positive for
   another pathogen (if the paper says "41 of 67 Borrelia-positive ticks were B. afzelii", n_tested = the ticks
@@ -548,6 +551,8 @@ def validate_facts(o: dict) -> dict | None:
              "test": _enum(p.get("test"), TESTS, "other"),
              "setting": _enum(p.get("setting"), SETTINGS, "field"), "of_positive": _int(p.get("of_positive")),
              "level": "total" if G.S(p.get("level")).lower() == "total" else "subgroup",
+             "split_by": "" if G.S(p.get("level")).lower() == "total" else
+             _enum(p.get("split_by"), ["life_stage", "sex", "place", "period", "host", "tick_species", "other"], "other"),
              "evidence": G.S(p.get("evidence")).strip()}
         prev.append(r)
     lab = [{"step": _enum(x.get("step"), LAB_STEPS, "other"), "country": _iso3(x.get("country")),
@@ -615,6 +620,9 @@ def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
                                   "n_examined": inf.n_tested, "n_infested": inf.n_positive, "evidence": inf.evidence})
             out["infestation"] = pd.concat([out["infestation"], extra], ignore_index=True)
             p = p[~p.index.isin(inf.index)].copy()
+        key = [c for c in ("oa_id", "setting", "pathogen", "tested_organism", "sample_type", "life_stage", "place", "period",
+                           "n_tested", "n_positive", "unit", "level", "split_by") if c in p]
+        p = p.drop_duplicates(key).copy()                  # the same record given twice (text + table)
         p["generic_pathogen"] = p.pathogen.str.strip().str.match(_GENERIC_PATHOGEN)
         ok = p["n_tested"].notna() & p["n_positive"].notna() & p["n_tested"].gt(0)
         p["prevalence_calc_pct"] = (100 * p["n_positive"] / p["n_tested"]).where(ok).round(2)
@@ -750,3 +758,24 @@ def grounding(prev: pd.DataFrame, texts: dict[str, str]) -> pd.DataFrame:
                              for w, n in zip(p.oa_id, p.n_positive)]
     p["grounded"] = p.tested_in_text & p.positive_in_text
     return p
+
+
+def cross_check(t: dict[str, pd.DataFrame], entity_answers: dict) -> pd.DataFrame:
+    """Pathogens with field prevalence records that the entity answer of the same paper does not list (by epithet
+    or last word). Use: add them to the paper's pathogens (union) in the final tables; endosymbionts appear here
+    when the entity answer put them under other_organisms."""
+    import unicodedata
+    def nz(x):
+        x = unicodedata.normalize("NFKD", G.S(x)).encode("ascii", "ignore").decode().lower()
+        return re.sub(r"[^a-z0-9]+", " ", x).strip()
+    p = t["prevalence"]
+    p = p[p.get("setting", "field").eq("field")] if len(p) else p
+    rows = []
+    for w, g in p.groupby("oa_id") if len(p) else []:
+        o = entity_answers.get(w) or {}
+        have = " ".join(nz(x) for f in ("pathogens", "other_organisms") for x in (o.get(f) or []))
+        for pg in sorted(set(g.pathogen)):
+            k = nz(pg).split()
+            if k and k[-1] not in have.split():
+                rows.append({"oa_id": w, "pathogen_in_prevalence": pg, "records": int((g.pathogen == pg).sum())})
+    return pd.DataFrame(rows, columns=["oa_id", "pathogen_in_prevalence", "records"])

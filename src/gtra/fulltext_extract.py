@@ -42,10 +42,14 @@ pathogens or other_organisms:
   antimicrobial or toxicity assay (e.g. Staphylococcus aureus ATCC, Candida albicans, Micrococcus luteus), unless
   the study's question is about that organism;
 - organisms used only to check a test's specificity (a panel of related species the assay must NOT detect);
+- microbes injected into or fed to ticks or cells only to provoke or measure an immune response (e.g. Micrococcus
+  luteus, E. coli, Candida albicans challenges), unless the study's question is about that microbe;
 - reference sequences from GenBank shown in a phylogenetic tree, and closest BLAST matches, unless the study says
   it detected that organism in its own samples.
 List a pathogen only if this study looked for it or detected it in its own ticks, hosts, people or environment
-(positive or negative result). A tick species goes in tick_mentions, never in pathogens.
+(positive or negative result). A sentence of background ("R. rickettsii causes Rocky Mountain spotted fever",
+"Hyalomma ticks are vectors of CCHF virus") is not a finding of this study. The same holds for tick species: a
+species named only as background, as a comparison or as a cited record is not listed. A tick species goes in tick_mentions, never in pathogens.
 Microbiome studies: list the taxa the study reports by name (genus or species) as other_organisms (or pathogens if
 known pathogens); never list sequence or clone labels (e.g. "uncultured bacterium 7", "OTU 12", "clone A3").
 Use 'other' (lab techniques, drivers, outcomes) only when no listed category fits; never 'other > other'.

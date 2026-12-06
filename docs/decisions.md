@@ -574,3 +574,18 @@ context. Results:
 Changes: facts v3 (n_ticks_collected vs n_ticks_tested, counts_as_written, never sum, key names not citation
 numbers); entities v5 (diseases only as written, no order/family names for "ticks"). Notebooks 11/12: version
 setting in cell 2 (reuse the last pilot answers for free, or run the new prompt).
+
+## 2026-12-05 · Second deep audit: false positives, coverage of all fields, internal consistency
+Same answers (entities v4, facts v2), new angles. False positives (extracted, but not this study's own): tick
+species ~6/494 (~1%: background range, a cited study, a newly described species named in passing); pathogens
+~1-2% (background sentences, microbes injected into larvae for immune challenge). Most "suspects" were own
+results phrased with "identical to", "previously", kit targets, negatives. Coverage, reading every miss:
+countries in sampling sentences ~complete (misses = vendor addresses, "Jersey" cattle, US state Georgia, Inner
+Mongolia, GenBank origins); sampling years high (misses = citation years, colony history); gene targets 97%;
+lab techniques 79% by keyword (rest category overlap RNA-seq/WGS/metagenomics vs NGS); hosts 76% in sampling
+sentences (one real miss: captured rodents, Thailand). Consistency: 14 exact duplicate prevalence records;
+overlapping breakdowns (sex and stage) sum to twice the total; 48/368 prevalence pathogens absent from the
+entity answer (mostly endosymbionts; one real entity miss); fleas/lice typed as tick.
+Changes (not yet run, no cost until run): facts v3 adds split_by, other_arthropod, "report each record once";
+post() drops exact duplicates; X.cross_check() (+ notebook 12 cell 7) lists prevalence pathogens missing from
+entities for a union; entities v5 adds rules for background sentences and immune-challenge microbes.
