@@ -151,6 +151,9 @@ lex = TX.load_or_build(PRE / "lexicon" / "taxa_lexicon.parquet", "/content/ncbi_
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL] if ADD_LOCAL.exists() else None)
 ft_ans = {w: F.clean(o) for w, o in ft_ans.items()}     # no institutions as places, no ticks among pathogens
+TEXTS = dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" + S.kw_author.fillna("") + "\n"
+                 + S.full_text.fillna("")))
+ft_ans = F.reapply_roles(ft_ans, TEXTS)                 # v7+: specificity-panel organisms -> lab_tool (sentence check)
 CMP = F.compare(abs_ans, ft_ans, S, resolver=resolver)
 REV_IDS = {w for w in ft_ans if F.is_review(abs_ans.get(w), ft_ans.get(w))}    # study design = review_synthesis
 CMP["study"] = ~CMP.oa_id.isin(REV_IDS)
@@ -178,8 +181,6 @@ display(pd.DataFrame(rows).set_index("run"))
 
 # %%
 # 7c · Grounding: are the items gained with full text written in the text the model read? (no cost)
-TEXTS = dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract.fillna("") + "\n" + S.kw_author.fillna("") + "\n"
-                 + S.full_text.fillna("")))
 GR = F.grounding(CMP[CMP.study], TEXTS)
 GR.to_csv(OUT_FT / "grounding.csv")
 display(GR)

@@ -635,3 +635,9 @@ Only E06 failed: the species of a specificity panel ("none was amplified") were 
 labelled tested_negative. v8: the prompt says tested_negative is only for the study's own samples and panel
 organisms are lab_tool; and the code relabels any detected / tested_negative / unclear item whose quote speaks of
 specificity, cross-reactivity, exclusivity, non-target or a panel as lab_tool (kept in organism_roles).
+v8 regression gave the same 50/53: the model still labelled the panel species tested_negative, and its quote
+("Babesia canis, Babesia vogeli and Hepatozoon canis; none was amplified.") left out the word "Specificity".
+F.reapply_roles(answers, texts) now looks at the whole sentence each quote comes from (no LLM): tested_negative or
+unclear items in a sentence about specificity, cross-reactivity or a panel become lab_tool. Applied in notebook 11
+cell 7 and in the regression scoring. On the cached v8 regression answers: all scorable checks pass (46/46; the 3
+other cases passed in Colab). A real negative ("None of the 240 ticks was positive for CCHFV") is unchanged.

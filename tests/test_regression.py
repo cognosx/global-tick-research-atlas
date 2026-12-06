@@ -84,3 +84,23 @@ def test_role_review_sheet(tmp_path):
     with pd.ExcelWriter(p) as xw:
         x.to_excel(xw, sheet_name="review", index=False)
     assert F.role_review_sheet(q, S, p).loc[0, "correct"] == "yes"
+
+
+def test_reapply_roles_uses_the_sentence():
+    c = [c for c in RG.load_cases("entities") if c["id"] == "E06"][0]
+    q = "Babesia canis, Babesia vogeli and Hepatozoon canis; none was amplified."
+    raw = {"study_design": "method_development", "pathogens": [
+        {"as_written": n, "role": "tested_negative", "quote": q} for n in ("Babesia canis", "Babesia vogeli", "Hepatozoon canis")]
+        + [{"as_written": "B. gibsoni", "role": "detected", "quote": "The assay detected B. gibsoni in 22 of 180 dog blood samples."}]}
+    w = RG._oa_id(c)
+    v = {w: F.validate_ft(raw)}                       # the v8 answer as cached: panel kept
+    assert not RG.score_entities([c], v).passed.all()
+    v2 = F.reapply_roles(v, {w: c["title"] + "\n" + c["text"]})
+    assert RG.score_entities([c], v2).passed.all()
+    assert v2[w]["pathogens"] == ["B. gibsoni"]
+    assert [r["role"] for r in v2[w]["detail"]["organism_roles"]][:3] == ["lab_tool"] * 3
+    # a real negative result stays
+    t = "We tested 240 ticks. None of the 240 ticks was positive for CCHFV."
+    n = {"W": F.validate_ft({"pathogens": [{"as_written": "CCHFV", "role": "tested_negative",
+                                            "quote": "None of the 240 ticks was positive for CCHFV."}]})}
+    assert F.reapply_roles(n, {"W": t})["W"]["pathogens"] == ["CCHFV"]

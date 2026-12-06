@@ -655,3 +655,54 @@ def role_review_sheet(checked: pd.DataFrame, sample: pd.DataFrame, path, n_paper
             "unclear); no = it IS a finding of this study (should be kept), or the role is wrong; unsure."]}
         ).to_excel(xw, sheet_name="instructions", index=False)
     return df
+
+
+def _sentence_of(quote: str, text: str) -> str:
+    """The sentence(s) of text that contain the quote (matched on normalised words), or ''."""
+    q = _gnorm(quote).split()
+    if not q:
+        return ""
+    head = " ".join(q[:6])
+    for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])|\n+", G.S(text)):
+        if head in _gnorm(sent):
+            return sent
+    return ""
+
+
+def reapply_roles(answers: dict, texts: dict[str, str], include=INCLUDE_ROLES) -> dict:
+    """Second look at the roles with the text (no LLM): an item labelled tested_negative or unclear whose quote sits
+    in a sentence about specificity, cross-reactivity or a panel is relabelled lab_tool and taken out of the
+    fields (the model often quotes only "... and H. canis; none was amplified"). Also re-decides inclusion when
+    INCLUDE_ROLES changes. Returns new answers; organism_roles keeps every item with its final role."""
+    out = {}
+    for w, o in answers.items():
+        roles = ((o or {}).get("detail") or {}).get("organism_roles")
+        if not roles:
+            out[w] = o
+            continue
+        o = {**o, "detail": dict(o["detail"])}
+        new, drop = [], {f: set() for f in ROLE_FIELDS}
+        for r in roles:
+            r = dict(r)
+            if r["role"] in ("tested_negative", "unclear") and _PANEL.search(_sentence_of(r["quote"], texts.get(w, ""))):
+                r["role"], r["relabelled"] = "lab_tool", "specificity sentence"
+            r["included"] = r["role"] in include or r["role"] == "unlabelled"
+            new.append(r)
+        kept = {f: {_gnorm(x) for r in new if r["included"] and r["field"] == f for x in (r["as_written"], r["en"]) if x}
+                for f in ROLE_FIELDS}
+        for r in new:
+            if not r["included"]:
+                drop[r["field"]] |= {_gnorm(x) for x in (r["as_written"], r["en"]) if x and _gnorm(x) not in kept[r["field"]]}
+        o["detail"]["organism_roles"] = new
+        for f in ROLE_FIELDS:
+            if not drop[f]:
+                continue
+            gone = lambda x: _gnorm(x.get("as_written") if isinstance(x, dict) else x) in drop[f] or \
+                (isinstance(x, dict) and _gnorm(x.get("en")) in drop[f])
+            for k in ([f, "tick_taxa"] if f == "tick_mentions" else [f]):
+                if isinstance(o.get(k), list):
+                    o[k] = [x for x in o[k] if not gone(x)]
+            if isinstance(o["detail"].get(f), list):
+                o["detail"][f] = [x for x in o["detail"][f] if not gone(x)]
+        out[w] = o
+    return out

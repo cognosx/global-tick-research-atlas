@@ -169,6 +169,9 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
         LL.extract(recs, prompt, msg, val, key, cache_dir=cache_dir, providers=(provider,), batch=1, local_cache=local_cache)
     ans = LL.cached_answers(recs, key, cache_dir, provider=provider, local_cache=local_cache)[provider]
     ans = {r.oa_id: ans.get(G.short_id(r.oa_id)) or ans.get(r.oa_id) for r in recs.itertuples()}
+    if kind == "entities":                       # same second look as notebook 11 cell 7 (no cost)
+        ans = M.reapply_roles({k: v for k, v in ans.items() if v},
+                              dict(zip(recs.oa_id, recs.oa_title + "\n" + recs.abstract + "\n" + recs.full_text)))
     out = score(cases, {k: v for k, v in ans.items() if v})
     print(f"{kind} regression ({ver}): {out.passed.sum()}/{len(out)} checks passed, "
           f"{out.groupby('case').passed.all().sum()}/{len(cases)} cases fully passed")
