@@ -556,6 +556,8 @@ def validate_facts(o: dict) -> dict | None:
              "level": "total" if G.S(p.get("level")).lower() == "total" else "subgroup",
              "split_by": "" if G.S(p.get("level")).lower() == "total" else
              _enum(p.get("split_by"), ["life_stage", "sex", "place", "period", "host", "tick_species", "other"], "other"),
+             **({"split_by": "sex"} if G.S(p.get("split_by")).lower() == "life_stage"
+                and _enum(p.get("life_stage"), STAGES, "") in ("female", "male") else {}),
              "evidence": G.S(p.get("evidence")).strip()}
         prev.append(r)
     lab = [{"step": _enum(x.get("step"), LAB_STEPS, "other"), "country": _iso3(x.get("country")),
@@ -668,6 +670,8 @@ def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
                                   "n_examined": inf.n_tested, "n_infested": inf.n_positive, "evidence": inf.evidence})
             out["infestation"] = pd.concat([out["infestation"], extra], ignore_index=True)
             p = p[~p.index.isin(inf.index)].copy()
+        if "split_by" in p and "life_stage" in p:      # "females / males" is a split by sex, whatever the model said
+            p.loc[p.split_by.eq("life_stage") & p.life_stage.isin(["female", "male"]), "split_by"] = "sex"
         key = [c for c in ("oa_id", "setting", "pathogen", "tested_organism", "sample_type", "life_stage", "place", "period",
                            "n_tested", "n_positive", "unit", "level", "split_by") if c in p]
         p = p.drop_duplicates(key).copy()                  # the same record given twice (text + table)
@@ -811,22 +815,51 @@ def grounding(prev: pd.DataFrame, texts: dict[str, str]) -> pd.DataFrame:
     return p
 
 
+_VIRUS_ACRONYMS = {"tbev": "tick-borne encephalitis virus", "cchfv": "crimean-congo hemorrhagic fever virus",
+                   "cchf": "crimean-congo hemorrhagic fever virus", "sftsv": "severe fever with thrombocytopenia syndrome virus",
+                   "powv": "powassan virus", "dtv": "deer tick virus", "kfdv": "kyasanur forest disease virus",
+                   "ohfv": "omsk hemorrhagic fever virus", "liv": "louping ill virus", "hrtv": "heartland virus",
+                   "bhav": "bhanja virus", "ctfv": "colorado tick fever virus", "sfgr": "spotted fever rickettsia",
+                   "llov": "lloviu virus", "yezv": "yezo virus", "aspv": "african swine fever virus", "asfv": "african swine fever virus"}
+
+
 def cross_check(t: dict[str, pd.DataFrame], entity_answers: dict) -> pd.DataFrame:
-    """Pathogens with field prevalence records that the entity answer of the same paper does not list (by epithet
-    or last word). Use: add them to the paper's pathogens (union) in the final tables; endosymbionts appear here
+    """Pathogens with field prevalence records that the entity answer of the same paper does not list. Names are
+    compared on their epithet (abbreviations match), group words are ignored ("spp.", "s.l.", "antibodies"), a genus
+    or group matches any listed member of that genus, and common virus acronyms match their full names (TBEV, CCHFV,
+    SFTSV, POWV...). Use: add them to the paper's pathogens (union) in the final tables; endosymbionts appear here
     when the entity answer put them under other_organisms."""
     import unicodedata
     def nz(x):
         x = unicodedata.normalize("NFKD", G.S(x)).encode("ascii", "ignore").decode().lower()
+        x = re.sub(r"\([^)]*\)", " ", x)
+        x = re.sub(r"\b(s\.?\s?l\.?|s\.?\s?s\.?|sensu lato|sensu stricto|spp?|species|group|complex|antibod\w*|dna|rna|"
+                   r"genospecies|like|types?|strains?|isolates?|infections?)\b\.?", " ", x)
         return re.sub(r"[^a-z0-9]+", " ", x).strip()
+    acr = {w: nz(v) for w, v in _VIRUS_ACRONYMS.items()}
+    def expand(x):
+        n = nz(x)
+        return {n} | {v for k, v in acr.items() if k == n or v == n} | {k for k, v in acr.items() if v == n}
     p = t["prevalence"]
     p = p[p.get("setting", "field").eq("field")] if len(p) else p
     rows = []
     for w, g in p.groupby("oa_id") if len(p) else []:
         o = entity_answers.get(w) or {}
-        have = " ".join(nz(x) for f in ("pathogens", "other_organisms") for x in (o.get(f) or []))
+        have = set()
+        for f in ("pathogens", "other_organisms"):
+            for x in o.get(f) or []:
+                have |= expand(x)
+        words = {t_ for h in have for t_ in h.split()}
+        genera = {h.split()[0] for h in have if h} | {h.split()[0][0] for h in have if h}
         for pg in sorted(set(g.pathogen)):
-            k = nz(pg).split()
-            if k and k[-1] not in have.split():
+            names = expand(pg)
+            ok = False
+            for k in (n.split() for n in names):
+                if not k:
+                    continue
+                if (len(k) >= 2 and k[-1] in words) or (len(k) == 1 and (k[0] in words or k[0] in genera)) \
+                        or " ".join(k) in have:
+                    ok = True
+            if not ok and any(n for n in names):
                 rows.append({"oa_id": w, "pathogen_in_prevalence": pg, "records": int((g.pathogen == pg).sum())})
     return pd.DataFrame(rows, columns=["oa_id", "pathogen_in_prevalence", "records"])

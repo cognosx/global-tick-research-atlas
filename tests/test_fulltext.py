@@ -416,3 +416,20 @@ def test_specificity_panel_is_lab_tool():
         {"as_written": "Anaplasma platys", "role": "tested_negative", "quote": "no dog was positive for A. platys"}]})
     assert v["pathogens"] == ["Babesia gibsoni", "Anaplasma platys"]
     assert {r["as_written"]: r["role"] for r in v["detail"]["organism_roles"]}["Babesia canis"] == "lab_tool"
+
+
+def test_clean_keeps_abbreviated_pathogens_and_repairs_old_answers():
+    import gtra.fulltext_extract as F
+    v = F.validate_ft({"study_design": "field_survey", "pathogens": [
+        {"as_written": "A. marginale St. Maries", "role": "studied"}, {"as_written": "R. africae", "role": "detected"},
+        {"as_written": "Ixodes scapularis mononegavirales", "role": "detected"},
+        {"as_written": "Ixodes ricinus", "role": "detected"}]})
+    assert v["pathogens"] == ["A. marginale St. Maries", "R. africae", "Ixodes scapularis mononegavirales"]
+    assert [t["as_written"] for t in v["detail"]["tick_mentions"]] == ["Ixodes ricinus"]
+    old = {"pathogens": [], "tick_taxa": ["Dermacentor andersoni", "R. africae"],
+           "detail": {"pathogens": [{"as_written": "R. africae", "en": "R. africae"}],
+                      "tick_mentions": [{"as_written": "Dermacentor andersoni"}, {"as_written": "R. africae", "level": "species"}]}}
+    c = F.clean(old)
+    assert c["pathogens"] == ["R. africae"] and c["tick_taxa"] == ["Dermacentor andersoni"]
+    assert [t["as_written"] for t in c["detail"]["tick_mentions"]] == ["Dermacentor andersoni"]
+    assert F.clean(c) == c                                         # idempotent

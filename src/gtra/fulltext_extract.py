@@ -201,20 +201,39 @@ _LABEL_RX = re.compile(r"^(uncultured|unidentified|unclassified)\b.*\d+$|\b(otu|
 _INSTITUTION = re.compile(r"\b(department|university|universidad|universidade|faculty|institute|instituto|laborator|"
                           r"school of|college|hospital|ministry|centre for|center for)\b", re.I)
 _TICK_GENUS = re.compile(r"^(ixodes|dermacentor|amblyomma|rhipicephalus|hyalomma|haemaphysalis|ornithodoros|argas|"
-                         r"otobius|bothriocroton|carios|boophilus|[idarho]\.)\s", re.I)
+                         r"otobius|bothriocroton|carios|boophilus)\s+[a-z]+$", re.I)   # full genus + epithet only
+# before 2026-12-06 the pattern also took "A. / R. / D. / H. / I. / O." abbreviations and "Ixodes ... virus" names,
+# so A. marginale, R. africae, Rhipicephalus-associated viruses... were moved from pathogens to ticks; clean() repairs it
+_OLD_TICK = re.compile(r"^(ixodes|dermacentor|amblyomma|rhipicephalus|hyalomma|haemaphysalis|ornithodoros|argas|"
+                       r"otobius|bothriocroton|carios|boophilus|[idarho]\.)\s", re.I)
 
 
 def clean(o: dict) -> dict:
     """Free clean-up of a full-text answer (also for cached answers): no institutions as places, no tick species
-    among pathogens (moved to tick_mentions if missing there)."""
+    among pathogens (moved to tick_mentions if missing there). Also puts back pathogens that the older pattern
+    wrongly moved to ticks (abbreviated genera A. / R. / D. / H. / I. / O., virus names starting with a tick genus)."""
     if not o:
         return o
     o = dict(o)
     for f in ("study_places", "study_regions"):
         if isinstance(o.get(f), list):
             o[f] = [x for x in o[f] if not _INSTITUTION.search(G.S(x.get("as_written") if isinstance(x, dict) else x))]
+    det0 = o.get("detail") or {}
+    if isinstance(o.get("pathogens"), list) and isinstance(det0.get("pathogens"), list):   # repair the old bug
+        have = set(o["pathogens"])                    # detail.pathogens holds only the kept (included) items
+        back = [n for n in dict.fromkeys(G.S(d.get("en") or d.get("as_written")) for d in det0["pathogens"] if isinstance(d, dict))
+                if n and n not in have and _OLD_TICK.match(n + " ") and not _TICK_GENUS.match(n)]
+        if back:
+            o["pathogens"] = o["pathogens"] + back
+            det = dict(det0)
+            bk = {b.lower() for b in back}
+            det["tick_mentions"] = [t for t in det.get("tick_mentions") or [] if not (isinstance(t, dict)
+                                    and G.S(t.get("as_written")).lower() in bk)]
+            o["detail"] = det
+            if isinstance(o.get("tick_taxa"), list):
+                o["tick_taxa"] = [t for t in o["tick_taxa"] if G.S(t).lower() not in bk]
     if isinstance(o.get("pathogens"), list):
-        ticks = [x for x in o["pathogens"] if _TICK_GENUS.match(G.S(x) + " ")]
+        ticks = [x for x in o["pathogens"] if _TICK_GENUS.match(G.S(x).strip())]
         o["pathogens"] = [x for x in o["pathogens"] if x not in ticks]
         if ticks:
             det = dict(o.get("detail") or {})
@@ -231,6 +250,9 @@ _ROLE_ALIASES = {"positive": "detected", "found": "detected", "identified": "det
                  "cited": "background", "literature": "background", "experimental": "studied", "unknown": "unclear"}
 
 
+_LAB_ORGANISM = re.compile(r"^(escherichia coli|e\.?\s?coli|micrococcus luteus|m\.\s?luteus|candida albicans|c\.\s?albicans|"
+                           r"staphylococcus aureus|s\.\s?aureus|pichia pastoris|p\.\s?pastoris|komagataella|"
+                           r"saccharomyces cerevisiae|bacillus subtilis|m13\w*|bl21\b|dh5)", re.I)
 _PANEL = re.compile(r"specificit|cross[- ]?reactiv|exclusivity|non[- ]?target|panel of", re.I)
 
 
@@ -596,7 +618,8 @@ def roles_table(answers: dict) -> pd.DataFrame:
     """One row per organism item of v7 answers (detail.organism_roles): oa_id, field, as_written, role, quote,
     included. Answers without roles give no rows."""
     rows = [{"oa_id": w, **r} for w, o in answers.items() for r in ((o or {}).get("detail") or {}).get("organism_roles") or []]
-    return pd.DataFrame(rows, columns=["oa_id", "field", "as_written", "en", "role", "quote", "included"])
+    cols = ["oa_id", "field", "as_written", "en", "role", "quote", "included", "relabelled"]
+    return pd.DataFrame(rows, columns=cols)
 
 
 def _name_in(name: str, t: str) -> bool:
@@ -686,6 +709,10 @@ def reapply_roles(answers: dict, texts: dict[str, str], include=INCLUDE_ROLES) -
             r = dict(r)
             if r["role"] in ("tested_negative", "unclear") and _PANEL.search(_sentence_of(r["quote"], texts.get(w, ""))):
                 r["role"], r["relabelled"] = "lab_tool", "specificity sentence"
+            title = G.S(texts.get(w, "")).split("\n", 1)[0].lower()
+            if r["role"] in ("studied", "unclear", "tested_negative") and _LAB_ORGANISM.match(r["as_written"].strip()) \
+                    and r["as_written"].split()[-1].lower().strip(".") not in title:
+                r["role"], r["relabelled"] = "lab_tool", "classic lab organism not named in the title"
             r["included"] = r["role"] in include or r["role"] == "unlabelled"
             new.append(r)
         kept = {f: {_gnorm(x) for r in new if r["included"] and r["field"] == f for x in (r["as_written"], r["en"]) if x}

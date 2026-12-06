@@ -104,3 +104,37 @@ def test_reapply_roles_uses_the_sentence():
     n = {"W": F.validate_ft({"pathogens": [{"as_written": "CCHFV", "role": "tested_negative",
                                             "quote": "None of the 240 ticks was positive for CCHFV."}]})}
     assert F.reapply_roles(n, {"W": t})["W"]["pathogens"] == ["CCHFV"]
+
+
+def test_sex_split_and_idempotent_facts_validation():
+    import json
+    a = X.validate_facts({"prevalence": [{"pathogen": "A. ovis", "n_tested": 60, "n_positive": 10, "life_stage": "female",
+                                          "split_by": "life_stage"},
+                                         {"pathogen": "A. ovis", "n_tested": 50, "n_positive": 3, "life_stage": "nymph",
+                                          "split_by": "life_stage"}]})
+    assert [r["split_by"] for r in a["prevalence"]] == ["sex", "life_stage"]
+    assert X.validate_facts(json.loads(json.dumps(a))) == a
+    c = [c for c in RG.load_cases("facts") if c["id"] == "F11"]
+    assert RG.score_facts(c, {RG._oa_id(c[0]): a}).passed.all()
+
+
+def test_cache_reads_only_its_version(tmp_path):
+    import json
+    import gtra.llm_label as LL
+    loc = tmp_path / "local.jsonl"
+    loc.write_text("\n".join(json.dumps({"key": f"W1|p|{v}", "oa_id": "W1", "provider": "p", "obj": {"v": v}})
+                             for v in ("facts-v4", "ent-v8")) + "\n")
+    c = LL._Cache(tmp_path / "drive", "ent-v8", str(loc))
+    assert list(c.data) == ["W1|p|ent-v8"]
+
+
+def test_classic_lab_organisms_become_lab_tools_unless_in_title():
+    raw = {"study_design": "experimental", "pathogens": [
+        {"as_written": "Escherichia coli", "role": "studied", "quote": "Gram-negative Escherichia coli (1106)"},
+        {"as_written": "Micrococcus luteus", "role": "studied", "quote": "Micrococcus luteus (CIP A270)"},
+        {"as_written": "Babesia microti", "role": "studied", "quote": "mice infected with B. microti"}]}
+    v = {"W": F.validate_ft(raw)}
+    out = F.reapply_roles(v, {"W": "Activation of the tick Toll pathway to control infection\nbody"})["W"]
+    assert out["pathogens"] == ["Babesia microti"]
+    keep = F.reapply_roles(v, {"W": "Escherichia coli O157 in Ixodes ticks\nbody"})["W"]
+    assert "Escherichia coli" in keep["pathogens"] and "Micrococcus luteus" not in keep["pathogens"]

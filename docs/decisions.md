@@ -641,3 +641,23 @@ F.reapply_roles(answers, texts) now looks at the whole sentence each quote comes
 unclear items in a sentence about specificity, cross-reactivity or a panel become lab_tool. Applied in notebook 11
 cell 7 and in the regression scoring. On the cached v8 regression answers: all scorable checks pass (46/46; the 3
 other cases passed in Colab). A real negative ("None of the 240 ticks was positive for CCHFV") is unchanged.
+
+## 2026-12-06 · Fourth audit: entities v8 (200 papers) against the papers' text
+Regression: entities 53/53 (v8 + sentence check), facts 21/22 (F11: a split by females/males labelled life_stage).
+Roles: 3,567 organism items, 71% kept as findings; quotes in the text 94.6%. Left-out items read in context: lab
+tools correct (cloning hosts, controls, helper phage, a Russian specificity panel), references correct (tree
+members, sequence distances, cited results of other studies), background correct. Wrong: B. henselae (16/200
+seropositive) labelled lab_tool; immune-challenge microbes and an E. coli vaccine vehicle labelled studied;
+A. sculptum (source of a studied salivary protein) labelled background. Missed: B. bovis and B. bigemina named only
+inside another item's quote. All suspected tick and pathogen misses of the automatic reference were present under
+a longer name (s.l., "species group", "-like sequence").
+Bug found (ours, since v4): clean() treated abbreviated genera A. / R. / D. / H. / I. / O. as tick genera and
+moved 32 pathogen items in 15 papers (A. marginale, R. africae, R. raoultii, R. helvetica, A. phagocytophilum...,
+also virus names starting with a tick genus) from pathogens to ticks (v5: 50 items). Part of the "v5 regression"
+was this bug. Fixed; clean() also repairs cached answers (pathogen items 935 -> 964 with the other rules).
+Other fixes: reapply_roles relabels classic lab organisms (E. coli, M. luteus, C. albicans, S. aureus, Pichia...)
+labelled studied / unclear / tested_negative as lab_tool unless the title names them (5 items, all correct);
+post() and validate_facts call a females/males split "sex"; cross_check compares names on epithets, ignores
+"spp. / s.l. / antibodies", matches genera and virus acronyms (TBEV, CCHFV...): flags 45 -> 11; the LLM cache
+reads only its own version from the shared local file (it copied every version's answers into each folder).
+Diseases: 89% written exactly in the text; most others are Russian inflected forms; ~6/146 derived.

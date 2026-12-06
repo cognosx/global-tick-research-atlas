@@ -44,10 +44,12 @@ class _Cache:
                     on_drive.add(d["key"])
                 except Exception:
                     pass
-        if self.local.exists():
+        if self.local.exists():                          # the local file is shared by every version: keep only this one
             for line in open(self.local, encoding="utf-8"):
                 try:
                     d = json.loads(line)
+                    if not str(d["key"]).endswith("|" + name):
+                        continue
                     self.data[d["key"]] = d
                 except Exception:
                     pass
