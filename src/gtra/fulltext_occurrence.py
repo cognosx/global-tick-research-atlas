@@ -371,8 +371,10 @@ def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, know
     d["taxonID"] = ""
     if resolver is not None and len(d):
         pool = _pool(d, known)
-        res = {n: resolve(n, resolver, pool, gbif) for n in d.scientificName.unique()}
-        d["scientificName"], d["taxonID"] = zip(*[res[n] for n in d.scientificName])
+        tick = d.taxon_group.eq("tick") if "taxon_group" in d else pd.Series(True, index=d.index)
+        res = {n: resolve(n, resolver, pool, gbif) for n in d.scientificName[tick].unique()}   # fleas etc.: not looked up
+        d.loc[tick, "scientificName"] = [res[n][0] for n in d.scientificName[tick]]
+        d.loc[tick, "taxonID"] = [res[n][1] for n in d.scientificName[tick]]
     d["name_method"] = d.taxonID.map(_method)
     return d
 

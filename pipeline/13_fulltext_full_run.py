@@ -241,7 +241,7 @@ if len(NQ):
                     cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
     OCC, NDEC = O.apply_llm_names(OCC, NQ, NA, resolver, O._pool(OCC, KNOWN), gbif=GB)
     NDEC.to_csv(OUT / "occurrence_names_llm_decisions.csv", index=False)
-    print(f"names left by the code: {len(NQ)} | LLM suggestion confirmed by NCBI: {int(NDEC.accepted.sum())} | "
+    print(f"names left by the code: {len(NQ)} | LLM suggestion confirmed by NCBI / GBIF: {int(NDEC.accepted.sum())} | "
           f"still unmatched: {int((~NDEC.accepted).sum())}")
     display(NDEC.sort_values("accepted").head(25))
 # your decisions (kept between reruns), then the final rule: a name that is not a recognised species -> its genus + remark
@@ -257,9 +257,9 @@ DWC = O.to_dwc(FIELD, RS, public=True)
 DWC.to_csv(OUT / f"occurrence_dwc_{TAG}_public.csv", index=False)
 O.to_dwc(FIELD, RS, public=False).to_csv(OUT / f"occurrence_dwc_{TAG}_private.csv", index=False)
 print(f"Darwin Core: {len(DWC):,} records from {DWC.occurrenceID.str.split(':').str[1].nunique():,} papers | "
-      f"NCBI taxon {DWC.taxonID.ne('').mean():.1%} | coordinates {DWC.decimalLatitude.notna().mean():.1%} | "
+      f"taxon (NCBI {DWC.taxonID.str.startswith('NCBI').mean():.1%}, GBIF {DWC.taxonID.str.startswith('GBIF').mean():.1%}) | coordinates {DWC.decimalLatitude.notna().mean():.1%} | "
       f"eventDate {DWC.eventDate.ne('').mean():.1%} | absences {DWC.occurrenceStatus.eq('absent').sum():,}")
-print("names not matched to an NCBI tick taxon (check spelling):",
+print("names without a taxon (see occurrence_names_to_review.xlsx):",
       FIELD[FIELD.taxon_group.eq("tick") & FIELD.taxonID.eq("")].scientificName.value_counts().head(20).to_dict())
 
 # %%

@@ -734,3 +734,6 @@ use_suggested / use_corrected_name / genus_only / keep_as_written, kept between 
 still not matched to a recognised species is recorded at genus level with identificationRemarks "published as
 '...', not matched to a recognised species" (e.g. "Argas argas"); name_method = genus_fallback. Undescribed taxa
 ("sp. near ...") keep their identificationQualifier instead.
+Rerun with GBIF: ncbi 1,788, gbif 12, llm+ncbi 2, genus_fallback 1 (Argas argas), unmatched 1 (H. numidiana: not in
+GBIF either -> review sheet). GBIF gives accepted names for synonyms: Haemaphysalis otophila -> H. parva; Hyalomma
+sulcata -> Haemaphysalis sulcata. Non-tick taxa are no longer sent to the name authorities.
