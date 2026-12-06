@@ -71,7 +71,7 @@ _DMS_LONFIRST = re.compile(_DMS2 + _EW + _SEP + _DMS1 + _NS, re.I)
 _DSEP = r"[\s,;/]*(?:and\s+)?(?:(?:lon(?:gitude)?|long\.?|lat(?:itude)?)\s*:?\s*)?"
 _DEC = re.compile(r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS + _DSEP + r"(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW, re.I)
 _DEC_LONFIRST = re.compile(r"(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW + _DSEP + r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS, re.I)
-_DEC_PAIR = re.compile(r"(?<![\d.])(-?\d{1,2}\.\d{4,})\s*[,;]\s*(-?\d{1,3}\.\d{4,})(?![\d.])")   # "41.36499, -70.46853"
+_DEC_PAIR = re.compile(r"(?<![\d.])(-?\d{1,2}\.\d{4,})(?:\s*[,;]\s*|\t\s*)(-?\d{1,3}\.\d{4,})(?![\d.])")   # also table cells   # "41.36499, -70.46853"
 _COORD_CHARS = str.maketrans({"\u2212": "-", "\u2012": "-", "\u2013": "-", "\u02b9": "'", "\u02bc": "'", "\u02ba": '"',
                               "\u2033": '"', "\u00a0": " ", "\u2009": " ", "\u202f": " "})
 
