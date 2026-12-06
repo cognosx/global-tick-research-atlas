@@ -1,0 +1,255 @@
+"""
+Tick occurrence records from the full text: species x place x date x life stage x count, as the paper reports them
+(one record per table row or cell, explicit absences too), then a Darwin Core table (basisOfRecord =
+MaterialCitation) for species distribution models, seasonality and GBIF.
+
+    OCC_VERSION, OCC_PROMPT, message_occ        prompt (reads title, abstract, keywords, Methods + Results + tables)
+    validate_occ(o)                              typed, ranges checked, nothing invented
+    table(answers, sample)                       one row per record
+    checks(occ, texts, pub_years)                grounding against the text: species named, count written, coordinates
+                                                 also found by the rule-based extractor, year written / not after
+                                                 publication, hemisphere vs country
+    summary(occ)                                 coverage per field
+    to_dwc(occ, sample, public=True)             Darwin Core occurrence table
+    review_sheet(...)                            Excel sheet for a human check (30 papers)
+"""
+from __future__ import annotations
+
+import re
+
+import pandas as pd
+
+from . import screen_llm as G
+from . import fulltext_facts as X
+from . import fulltext_extract as F
+
+OCC_VERSION = "gtra-occurrence-ft-pilot-v1"
+STAGES = ["larva", "nymph", "adult", "female", "male", "mixed", "egg", "not_stated"]
+PROTOCOLS = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
+             "environment_other", "not_stated", "other"]
+PRECISION = ["day", "month", "season", "year", "range", "not_stated"]
+
+OCC_PROMPT = f"""You extract tick OCCURRENCE records from tick research papers for a global atlas used for species
+distribution models, seasonality studies and the Global Biodiversity Information Facility (GBIF). Each record has
+TITLE, ABSTRACT, KEYWORDS and the full METHODS AND RESULTS (with tables as tab-separated text when available).
+
+An occurrence = ticks of one species (or genus, if not identified further) COLLECTED BY THIS STUDY at one place in
+one time unit, at one life stage, as the paper reports it. Give one record per table row or cell when the paper
+breaks results down by site, month, year, host or life stage (e.g. a table of sites x species -> one record per
+non-empty cell). If the paper only gives study-wide numbers, give one record per species for the whole study.
+Report explicit absences too: when the paper says a species was looked for and NOT found at a site or period
+(a 0 in a table of counts, "no H. marginatum was found at site B"), give a record with "status": "absent".
+
+Do NOT give: species cited from other studies or the literature, laboratory colonies, reared or experimentally
+infected ticks, museum specimens re-examined without collection data from this study, species only in a key or
+a phylogenetic tree. Do NOT invent anything: no coordinates from a place name (only those written in the text),
+no day or month not written, no total that the paper does not state (never add up counts), no country you guess.
+
+Return ONLY a JSON array, one object per record of the input (same order), each {{"i": record number,
+"occurrences": [ ... ]}}, every occurrence with keys:
+- "species": tick name as written (e.g. "I. ricinus", "Hyalomma spp."); "level": "species", "genus" or "complex".
+- "status": "present" or "absent".
+- "life_stage": one of {STAGES}.
+- "count": integer number of ticks as written for this record, or null; "count_as_written": the count phrase (<= 8 words).
+- "place": the most precise place name as written (site, village, park, farm, district), or "";
+  "admin": the province / state / county as written, or ""; "country": ISO 3166 alpha-3 of where it was collected,
+  or "" if the text does not make it clear.
+- "lat", "lon": decimal degrees ONLY if the text gives coordinates for this place (convert degrees-minutes-seconds;
+  south and west are negative), else null; "coords_as_written": the coordinates as written, or "".
+- "elevation_m": number as written for this place, or null.
+- "date_from", "date_to": the collection date or period as "YYYY", "YYYY-MM" or "YYYY-MM-DD", only as precise as the
+  text; same value twice for a single date; "date_precision": one of {PRECISION}; "date_as_written": as written.
+- "protocol": one of {PROTOCOLS}; "host": host species or group as written when collected from hosts, else "".
+- "habitat": habitat as written for this place (e.g. "mixed forest", "pasture"), or "".
+- "evidence": "Table n" or the shortest exact text (<= 25 words) that gives this record.
+Empty list when the paper reports no field collection of ticks. Before answering, check: every name, number,
+coordinate and date you return is written in the text; otherwise use null or "".
+"""
+
+
+def message_occ(batch: list[dict]) -> str:
+    return X.message_facts(batch)
+
+
+def _date(x) -> str:
+    v = G.S(x).strip()
+    m = re.fullmatch(r"((?:18|19|20)\d\d)(?:-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?)?", v)
+    return v if m else ""
+
+
+def _coord(x, lim: float):
+    v = X._float(x)
+    return round(v, 5) if v is not None and abs(v) <= lim else None
+
+
+def validate_occ(o: dict) -> dict | None:
+    if not isinstance(o, dict):
+        return None
+    out = []
+    for r in X._list(o.get("occurrences")):
+        if not isinstance(r, dict) or not G.S(r.get("species")).strip():
+            continue
+        lat, lon = _coord(r.get("lat"), 90), _coord(r.get("lon"), 180)
+        if lat is None or lon is None or (lat == 0 and lon == 0):
+            lat = lon = None
+        d1, d2 = _date(r.get("date_from")), _date(r.get("date_to"))
+        d2 = d2 or d1
+        if d1 and d2 and d2 < d1:
+            d1, d2 = d2, d1
+        cnt = X._int(r.get("count"))
+        out.append({
+            "species": G.S(r.get("species")).strip(),
+            "level": X._enum(r.get("level"), ["species", "genus", "complex"], "species"),
+            "status": "absent" if G.S(r.get("status")).strip().lower() == "absent" else "present",
+            "life_stage": X._enum(r.get("life_stage"), STAGES, "not_stated"),
+            "count": cnt if cnt is None or cnt >= 0 else None,
+            "count_as_written": G.S(r.get("count_as_written")).strip(),
+            "place": G.S(r.get("place")).strip(), "admin": G.S(r.get("admin")).strip(),
+            "country": X._iso3(r.get("country")),
+            "lat": lat, "lon": lon, "coords_as_written": G.S(r.get("coords_as_written")).strip() if lat is not None else "",
+            "elevation_m": X._float(r.get("elevation_m")) if (X._float(r.get("elevation_m")) or -1) >= 0 and
+            (X._float(r.get("elevation_m")) or 0) <= 6500 else None,
+            "date_from": d1, "date_to": d2,
+            "date_precision": X._enum(r.get("date_precision"), PRECISION, "not_stated") if d1 else "not_stated",
+            "date_as_written": G.S(r.get("date_as_written")).strip(),
+            "protocol": X._enum(r.get("protocol"), PROTOCOLS, "not_stated"),
+            "host": G.S(r.get("host")).strip(), "habitat": G.S(r.get("habitat")).strip(),
+            "evidence": G.S(r.get("evidence")).strip()})
+        if out[-1]["status"] == "absent":
+            out[-1]["count"] = 0 if out[-1]["count"] in (None, 0) else out[-1]["count"]
+    return {"occurrences": out}
+
+
+def table(answers: dict, sample: pd.DataFrame | None = None) -> pd.DataFrame:
+    par = sample.set_index("oa_id")["parser"].to_dict() if sample is not None and "parser" in sample else {}
+    rows = [{"oa_id": w, "parser": par.get(w, ""), "n": i + 1, **r}
+            for w, o in answers.items() for i, r in enumerate((o or {}).get("occurrences") or [])]
+    cols = ["oa_id", "parser", "n", "species", "level", "status", "life_stage", "count", "count_as_written", "place",
+            "admin", "country", "lat", "lon", "coords_as_written", "elevation_m", "date_from", "date_to",
+            "date_precision", "date_as_written", "protocol", "host", "habitat", "evidence"]
+    d = pd.DataFrame(rows, columns=cols)
+    return d.drop_duplicates(subset=[c for c in cols if c not in ("n", "evidence")]).reset_index(drop=True)
+
+
+# rough latitude / longitude signs of countries that lie entirely in one hemisphere (for a sign check)
+_SOUTH = {"ARG", "AUS", "BWA", "CHL", "LSO", "MDG", "MOZ", "NAM", "NZL", "PRY", "SWZ", "URY", "ZAF", "ZMB", "ZWE", "MWI",
+          "AGO", "BOL", "PER", "TZA", "BDI", "RWA"}
+_NORTH = {"USA", "CAN", "MEX", "RUS", "CHN", "JPN", "KOR", "IRN", "TUR", "PAK", "IND", "EGY", "DZA", "MAR", "TUN", "NGA",
+          "ETH", "SDN", "SEN", "MLI", "NER", "BFA", "GHA", "CIV", "BEN", "TGO", "IRQ", "SAU", "YEM", "THA", "VNM", "MNG",
+          "KAZ", "KGZ", "UZB", "AFG"} | {"AUT", "BEL", "BGR", "CHE", "CZE", "DEU", "DNK", "ESP", "EST", "FIN", "FRA", "GBR",
+          "GRC", "HRV", "HUN", "IRL", "ISL", "ITA", "LTU", "LVA", "NLD", "NOR", "POL", "PRT", "ROU", "SRB", "SVK", "SVN",
+          "SWE", "UKR", "BLR", "MDA", "BIH", "MKD", "ALB", "MNE", "LUX"}
+_WEST = {"USA", "CAN", "MEX", "BRA", "ARG", "CHL", "COL", "PER", "BOL", "URY", "PRY", "VEN", "ECU", "CUB", "PAN", "CRI",
+         "GTM", "HND", "NIC", "SLV"}
+_EAST = {"RUS", "CHN", "JPN", "KOR", "IND", "PAK", "IRN", "AUS", "NZL", "THA", "VNM", "KEN", "TZA", "UGA", "ETH", "ZAF",
+         "EGY", "TUR", "POL", "DEU", "ITA", "CZE", "SVK", "HUN", "ROU", "BGR", "GRC", "MNG", "KAZ", "MOZ", "ZWE", "ZMB"}
+
+
+def checks(occ: pd.DataFrame, texts: dict[str, str], pub_years: dict | None = None,
+           rule_coords: dict | None = None) -> pd.DataFrame:
+    """Adds per record: species_in_text, count_in_text (count written; absences and nulls pass), coords_in_rules
+    (within 0.02 deg of a coordinate the rule-based extractor found in the same paper), coords_sign_ok
+    (hemisphere consistent with the country), year_in_text, year_ok (not after the publication year)."""
+    T = {w: F._gnorm(t) for w, t in texts.items()}
+    N = {w: X._numbers(t) for w, t in texts.items()}
+    rc = rule_coords if rule_coords is not None else {w: X._coords(t) for w, t in texts.items()}
+    d = occ.copy()
+    def named(w, s):
+        t, g = T.get(w, ""), F._gnorm(s).split()
+        return bool(F._name_in(s, t) or (g and g[0] in t.split()))
+    d["species_in_text"] = [named(w, s) for w, s in zip(d.oa_id, d.species)]
+    d["count_in_text"] = [c is None or pd.isna(c) or int(c) == 0 or int(c) in N.get(w, set())
+                          for w, c in zip(d.oa_id, d["count"])]
+
+    def near(w, la, lo):
+        if la is None or pd.isna(la):
+            return None
+        return any(abs(c["lat"] - la) < .02 and abs(c["lon"] - lo) < .02 for c in rc.get(w, []))
+    d["coords_in_rules"] = [near(w, la, lo) for w, la, lo in zip(d.oa_id, d.lat, d.lon)]
+
+    def sign(c, la, lo):
+        if la is None or pd.isna(la) or not c:
+            return None
+        return not ((c in _SOUTH and la > 0) or (c in _NORTH and la < 0) or (c in _WEST and lo > 0) or (c in _EAST and lo < 0))
+    d["coords_sign_ok"] = [sign(c, la, lo) for c, la, lo in zip(d.country, d.lat, d.lon)]
+    yr = lambda x: int(x[:4]) if G.S(x)[:4].isdigit() else None
+    d["year_in_text"] = [None if yr(a) is None else str(yr(a)) in G.S(texts.get(w, "")) for w, a in zip(d.oa_id, d.date_from)]
+    py = pub_years or {}
+    d["year_ok"] = [None if yr(b) is None or not py.get(w) else yr(b) <= int(py[w]) for w, b in zip(d.oa_id, d.date_to)]
+    return d
+
+
+def summary(d: pd.DataFrame) -> pd.DataFrame:
+    p = d[d.status.eq("present")]
+    share = lambda s: round(float(s.mean()), 3) if len(s) else None
+    rows = {"records": len(d), "papers": d.oa_id.nunique(), "absences": int(d.status.eq("absent").sum()),
+            "with species level": share(p.level.eq("species")), "with count": share(p["count"].notna()),
+            "with place": share(p.place.ne("")), "with country": share(p.country.ne("")),
+            "with coordinates": share(p.lat.notna()), "with date": share(p.date_from.ne("")),
+            "date at month or day": share(p.date_precision.isin(["month", "day"])),
+            "with life stage": share(p.life_stage.ne("not_stated")), "with host": share(p.host.ne(""))}
+    if "species_in_text" in d:
+        rows.update({"species written in text": share(d.species_in_text.astype(bool)),
+                     "count written in text": share(d.count_in_text.astype(bool)),
+                     "coords also found by rules": share(d.coords_in_rules.dropna().astype(bool)),
+                     "coords hemisphere ok": share(d.coords_sign_ok.dropna().astype(bool)),
+                     "year written in text": share(d.year_in_text.dropna().astype(bool)),
+                     "year not after publication": share(d.year_ok.dropna().astype(bool))})
+    return pd.Series(rows, name="value").to_frame()
+
+
+def _iso2(c: str) -> str:
+    try:
+        import pycountry
+        return pycountry.countries.get(alpha_3=c).alpha_2 if c else ""
+    except Exception:
+        return ""
+
+
+def to_dwc(d: pd.DataFrame, sample: pd.DataFrame | None = None, public: bool = True) -> pd.DataFrame:
+    """Darwin Core occurrence table. basisOfRecord = MaterialCitation (material cited in a publication); eventDate
+    as ISO 8601 (a range 'from/to' when the dates differ); references = DOI of the paper. Public: no evidence quote."""
+    doi = sample.set_index("oa_id")["oa_doi"].to_dict() if sample is not None and "oa_doi" in sample else {}
+    ev = [a if a == b else f"{a}/{b}" if a else "" for a, b in zip(d.date_from, d.date_to)]
+    stage = d.life_stage.map(lambda s: {"female": "adult", "male": "adult", "not_stated": ""}.get(s, s))
+    sex = d.life_stage.map(lambda s: s if s in ("female", "male") else "")
+    out = pd.DataFrame({
+        "occurrenceID": "gtra:" + d.oa_id + ":" + d["n"].astype(str), "basisOfRecord": "MaterialCitation",
+        "verbatimIdentification": d.species, "taxonRank": d.level, "occurrenceStatus": d.status,
+        "lifeStage": stage, "sex": sex, "individualCount": d["count"].astype("Int64"),
+        "locality": d.place, "stateProvince": d.admin, "countryCode": d.country.map(_iso2),
+        "decimalLatitude": d.lat, "decimalLongitude": d.lon, "verbatimCoordinates": d.coords_as_written,
+        "minimumElevationInMeters": d.elevation_m, "maximumElevationInMeters": d.elevation_m,
+        "eventDate": ev, "verbatimEventDate": d.date_as_written, "samplingProtocol": d.protocol.replace("not_stated", ""),
+        "associatedTaxa": d.host.map(lambda h: f"host: {h}" if h else ""), "habitat": d.habitat,
+        "references": d.oa_id.map(lambda w: f"https://doi.org/{doi[w]}" if doi.get(w) else f"https://openalex.org/{w}")})
+    if not public:
+        out["gtra_evidence"] = d.evidence.values
+    return out
+
+
+def review_sheet(d: pd.DataFrame, sample: pd.DataFrame, path, n_papers: int = 30, seed: int = 17) -> pd.DataFrame:
+    ids = pd.Series(sorted(d.oa_id.unique()))
+    ids = set(ids.sample(min(n_papers, len(ids)), random_state=seed)) if len(ids) else set()
+    t = sample.set_index("oa_id")
+    x = d[d.oa_id.isin(ids)].copy()
+    x.insert(1, "title", x.oa_id.map(lambda w: G.S(t.loc[w, "oa_title"]) if w in t.index else ""))
+    x["correct"], x["fix"] = "", ""
+    try:
+        old = pd.read_excel(path, sheet_name="review", dtype=str).fillna("")
+        key = lambda z: list(zip(z.oa_id.astype(str), z.species.astype(str), z.place.astype(str), z.date_from.astype(str),
+                                 z.life_stage.astype(str)))
+        typed = {k: r for k, r in zip(key(old), old.to_dict("records")) if r.get("correct", "").strip()}
+        for i, k in zip(x.index, key(x.astype({"date_from": str}))):
+            if k in typed:
+                x.loc[i, "correct"], x.loc[i, "fix"] = typed[k].get("correct", ""), typed[k].get("fix", "")
+    except Exception:
+        pass
+    with pd.ExcelWriter(path) as xw:
+        x.to_excel(xw, sheet_name="review", index=False)
+        pd.DataFrame({"how to fill": [
+            "One row per occurrence record. correct: yes = species, place, date, stage and count are as the paper "
+            "reports them for ticks collected by this study; no = wrong or not a field record of this study (say what "
+            "in 'fix'); unsure. Also note in 'fix' records the paper reports but that are missing for that paper."]}
+        ).to_excel(xw, sheet_name="instructions", index=False)
+    return x

@@ -106,6 +106,11 @@ def score_entities(cases: list[dict], answers: dict) -> pd.DataFrame:
 
 def _fits(rec: dict, cond: dict) -> bool:
     for k, v in cond.items():
+        if k.endswith("≈"):                         # number within 0.01 (coordinates)
+            x = rec.get(k[:-1])
+            if x is None or abs(float(x) - float(v)) > 0.01:
+                return False
+            continue
         if k.endswith("~"):
             if _n(v) not in _n(rec.get(k[:-1])):
                 return False
@@ -144,7 +149,7 @@ def score_facts(cases: list[dict], answers: dict) -> pd.DataFrame:
                 hit = [r for r in recs if _fits(r, cond)]
                 ok = bool(hit) if "has" in ch else not hit
                 label = f"{ch['in']} {'has' if 'has' in ch else 'has no'} {cond}"
-                keys = [k.rstrip("~") for k in cond]
+                keys = [k.rstrip("~≈") for k in cond]
                 got = " | ".join(json.dumps({k: r.get(k) for k in keys}, ensure_ascii=False) for r in (hit or recs)[:6])
             rows.append({"case": c["id"], "why": c["why"], "check": label, "passed": bool(o) and ok,
                          "got": got if o else "(no answer)"})
@@ -159,9 +164,12 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
     if kind == "entities":
         from . import fulltext_extract as M
         prompt, msg, val, ver, score = M.FT_PROMPT, M.message_ft, M.validate_ft, version or M.FT_VERSION, score_entities
-    else:
+    elif kind == "facts":
         from . import fulltext_facts as M
         prompt, msg, val, ver, score = M.FACTS_PROMPT, M.message_facts, M.validate_facts, version or M.FACTS_VERSION, score_facts
+    else:
+        from . import fulltext_occurrence as M
+        prompt, msg, val, ver, score = M.OCC_PROMPT, M.message_occ, M.validate_occ, version or M.OCC_VERSION, score_facts
     cases = load_cases(kind)
     recs = records(cases)
     key = ver + "-regression"
@@ -169,8 +177,8 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
         LL.extract(recs, prompt, msg, val, key, cache_dir=cache_dir, providers=(provider,), batch=1, local_cache=local_cache)
     ans = LL.cached_answers(recs, key, cache_dir, provider=provider, local_cache=local_cache)[provider]
     ans = {r.oa_id: ans.get(G.short_id(r.oa_id)) or ans.get(r.oa_id) for r in recs.itertuples()}
-    if kind == "facts":                          # cached answers get today's validator rules (no cost)
-        ans = {k: M.validate_facts(v) for k, v in ans.items() if v}
+    if kind in ("facts", "occurrence"):          # cached answers get today's validator rules (no cost)
+        ans = {k: val(v) for k, v in ans.items() if v}
     if kind == "entities":                       # same clean-up and second look as notebook 11 cell 7 (no cost)
         ans = {k: M.clean(v) for k, v in ans.items() if v}
         ans = M.reapply_roles({k: v for k, v in ans.items() if v},

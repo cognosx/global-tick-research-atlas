@@ -666,6 +666,252 @@
      }
     }
    ]
+  },
+  {
+   "id": "O01",
+   "kind": "occurrence",
+   "why": "one record per site x species cell, with the coordinates of each site",
+   "title": "Ticks at three forest sites",
+   "abstract": "",
+   "text": "## Methods\nTicks were collected by dragging at site A (46°03′N, 14°30′E) and site B (45°48′N, 15°10′E) in June 2021.\n## Results\nTable 1. Ticks per site\nSite\tI. ricinus\tD. reticulatus\nA\t120\t0\nB\t85\t14",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "ricinus",
+      "place~": "A",
+      "count": 120,
+      "lat≈": 46.05,
+      "lon≈": 14.5,
+      "status": "present"
+     }
+    },
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "reticulatus",
+      "place~": "B",
+      "count": 14
+     }
+    },
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "reticulatus",
+      "place~": "A",
+      "status": "absent"
+     }
+    },
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "ricinus",
+      "date_from": "2021-06"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O02",
+   "kind": "occurrence",
+   "why": "southern and western coordinates are negative",
+   "title": "Amblyomma in Uruguay",
+   "abstract": "",
+   "text": "## Methods\nTicks were collected from cattle at a farm in Tacuarembó (31°42′S, 55°59′W) in 2019.\n## Results\nWe collected 64 Amblyomma triste adults.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "triste",
+      "lat≈": -31.7,
+      "lon≈": -55.983,
+      "count": 64,
+      "country": "URY",
+      "life_stage": "adult"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O03",
+   "kind": "occurrence",
+   "why": "counts per month: one record per month, no invented total",
+   "title": "Seasonal activity of Ixodes ricinus",
+   "abstract": "",
+   "text": "## Results\nIn 2018, 34 nymphs were collected in April, 51 in May and 12 in June at the study park.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "count": 51,
+      "date_from": "2018-05",
+      "life_stage": "nymph"
+     }
+    },
+    {
+     "in": "occurrences",
+     "has": {
+      "count": 12,
+      "date_from": "2018-06"
+     }
+    },
+    {
+     "in": "occurrences",
+     "none": {
+      "count": 97
+     }
+    }
+   ]
+  },
+  {
+   "id": "O04",
+   "kind": "occurrence",
+   "why": "species cited from other studies are not occurrences",
+   "title": "Ticks of wild boar in Croatia",
+   "abstract": "",
+   "text": "## Methods\nDermacentor marginatus was reported from this region by earlier studies [5]. We examined 70 hunted boars in 2020.\n## Results\nOnly Ixodes ricinus (n = 212) was found.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "ricinus",
+      "count": 212
+     }
+    },
+    {
+     "in": "occurrences",
+     "none": {
+      "species~": "marginatus",
+      "status": "present"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O05",
+   "kind": "occurrence",
+   "why": "a laboratory colony is not an occurrence",
+   "title": "Acaricide bioassay with a reference strain",
+   "abstract": "",
+   "text": "## Methods\nLarvae of the Mozo reference strain of Rhipicephalus microplus, maintained in our laboratory since 1999, were used in larval packet tests.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "none": {
+      "species~": "microplus"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O06",
+   "kind": "occurrence",
+   "why": "explicit absence is kept",
+   "title": "Hyalomma surveillance at two farms",
+   "abstract": "",
+   "text": "## Results\nAt farm 1, 23 Hyalomma marginatum adults were collected from cattle. No H. marginatum was found at farm 2.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "marginatum",
+      "place~": "2",
+      "status": "absent"
+     }
+    },
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "marginatum",
+      "place~": "1",
+      "count": 23,
+      "protocol": "from_hosts"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O07",
+   "kind": "occurrence",
+   "why": "a period gives a date range, no day or month invented",
+   "title": "Ticks on dogs",
+   "abstract": "",
+   "text": "## Methods\nTicks were removed from dogs between March and October 2019 in Nairobi, Kenya.\n## Results\nIn total 310 Rhipicephalus sanguineus s.l. were collected.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "sanguineus",
+      "date_from": "2019-03",
+      "date_to": "2019-10",
+      "country": "KEN"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O08",
+   "kind": "occurrence",
+   "why": "no coordinates from a place name",
+   "title": "Ticks in a city park",
+   "abstract": "",
+   "text": "## Results\n150 I. ricinus nymphs were collected in Stanley Park, Vancouver, Canada, in May 2022.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "ricinus",
+      "count": 150,
+      "lat": null,
+      "country": "CAN"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O09",
+   "kind": "occurrence",
+   "why": "ticks from hosts: host and protocol",
+   "title": "Cattle ticks in Uganda",
+   "abstract": "",
+   "text": "## Results\nA total of 1,240 Rhipicephalus appendiculatus were removed from 85 cattle in Mbarara district.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "appendiculatus",
+      "count": 1240,
+      "protocol": "from_hosts",
+      "host~": "cattle"
+     }
+    }
+   ]
+  },
+  {
+   "id": "O10",
+   "kind": "occurrence",
+   "why": "one record per life stage",
+   "title": "Haemaphysalis on birds",
+   "abstract": "",
+   "text": "## Results\nWe collected 45 larvae and 12 nymphs of Haemaphysalis concinna from 30 birds in 2017.",
+   "checks": [
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "concinna",
+      "count": 45,
+      "life_stage": "larva"
+     }
+    },
+    {
+     "in": "occurrences",
+     "has": {
+      "species~": "concinna",
+      "count": 12,
+      "life_stage": "nymph"
+     }
+    }
+   ]
   }
  ]
 }

@@ -14,7 +14,8 @@ def test_cases_are_well_formed():
             if c["kind"] == "entities":
                 assert ch["field"] in F.FIELDS and (ch.get("include") or ch.get("exclude"))
             else:
-                assert "path" in ch or ch.get("in") in ("prevalence", "infestation", "lab_work", "strains", "control")
+                assert "path" in ch or ch.get("in") in ("prevalence", "infestation", "lab_work", "strains", "control",
+                                                        "occurrences")
     r = RG.records(cs)
     assert r.oa_id.is_unique and r.oa_id.str.startswith("REG-").all()
 
@@ -152,3 +153,36 @@ def test_union_roles_release_public_tables():
     assert "quote" not in pub and pub.relabelled.notna().sum() == 1
     t = {"prevalence": pd.DataFrame({"oa_id": ["W1", "W1"], "evidence": ["Table 3", "Twenty-six of 55 ticks were positive"]})}
     assert X.public_tables(t)["prevalence"].evidence.tolist() == ["Table 3", ""]
+
+
+def test_occurrence_validate_score_dwc_checks():
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    cs = {c["id"]: c for c in RG.load_cases("occurrence")}
+    assert len(cs) >= 10
+    raw = {"occurrences": [
+        {"species": "I. ricinus", "status": "present", "life_stage": "mixed", "count": 120, "place": "site A",
+         "lat": 46.05, "lon": 14.5, "date_from": "2021-06", "date_to": "2021-06", "date_precision": "month"},
+        {"species": "I. ricinus", "count": 85, "place": "site B", "lat": 45.8, "lon": 15.1667, "date_from": "2021-06"},
+        {"species": "D. reticulatus", "count": 14, "place": "site B", "date_from": "2021-06"},
+        {"species": "D. reticulatus", "status": "absent", "place": "site A", "date_from": "2021-06"},
+        {"species": "X", "lat": 95, "lon": 10, "date_from": "June 2021"}]}
+    v = O.validate_occ(raw)
+    assert v["occurrences"][3]["count"] == 0 and v["occurrences"][4]["lat"] is None and v["occurrences"][4]["date_from"] == ""
+    assert RG.score_facts([cs["O01"]], {RG._oa_id(cs["O01"]): v}).passed.all()
+    bad = O.validate_occ({"occurrences": [{"species": "I. ricinus", "count": 205, "place": "all sites"}]})
+    assert not RG.score_facts([cs["O01"]], {RG._oa_id(cs["O01"]): bad}).passed.any()
+    S = pd.DataFrame({"oa_id": ["W1"], "oa_doi": ["10.1/x"], "parser": ["jats"], "oa_title": ["T"]})
+    d = O.table({"W1": v}, S)
+    text = cs["O01"]["text"]
+    c = O.checks(d.assign(country=["SVN"] * len(d)), {"W1": text}, {"W1": 2022})
+    assert c.species_in_text.tolist() == [True] * 4 + [False]
+    c = c.iloc[:4]
+    assert c.species_in_text.all() and c.count_in_text.all() and c.coords_in_rules.dropna().all()
+    assert c.year_ok.dropna().all() and c.coords_sign_ok.dropna().all()
+    dwc = O.to_dwc(d, S)
+    assert dwc.basisOfRecord.eq("MaterialCitation").all() and dwc.references.iloc[0] == "https://doi.org/10.1/x"
+    assert dwc.loc[3, "occurrenceStatus"] == "absent" and dwc.eventDate.iloc[0] == "2021-06"
+    assert "gtra_evidence" not in dwc and "gtra_evidence" in O.to_dwc(d, S, public=False)
+    s = O.summary(c)
+    assert s.loc["records", "value"] == 4 and s.loc["absences", "value"] == 1 and s.loc["with coordinates", "value"] == 0.667

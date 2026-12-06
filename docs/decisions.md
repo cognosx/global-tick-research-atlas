@@ -671,3 +671,14 @@ union_added.csv and in organism_roles as "added from the facts answer"); names s
 notebook 07 (tag ft_v8). Public files carry no text from the papers: organism_roles_public has no quotes, facts
 public tables keep only bare "Table n" references as evidence. The abstract dataset (07) is unchanged; cell 10
 compares both on the same papers.
+
+## 2026-12-06 · Occurrence records (notebook 14 pilot, prompt gtra-occurrence-ft-pilot-v1)
+Why: species, places, dates and GPS points were extracted as separate lists; the most reused form of tick data is
+the occurrence record (species x place x date x life stage x count) for distribution and climate models,
+seasonality and GBIF. src/gtra/fulltext_occurrence.py: prompt (one record per table row / cell, explicit
+absences, ticks collected by this study only; no coordinates from place names, no summed totals, dates only as
+precise as written), validator (ranges, ISO dates, absences = count 0), checks against the text (species written,
+count written, coordinates also found by the rule-based extractor, hemisphere vs country, year written and not after
+publication; species missing from the entity answer), Darwin Core table (basisOfRecord MaterialCitation, eventDate
+ISO 8601 with ranges, references = DOI; public without quotes), review sheet asking for precision and missing
+records. Regression: 10 synthetic cases (O01-O10). Same 200 papers and inputs as notebook 12. Not run yet.
