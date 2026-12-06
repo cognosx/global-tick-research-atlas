@@ -55,7 +55,7 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 N_PILOT = 200
-FT_VERSION = F.FT_VERSION          # newest prompt; "gtra-entities-ft-pilot-v4" = reuse the last pilot answers (no cost)
+FT_VERSION = F.FT_VERSION          # newest prompt; "gtra-entities-ft-pilot-v5" = reuse the last pilot answers (no cost)
 INCLUDE_TABLES = False                          # True = also send tables (as text) and figure captions
 PRICE_IN, PRICE_OUT = None, None                # <-- $ per 1M input / output tokens, to see the cost in cell 5
 

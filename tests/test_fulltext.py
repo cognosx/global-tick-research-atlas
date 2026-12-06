@@ -346,7 +346,7 @@ def test_fulltext_v4_rules():
     o = F.validate_ft({"pathogens": ["Rickettsia", "uncultured bacterium 7", "OTU 12", "plastid clone"],
                        "study_design": "field_survey"})
     assert o["pathogens"] == ["Rickettsia"]
-    assert "Escherichia coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v5")
+    assert "Escherichia coli DH5a" in F.FT_PROMPT and F.FT_VERSION.endswith("v6")
 
 
 def test_fulltext_review_flag(tmp_path):

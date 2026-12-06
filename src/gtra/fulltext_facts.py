@@ -605,6 +605,51 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
     return post(out)
 
 
+_BROAD = re.compile(r"\b(?:spp?\.?|s\.\s?l\.?|sensu lato|complex|group|genospecies)\b|^[A-Z][a-z]+$", re.I)
+
+
+def _genus(name: str) -> str:
+    t = re.sub(r"^(?:Candidatus|Ca\.)\s+", "", G.S(name).strip())
+    m = re.match(r"([A-Z][a-z]*)\.?", t)
+    return m.group(1).lower() if m else ""
+
+
+def _same_genus(a: str, b: str) -> bool:
+    """'borrelia' ~ 'b' ~ 'bo' (abbreviations), 'rickettsia' !~ 'borrelia'."""
+    a, b = _genus(a), _genus(b)
+    if not a or not b:
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return long_.startswith(short)
+
+
+def _repair_denominators(p: pd.DataFrame) -> pd.DataFrame:
+    """A species typed within a broader group often gets the group's POSITIVES as its n_tested ("B. afzelii 43 of
+    76", 76 = Borrelia s.l. positives of 370 ticks). When n_tested equals the n_positive of a broader record of the
+    same genus, paper, setting, stage, place, period and split, n_tested becomes that record's n_tested and the
+    old value goes to of_positive. Repaired rows: denominator_repaired = True."""
+    p = p.copy()
+    p["denominator_repaired"] = False
+    if "of_positive" not in p:
+        p["of_positive"] = None
+    keys = [c for c in ("oa_id", "setting", "life_stage", "place", "period", "split_by", "tested_organism") if c in p]
+    for _, g in p.groupby(keys, dropna=False):
+        if len(g) < 2:
+            continue
+        broad = g[g.pathogen.astype(str).str.contains(_BROAD) & g.n_tested.notna() & g.n_positive.notna()]
+        for i, r in g.iterrows():
+            if pd.isna(r.n_tested) or pd.isna(r.n_positive) or i in broad.index:
+                continue
+            for _, b in broad.iterrows():
+                if (_same_genus(b.pathogen, r.pathogen) and b.n_positive == r.n_tested and b.n_tested > r.n_tested
+                        and r.n_positive <= r.n_tested):
+                    p.at[i, "of_positive"] = r.n_tested
+                    p.at[i, "n_tested"] = b.n_tested
+                    p.at[i, "denominator_repaired"] = True
+                    break
+    return p
+
+
 def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     """Rule-based clean-up of the flat tables (also for tables saved by an earlier run): tick infestation moved out
     of prevalence, generic pathogens and denominator mismatches flagged, computed %, lab provider type."""
@@ -626,6 +671,7 @@ def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         key = [c for c in ("oa_id", "setting", "pathogen", "tested_organism", "sample_type", "life_stage", "place", "period",
                            "n_tested", "n_positive", "unit", "level", "split_by") if c in p]
         p = p.drop_duplicates(key).copy()                  # the same record given twice (text + table)
+        p = _repair_denominators(p)
         p["generic_pathogen"] = p.pathogen.str.strip().str.match(_GENERIC_PATHOGEN)
         ok = p["n_tested"].notna() & p["n_positive"].notna() & p["n_tested"].gt(0)
         p["prevalence_calc_pct"] = (100 * p["n_positive"] / p["n_tested"]).where(ok).round(2)
@@ -659,7 +705,9 @@ def checks(t: dict[str, pd.DataFrame]) -> pd.DataFrame:
             ("country missing", int(p.country.eq("").sum())), ("pools", int(p.unit.eq("pools").sum())),
             ("evidence fraction 'a/b' with b != n_tested", int(p.get("denominator_differs", pd.Series(dtype=bool)).sum())),
             ("generic pathogen ('TBPs', 'pathogens')", int(p.get("generic_pathogen", pd.Series(dtype=bool)).sum())),
-            ("not field (experimental / clinical / compilation)", int(p.get("setting", pd.Series(dtype=str)).ne("field").sum()))]
+            ("not field (experimental / clinical / compilation)", int(p.get("setting", pd.Series(dtype=str)).ne("field").sum())),
+            ("denominator repaired (species within a group: group positives -> of_positive)",
+             int(p.get("denominator_repaired", pd.Series(dtype=bool)).sum()))]
     return pd.DataFrame([{"check": c, "records": k, "share": round(k / n, 3)} for c, k in rows])
 
 

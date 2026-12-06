@@ -24,7 +24,8 @@ import pandas as pd
 from . import entities as E
 from . import screen_llm as G
 
-FT_VERSION = "gtra-entities-ft-pilot-v5"           # v5: + diseases only as written, no order names for "ticks"
+FT_VERSION = "gtra-entities-ft-pilot-v6"           # v6 = v5 + species identified by sequencing ARE findings
+# v5 (run 2026-12-06): diseases as written, background rules; over-excluded species identified by sequence identity
 FT_NOTE = """
 
 FULL TEXT. After the abstract, each record carries the full METHODS and RESULTS sections of the article, in reading
@@ -46,6 +47,10 @@ pathogens or other_organisms:
   luteus, E. coli, Candida albicans challenges), unless the study's question is about that microbe;
 - reference sequences from GenBank shown in a phylogenetic tree, and closest BLAST matches, unless the study says
   it detected that organism in its own samples.
+A species that THIS study identifies in its own samples by sequencing IS a finding and must be listed, even when the
+text words it as a comparison: "our sequences were 100% identical to R. raoultii", "the predominant species
+identified was R. africae (n = 15)", "R. helvetica sequences from two females" -> list R. raoultii, R. africae,
+R. helvetica. Only the reference sequences themselves (accession numbers, strains from other studies) are left out.
 List a pathogen only if this study looked for it or detected it in its own ticks, hosts, people or environment
 (positive or negative result). A sentence of background ("R. rickettsii causes Rocky Mountain spotted fever",
 "Hyalomma ticks are vectors of CCHF virus") is not a finding of this study. The same holds for tick species: a

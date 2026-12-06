@@ -59,7 +59,7 @@ OUT_X  = OUT_E / "fulltext_facts";  OUT_X.mkdir(parents=True, exist_ok=True)
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 INCLUDE_TABLES = True                                   # prevalence is often only in tables
-FACTS_VERSION = X.FACTS_VERSION          # newest prompt; "gtra-facts-ft-pilot-v3" = reuse the last pilot answers (no cost)
+FACTS_VERSION = X.FACTS_VERSION          # newest prompt; "gtra-facts-ft-pilot-v4" = reuse the last pilot answers (no cost)
 PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost
 
 # %%
@@ -135,6 +135,7 @@ print(f"facts answers: {len(ANS)} of {len(S)}")
 assert ANS, "No answers yet: set RUN_LLM = True in cell 6 and run it."
 T = X.tables(ANS, S)
 ENT = LL.cached_answers(S, F.FT_VERSION, LLM_CACHE)["gpt_6_luna"] or \
+      LL.cached_answers(S, "gtra-entities-ft-pilot-v5", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, "gtra-entities-ft-pilot-v4", LLM_CACHE)["gpt_6_luna"] or \
       LL.cached_answers(S, E.ENTITY_VERSION_V11, LLM_CACHE)["gpt_6_luna"]       # full-text entities if run, else abstract
 REV_IDS = {w for w in S.oa_id if F.is_review(ENT.get(w))}

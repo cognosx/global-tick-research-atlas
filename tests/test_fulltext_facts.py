@@ -136,3 +136,13 @@ def test_v3_dupes_split_cross():
     cc = X.cross_check(T, {"W1": {"pathogens": ["Borrelia afzelii"]}})
     assert list(cc.pathogen_in_prevalence) == ["R. helvetica"]
     assert X.cross_check(T, {"W1": {"pathogens": ["Rickettsia helvetica"]}}).empty
+
+
+def test_repair_denominators():
+    o = X.validate_facts({"prevalence": [
+        {"pathogen": "Borrelia burgdorferi sensu lato", "tested_organism": "I. ricinus", "n_tested": 370, "n_positive": 76, "level": "total"},
+        {"pathogen": "B. afzelii", "tested_organism": "I. ricinus", "n_tested": 76, "n_positive": 43, "level": "total"},
+        {"pathogen": "Rickettsia helvetica", "tested_organism": "I. ricinus", "n_tested": 76, "n_positive": 5, "level": "total"}]})
+    p = X.tables({"W1": o})["prevalence"].set_index("pathogen")
+    assert p.loc["B. afzelii", "n_tested"] == 370 and p.loc["B. afzelii", "of_positive"] == 76 and p.loc["B. afzelii", "denominator_repaired"]
+    assert p.loc["Rickettsia helvetica", "n_tested"] == 76 and not p.loc["Rickettsia helvetica", "denominator_repaired"]

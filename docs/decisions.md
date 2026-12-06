@@ -601,3 +601,16 @@ records now, all v2 false positives (isolates without denominators, strain share
 Crowder eggs row no longer "larva", no invented 1/1. Regression: less subgroup detail in some papers (New Jersey
 6 vs 17 records per pathogen; Czech genospecies by stage). Facts v4 (not run) = v3 + split_by, "one record per
 row or cell AND the total", other_arthropod, each record once. Entities v5 was not run (notebook 12 used v4).
+
+## 2026-12-06 · Third audit: entities v5 and facts v4 (200 papers)
+Entities v5: lab-tool items 38 (v3) -> 4, E. coli 1 paper; all extracted tick names 99.3% and pathogens 99.2%
+written in the text; gained-item grounding ticks 93% (v4: 80%), diseases 83% (76%). Regression: species that the
+study identified in its own samples by sequencing were dropped as "closest matches" (about 30 items, e.g.
+R. africae, R. asembonensis, R. raoultii, R. helvetica, B. afzelii). Entities v6 (not run) adds an explicit rule
+that sequencing identifications are findings. Tick items dropped in v5 were mostly generic labels (good).
+Facts v4: field prevalence records 1,021 (v3) -> 1,533, subgroup detail back (Czech Borrelia 9 -> 24), split_by
+filled (place 443, life stage 282, host 210 ...), numbers written in the text 99.7% (tables included).
+Denominators: some species typed within a group used the group's positives as n_tested (B. afzelii 43/76, 76 =
+Borrelia s.l. positives of 370). post() now repairs this (n_tested from the group, old value -> of_positive,
+flag denominator_repaired): 25 records in 2 papers. Union: 86 prevalence pathogens in 26 papers are missing from
+entity v5 answers -> take the union in the final tables (cross_check).
