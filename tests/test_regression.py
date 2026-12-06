@@ -243,7 +243,7 @@ def test_occurrence_resolver():
     from tests.test_taxa_lexicon import LEX
     d = pd.DataFrame({"oa_id": ["W", "W"], "species": ["I. ricinus", "Hy. dromeddari"]})
     out = O.scientific_names(d, {"W": "Ixodes ricinus Hyalomma"}, resolver=T.Resolver(LEX))
-    assert out.values[:, -2:].tolist() == [["Ixodes ricinus", "NCBI:txid34613"], ["Hyalomma dromeddari", ""]]
+    assert out[["scientificName", "taxonID"]].values.tolist() == [["Ixodes ricinus", "NCBI:txid34613"], ["Hyalomma dromeddari", ""]]
 
 
 class _FakeResolver:
@@ -271,3 +271,24 @@ def test_resolve_never_falls_back_to_genus():
     assert O.resolve("Hyalomma marginatum marginatum", r, pool)[1] == "NCBI:txid3"
     assert O.resolve("Hyalomma m. marginatum", r, pool)[1] == "NCBI:txid3"
     assert O.resolve("H. m. marginatum", r, pool)[1] == "NCBI:txid3"
+
+
+def test_llm_name_help_only_when_ncbi_confirms():
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    r = _FakeResolver()
+    d = pd.DataFrame({"oa_id": ["W", "W", "W"], "species": ["H. otophila", "Haemaphysalis longinus", "I. ricinus"],
+                      "country": ["ITA"] * 3})
+    d["taxon_group"] = "tick"
+    d = O.scientific_names(d, {"W": "Ixodes ricinus. H. otophila on hedgehogs. Hyalomma and Haemaphysalis longinus"}, resolver=r)
+    assert d.name_method.tolist() == ["unmatched", "unmatched", "ncbi"]
+    q = O.name_queue(d, {"W": "Title\nH. otophila on hedgehogs"})
+    assert q.name.tolist() == ["H. otophila", "Haemaphysalis longinus"] and "otophila" in q.context.iloc[0]
+    ans = {q.oa_id[0]: O.occ_names_validate({"name": "Haemaphysalis sulcata", "confidence": "high"}),   # confirmed
+           q.oa_id[1]: O.occ_names_validate({"name": "Haemaphysalis longicornis", "confidence": "low"})}  # too unsure
+    d2, dec = O.apply_llm_names(d, q, ans, r)
+    assert dec.accepted.tolist() == [True, False]
+    assert d2.name_method.tolist() == ["llm+ncbi", "unmatched", "ncbi"] and d2.taxonID.iloc[0] == "NCBI:txid1"
+    ans2 = {q.oa_id[0]: O.occ_names_validate({"name": "Hyalomma otophila", "confidence": "high"})}  # not a known species
+    assert not O.apply_llm_names(d, q, ans2, r)[1].accepted.iloc[0]
+    assert "NAME: H. otophila" in O.occ_names_message(q.to_dict("records"))

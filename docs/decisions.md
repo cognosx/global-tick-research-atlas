@@ -715,3 +715,8 @@ resolve(): a species name is never resolved to its genus; an ambiguous abbreviat
 that initial and kept only if exactly one is a known species (H. sulcata -> Haemaphysalis sulcata); "Genus x.
 epithet" is read as a subspecies; a misspelt epithet is matched to the closest species of the same genus in the corpus
 (>= 0.85); otherwise the name stays as written with no taxonID and appears in the "not matched" list.
+LLM help for occurrence names (user's request): names still without a taxon after the code rules (ambiguous
+abbreviation, misspelling) go to a small prompt (gtra-occurrence-names-v1; name, title, country, the paper's full
+tick names, text around the name; 10 names per call). A suggestion is kept only with high / medium confidence AND
+when the resolver confirms it as a tick taxon at the level asked; name_method records ncbi / llm+ncbi / unmatched;
+decisions in occurrence_names_llm_decisions.csv.

@@ -363,9 +363,11 @@ def scientific_names(d: pd.DataFrame, texts: dict[str, str], resolver=None, know
         return f"{gs.pop().capitalize()} {m.group(2)}{m.group(3)}" if len(gs) == 1 else n
     d["scientificName"] = d.scientificName.map(corpus)
     d["taxonID"] = ""
-    if resolver is not None:
-        d["scientificName"], d["taxonID"] = zip(*[resolve(n, resolver, pool) for n, pool in
-                                                  zip(d.scientificName, [_pool(d, known)] * len(d))]) if len(d) else ([], [])
+    if resolver is not None and len(d):
+        pool = _pool(d, known)
+        res = {n: resolve(n, resolver, pool) for n in d.scientificName.unique()}
+        d["scientificName"], d["taxonID"] = zip(*[res[n] for n in d.scientificName])
+    d["name_method"] = d.taxonID.map(lambda t: "ncbi" if t else "unmatched")
     return d
 
 
@@ -439,3 +441,76 @@ def resolve(name: str, resolver, pool: list[str] | None = None) -> tuple[str, st
         if _is_species_level(h2):
             return fmt(h2, cands[close[0]])
     return n, ""
+
+
+# --- LLM help for names the code cannot settle (accepted only when NCBI / the lexicon confirms the suggestion) ---
+OCC_NAMES_VERSION = "gtra-occurrence-names-v1"
+OCC_NAMES_PROMPT = """You help identify tick species names written in tick research papers. Each item has the NAME as
+written in one paper (often abbreviated, e.g. "H. sulcata", or misspelt, e.g. "Hyalomma dromeddari"), the paper's
+TITLE and COUNTRY, the FULL TICK NAMES that paper writes elsewhere, and the TEXT around the name.
+
+For each item give the accepted full scientific name of the tick taxon the authors mean: genus written in full,
+current spelling ("Haemaphysalis sulcata", "Hyalomma dromedarii", "Rhipicephalus decoloratus"). Use the paper's own
+full names and its region to choose between genera with the same initial. Keep the level the authors used: a
+subspecies stays a subspecies, "X sp." / "X spp." stays the genus, a group or complex stays a group. Leave "name"
+empty if you cannot tell with reasonable confidence; never invent a species.
+
+Return ONLY a JSON array, one object per item, in order: {"i": item number, "name": accepted name or "",
+"confidence": "high" | "medium" | "low", "reason": <= 20 words}."""
+
+
+def occ_names_message(batch: list[dict]) -> str:
+    return "Items:\n\n" + "\n\n".join(
+        f"{i}. NAME: {G.S(r.get('name'))}\nTITLE: {G.S(r.get('title'))[:250]}\nCOUNTRY: {G.S(r.get('country'))}\n"
+        f"FULL TICK NAMES IN THIS PAPER: {G.S(r.get('known'))[:400]}\nTEXT: {G.S(r.get('context'))[:700]}"
+        for i, r in enumerate(batch, 1))
+
+
+def occ_names_validate(o: dict) -> dict | None:
+    if not isinstance(o, dict):
+        return None
+    c = G.S(o.get("confidence")).strip().lower()
+    return {"name": re.sub(r"\s+", " ", G.S(o.get("name"))).strip()[:120],
+            "confidence": c if c in ("high", "medium", "low") else "low", "reason": G.S(o.get("reason"))[:200]}
+
+
+def _context(name: str, text: str, width: int = 300) -> str:
+    t = G.S(text)
+    ep = (_epithets(name) or [G.S(name).split()[-1] if G.S(name).split() else ""])[-1]
+    m = re.search(re.escape(ep[:6]), t, re.I) if ep else None
+    return t[max(0, m.start() - width):m.end() + width].replace("\n", " ") if m else ""
+
+
+def name_queue(d: pd.DataFrame, texts: dict[str, str], sample: pd.DataFrame | None = None,
+               known: dict | None = None) -> pd.DataFrame:
+    """One row per (paper, tick name) still without a taxonID after scientific_names(): what the LLM is asked."""
+    import hashlib
+    x = d[d.taxon_group.eq("tick") & d.taxonID.eq("")][["oa_id", "scientificName", "country"]].drop_duplicates(["oa_id", "scientificName"])
+    tt = sample.set_index("oa_id")["oa_title"].to_dict() if sample is not None else {}
+    rows = [{"oa_id": "OCCNAME-" + hashlib.sha1(f"{w}|{n}".encode()).hexdigest()[:12], "paper": w, "name": n,
+             "title": tt.get(w, G.S(texts.get(w, "")).split("\n", 1)[0]), "country": c,
+             "known": "; ".join(sorted({G.S(k) for k in (known or {}).get(w, []) if len(G.S(k).split()) >= 2})[:25]),
+             "context": _context(n, texts.get(w, ""))} for w, n, c in x.itertuples(index=False)]
+    return pd.DataFrame(rows, columns=["oa_id", "paper", "name", "title", "country", "known", "context"])
+
+
+def apply_llm_names(d: pd.DataFrame, queue: pd.DataFrame, answers: dict, resolver,
+                    pool: list[str] | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Takes an LLM suggestion only if the resolver confirms it as a tick taxon at the level asked (a species for a
+    species name): scientificName / taxonID set, name_method = 'llm+ncbi'. Returns the table and the decisions
+    (one row per queued name: suggestion, confidence, reason, accepted, resolved name)."""
+    d = d.copy()
+    if "name_method" not in d:
+        d["name_method"] = d.taxonID.map(lambda t: "ncbi" if t else "unmatched")
+    rows = []
+    for q in queue.itertuples(index=False):
+        a = answers.get(q.oa_id) or {}
+        sug = G.S(a.get("name"))
+        name, tid = resolve(sug, resolver, pool) if sug and a.get("confidence") in ("high", "medium") else ("", "")
+        ok = bool(tid) and (not _wants_species(q.name) or _wants_species(name))
+        rows.append({"paper": q.paper, "name": q.name, "suggested": sug, "confidence": a.get("confidence", ""),
+                     "reason": a.get("reason", ""), "accepted": ok, "resolved": name if ok else "", "taxonID": tid if ok else ""})
+        if ok:
+            m = d.oa_id.eq(q.paper) & d.scientificName.eq(q.name)
+            d.loc[m, ["scientificName", "taxonID", "name_method"]] = [name, tid, "llm+ncbi"]
+    return d, pd.DataFrame(rows)
