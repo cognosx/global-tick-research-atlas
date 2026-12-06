@@ -138,3 +138,17 @@ def test_classic_lab_organisms_become_lab_tools_unless_in_title():
     assert out["pathogens"] == ["Babesia microti"]
     keep = F.reapply_roles(v, {"W": "Escherichia coli O157 in Ixodes ticks\nbody"})["W"]
     assert "Escherichia coli" in keep["pathogens"] and "Micrococcus luteus" not in keep["pathogens"]
+
+
+def test_union_roles_release_public_tables():
+    import pandas as pd
+    ent = {"W1": F.validate_ft({"study_design": "field_survey", "pathogens": [{"as_written": "R. africae", "role": "detected",
+                                                                              "quote": "R. africae in 15"}]})}
+    cc = pd.DataFrame({"oa_id": ["W1", "W1"], "pathogen_in_prevalence": ["Bartonella henselae", "Pathogens"], "records": [1, 1]})
+    u, added = F.union_pathogens(ent, cc)
+    assert u["W1"]["pathogens"] == ["R. africae", "Bartonella henselae"] and added.pathogen_in_prevalence.tolist() == ["Bartonella henselae"]
+    assert ent["W1"]["pathogens"] == ["R. africae"]                       # input unchanged
+    pub = F.roles_release(u)
+    assert "quote" not in pub and pub.relabelled.notna().sum() == 1
+    t = {"prevalence": pd.DataFrame({"oa_id": ["W1", "W1"], "evidence": ["Table 3", "Twenty-six of 55 ticks were positive"]})}
+    assert X.public_tables(t)["prevalence"].evidence.tolist() == ["Table 3", ""]

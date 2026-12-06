@@ -733,3 +733,32 @@ def reapply_roles(answers: dict, texts: dict[str, str], include=INCLUDE_ROLES) -
                 o["detail"][f] = [x for x in o["detail"][f] if not gone(x)]
         out[w] = o
     return out
+
+
+def union_pathogens(answers: dict, cross: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
+    """Adds to each paper's entity answer the pathogens that only the facts answer has (field prevalence records,
+    fulltext_facts.cross_check): the union used in the final tables. Generic words ('pathogens', 'protozoa') are not
+    added. Returns the new answers and the list of added items (oa_id, pathogen, records), kept as provenance."""
+    gen = re.compile(r"^(tick-?borne )?(pathogens?|protozoa|bacteria|viruses?|microorganisms?|agents?)$", re.I)
+    add = cross[~cross.pathogen_in_prevalence.str.strip().str.match(gen)] if len(cross) else cross
+    out = dict(answers)
+    for w, g in add.groupby("oa_id") if len(add) else []:
+        o = dict(out.get(w) or {})
+        names = [n for n in g.pathogen_in_prevalence if n not in (o.get("pathogens") or [])]
+        if not names:
+            continue
+        o["pathogens"] = list(o.get("pathogens") or []) + names
+        det = dict(o.get("detail") or {})
+        det["pathogens"] = list(det.get("pathogens") or []) + [{"as_written": n, "en": n} for n in names]
+        det["organism_roles"] = list(det.get("organism_roles") or []) + [
+            {"field": "pathogens", "as_written": n, "en": n, "role": "detected", "quote": "", "included": True,
+             "relabelled": "added from the facts answer (field prevalence)"} for n in names]
+        o["detail"] = det
+        out[w] = o
+    return out, add.reset_index(drop=True)
+
+
+def roles_release(answers: dict, public: bool = True) -> pd.DataFrame:
+    """organism_roles of every paper as a table for the release; public = without the quotes from the papers."""
+    r = roles_table(answers)
+    return r.drop(columns=["quote"]) if public else r

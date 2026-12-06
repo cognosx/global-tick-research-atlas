@@ -1,0 +1,223 @@
+# %% [markdown]
+# # 13 · Full-text extraction, full run: entities (v8) and facts (v4) for every included paper with a full text
+# 
+# **What it does.** The prompts tested in notebooks 11 and 12 (four audits against the papers' text, regression set
+# passed) run on every included paper whose full text has Methods or Results sections (notebook 10). Same inputs as in
+# the pilots: entities read title, abstract, keywords and the full Methods + Results; facts also read the tables.
+# One paper per call, nothing cut. Answers are cached on Drive under the pilot versions, so the 200 pilot papers cost
+# nothing and a stopped run resumes where it stopped.
+# 
+# **After the LLM** (no cost): the clean-up and role checks of notebook 11 (organisms labelled reference, lab tool or
+# background are left out of the findings but kept in `organism_roles`); the facts tables and checks of notebook 12;
+# the **union** of pathogens (field prevalence records of the facts answer added to the entity answer when missing,
+# with provenance); then the same dataset builder as notebook 07 (names step, papers, long tables, reference tables).
+# 
+# **Outputs** (`fulltext_full/`): `release_ft_v8/public` (no text from the papers) and `release_ft_v8/private`
+# (with evidence quotes), `organism_roles`, `facts_*` tables (public: quotes removed), `union_added.csv`, checks.
+# The abstract-based dataset of notebook 07 is not changed: both can be compared paper by paper.
+
+# %%
+# 1 · Setup
+from google.colab import drive, userdata
+drive.mount('/content/drive')
+!pip -q install openai pandas pyarrow openpyxl xlsxwriter requests rapidfuzz pycountry country_converter
+import os, sys, json, time, importlib
+if not os.path.exists('/content/gtra'):
+    !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
+else:
+    !git -C /content/gtra pull -q
+sys.path.insert(0, '/content/gtra/src')
+from gtra.secrets import load_keys
+KEYS = load_keys()
+import numpy as np, pandas as pd
+from pathlib import Path
+import gtra.entities as E, gtra.taxa_lexicon as TX, gtra.lookups as L, gtra.llm_label as LL, gtra.screen_llm as G
+import gtra.rescreen as R, gtra.dataset as D
+import gtra.fulltext_extract as F, gtra.fulltext_facts as X, gtra.regression as RG
+for mod in (G, L, E, TX, LL, R, D, F, X, RG): importlib.reload(mod)
+pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
+
+# %%
+# 2 · Configuration
+ROOT   = "/content/drive/Othercomputers/My laptop/D:/COGNOS X bon/TICKS/ticks_research"
+RUN    = "openalex_2026-11-26"
+PRE    = Path(f"{ROOT}/preprocessing_data/{RUN}")
+CANON  = PRE / "dedupe/works_canonical.parquet"
+OUT_A  = PRE / "abstracts"
+SCREEN = PRE / "screening"
+OUT_E  = PRE / "entities_pilot"
+LLM_CACHE = OUT_E / "llm_cache"                         # same cache as notebooks 06-12: pilot answers are reused
+OUT    = PRE / "fulltext_full";  OUT.mkdir(parents=True, exist_ok=True)
+PARSED = Path(ROOT) / "fulltext_store" / "parsed"
+ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
+L.LOOKUP_DIR = PRE / "lookups"
+G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
+ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v4, as validated in notebooks 11-12
+TAG = "ft_v8"
+PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost in 5
+print(ENT_VERSION, "|", FACTS_VERSION, "|", OUT)
+
+# %%
+# 3 · Included papers (as notebook 07 cell 3) + author keywords (notebook 07 cell 4)
+scr = pd.read_parquet(SCREEN / R.FINAL_NAME)
+scr["oa_id"] = scr["oa_id"].map(G.short_id)
+w = pd.read_parquet(CANON, columns=["oa_id", "oa_title", "oa_abstract", "oa_pmid", "oa_doi", "oa_language", "oa_year"])
+w["oa_id"] = w["oa_id"].map(G.short_id)
+ab = pd.read_parquet(OUT_A / "abstracts_enriched.parquet", columns=["oa_id", "abstract"])
+d = scr[["oa_id", "gtra_class", "gtra_include", "count_as_study"]].merge(w, on="oa_id", how="left").merge(ab, on="oa_id", how="left")
+d["abstract"] = d["abstract"].fillna(d["oa_abstract"]).fillna("")
+recs = d[d["gtra_include"].fillna(False).astype(bool)].reset_index(drop=True)
+recs["record_no"] = range(1, len(recs) + 1)
+recs["pmid"] = recs["oa_pmid"].map(L.norm_pmid).fillna("")
+kw = pd.read_parquet(PRE / "entities_full" / "keywords.parquet")
+recs = recs.merge(kw, on="oa_id", how="left")
+recs[["kw_author", "kw_mesh"]] = recs[["kw_author", "kw_mesh"]].fillna("")
+print(f"{len(recs):,} included papers")
+
+# %%
+# 4 · Which papers have Methods / Results in the full-text store, and what the model reads (nothing cut)
+secs = pd.read_parquet(PARSED / "sections.parquet", columns=["work_id", "order", "canonical", "heading", "text"],
+                       filters=[("canonical", "in", list(F.SECTION_KINDS))])
+secs = secs[secs.work_id.isin(set(recs.oa_id))]
+docs_t = pd.read_parquet(PARSED / "documents.parquet", columns=["work_id", "abstract", "keywords", "parser"])
+docs_t = docs_t[docs_t.work_id.isin(set(secs.work_id))]
+objs = pd.read_parquet(PARSED / "objects.parquet")
+objs = objs[objs.work_id.isin(set(secs.work_id))]
+base = recs[recs.oa_id.isin(set(secs.work_id))].merge(docs_t[["work_id", "parser"]].rename(columns={"work_id": "oa_id"}),
+                                                      on="oa_id", how="left")
+SE = F.prepare(base, secs, docs_t, kw, None)        # entities: Methods + Results (as in the pilot)
+SX = F.prepare(base, secs, docs_t, kw, objs)        # facts: + tables and figure captions (as in the pilot)
+SE, SX = SE[SE.full_text.str.len() > 0].reset_index(drop=True), SX[SX.full_text.str.len() > 0].reset_index(drop=True)
+del secs, objs
+n = SX.full_text.str.len()
+print(f"papers with Methods / Results: {len(SE):,} of {len(recs):,} included ({len(SE) / len(recs):.1%})")
+print(f"characters per paper (with tables): median {int(n.median()):,}, 90th pct {int(n.quantile(.9)):,}, max {int(n.max()):,}")
+display(SE.parser.value_counts().to_frame("papers"))
+TEXTS = dict(zip(SE.oa_id, SE.oa_title.fillna("") + "\n" + SE.abstract.fillna("") + "\n" + SE.kw_author.fillna("") + "\n"
+                 + SE.full_text.fillna("")))
+
+# %%
+# 4b · Regression check of both prompts (cached: no cost if notebooks 11 and 12 ran it)
+REG_E = RG.run("entities", cache_dir=LLM_CACHE, call=True)
+REG_X = RG.run("facts", cache_dir=LLM_CACHE, call=True)
+REG_OK = bool(REG_E.passed.all() and REG_X.passed.all())
+display(pd.concat([REG_E, REG_X])[lambda d: ~d.passed])
+
+# %%
+# 5 · Estimate before paying (one paper per call; ≈ 4 characters per token; answers ≈ pilot size)
+def est(S, prompt, msg, version, out_chars):
+    done = LL.cached_answers(S, version, LLM_CACHE)["gpt_6_luna"]
+    todo = S[~S.oa_id.isin(done)]
+    tin = (len(prompt) * len(todo) + todo.full_text.str.len().sum() + todo.abstract.str.len().sum()) / 4
+    return len(done), len(todo), tin, len(todo) * out_chars / 4
+rows = {"entities": est(SE, F.FT_PROMPT, F.message_ft, ENT_VERSION, 6000),
+        "facts": est(SX, X.FACTS_PROMPT, X.message_facts, FACTS_VERSION, 8000)}
+E5 = pd.DataFrame(rows, index=["answered", "to ask", "input tokens", "output tokens"]).T
+E5["input M"], E5["output M"] = (E5["input tokens"] / 1e6).round(1), (E5["output tokens"] / 1e6).round(1)
+display(E5[["answered", "to ask", "input M", "output M"]])
+if PRICE_IN and PRICE_OUT:
+    print(f"≈ ${(E5['input tokens'].sum() * PRICE_IN + E5['output tokens'].sum() * PRICE_OUT) / 1e6:,.0f} for both")
+else:
+    print("set PRICE_IN / PRICE_OUT in cell 2 to see the cost")
+print(f"time ≈ {(E5['to ask'].sum()) * 30 / 10 / 3600:,.1f} h at ~30 s per call with 10 calls in parallel")
+
+# %%
+# 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS = True after reading 4b and 5). In chunks; safe to stop and rerun.
+RUN_ENTITIES, RUN_FACTS = False, False
+CHUNK = 1000
+LL.WORKERS = 10                                      # more in parallel = faster, if your OpenAI rate limit allows
+if RUN_ENTITIES or RUN_FACTS:
+    assert REG_OK, "a regression check fails (cell 4b): fix it before the full run"
+t0 = time.time()
+for name, on, S_, prompt, msg, val, ver in (
+        ("entities", RUN_ENTITIES, SE, F.FT_PROMPT, F.message_ft, F.validate_ft, ENT_VERSION),
+        ("facts", RUN_FACTS, SX, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION)):
+    if not on:
+        continue
+    for s in range(0, len(S_), CHUNK):
+        LL.extract(S_.iloc[s:s + CHUNK], prompt, msg, val, ver, cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=1)
+        print(f"  {name}: {min(s + CHUNK, len(S_)):,} / {len(S_):,} | {(time.time() - t0) / 60:,.0f} min")
+ENT0 = LL.cached_answers(SE, ENT_VERSION, LLM_CACHE)["gpt_6_luna"]
+ANS = LL.cached_answers(SX, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
+print(f"answers: entities {len(ENT0):,} of {len(SE):,} | facts {len(ANS):,} of {len(SX):,}")
+
+# %%
+# 7 · After the LLM (no cost): clean-up and roles (as notebook 11), facts tables and checks (as notebook 12), union
+ENT = F.reapply_roles({w: F.clean(o) for w, o in ENT0.items()}, TEXTS)
+ROLES_PRIV = F.roles_release(ENT, public=False)
+ROLES_PRIV.to_parquet(OUT / "organism_roles_private.parquet", index=False)
+F.roles_release(ENT, public=True).to_parquet(OUT / "organism_roles_public.parquet", index=False)
+print(f"organism items {len(ROLES_PRIV):,} | kept as findings {ROLES_PRIV.included.mean():.1%} | "
+      f"relabelled by the code checks {ROLES_PRIV.relabelled.notna().sum():,}")
+display(ROLES_PRIV.groupby(["field", "role"]).size().unstack(fill_value=0))
+
+T = X.tables(ANS, SX)
+for k, d_ in T.items():
+    d_.to_parquet(OUT / f"facts_{k}_private.parquet", index=False)
+for k, d_ in X.public_tables(T).items():
+    d_.to_parquet(OUT / f"facts_{k}_public.parquet", index=False)
+CHK = X.checks(T); CHK.to_csv(OUT / "facts_checks.csv", index=False); display(CHK)
+GP = X.grounding(T["prevalence"], dict(zip(SX.oa_id, SX.oa_title.fillna("") + "\n" + SX.abstract.fillna("") + "\n" + SX.full_text.fillna(""))))
+f_ = GP[GP.setting.eq("field") & GP.n_tested.notna() & GP.n_positive.notna()]
+print(f"field prevalence records with both numbers: {len(f_):,} | both written in the text: {f_.grounded.mean():.1%}")
+
+CC = X.cross_check(T, ENT)
+ENT_U, ADDED = F.union_pathogens(ENT, CC)
+ADDED.to_csv(OUT / "union_added.csv", index=False)
+print(f"union: {len(ADDED):,} pathogens from field prevalence added to {ADDED.oa_id.nunique() if len(ADDED) else 0:,} papers")
+
+# %%
+# 8 · Records + names step (as notebook 07 cells 7-8c; your earlier decisions in curated_additions_local_v8.csv apply)
+lex = TX.load_or_build(PRE / "lexicon" / "taxa_lexicon.parquet", "/content/ncbi_taxdump")
+resolver = TX.Resolver(lex, additions=[ADD_LOCAL] if ADD_LOCAL.exists() else None)
+RS = recs[recs.oa_id.isin(set(ENT_U))]
+PRIV = OUT / f"entities_{TAG}_private.jsonl"
+n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)
+records_ = [json.loads(l) for l in open(PRIV)]
+unres, src = E.names_from_records(records_, RS)
+ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
+queue = E.curation_queue(unres, ncbi)
+QUEUE = OUT / "names_to_review_fulltext.xlsx"
+if QUEUE.exists():        # keep the decisions you typed before
+    old = pd.read_excel(QUEUE).fillna("")
+    old = old[old["decision"] != ""].drop_duplicates(["facet", "found_as"], keep="last").set_index(["facet", "found_as"])
+    cols = [c for c in ("decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note") if c in old]
+    k = queue.set_index(["facet", "found_as"]).index
+    keep = k.isin(old.index) & queue["decision"].eq("").to_numpy()
+    queue.loc[keep, cols] = old.loc[k[keep], cols].to_numpy()
+queue.to_excel(QUEUE, index=False)
+E.apply_curation(pd.read_excel(QUEUE).fillna(""), ADD_LOCAL)
+resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
+n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)
+print(f"{n:,} records | names not known to any list: {len(unres):,} | accepted from NCBI: {int(queue['auto_accept'].sum()):,} | "
+      f"left for you in {QUEUE.name}: {int((queue['decision'] == '').sum()):,} (edit, then rerun this cell and 9)")
+
+# %%
+# 9 · Dataset layers (same builder as notebook 07). Public = no text from the papers.
+records_ = [json.loads(l) for l in open(PRIV)]
+v3 = [D.to_v3(j) for j in records_]
+income = D.wb_income_groups(PRE / "reference" / "wb_income_groups.csv")
+B = D.build_long(v3, public=True)
+C = D.build_reference(B, dump_dir="/content/ncbi_taxdump", income=income, additions=[ADD_LOCAL])
+A = D.build_papers(v3, biblio=RS, ref_taxa=C["ref_taxa"], income=income)
+REL = OUT / f"release_{TAG}"
+D.write_release(REL / "public", A, B, C, v3, public=True, tag=TAG)
+D.write_release(REL / "private", A, D.build_long(v3, public=False), C, v3, public=False, tag=TAG)
+print(f"papers {A.shape} | " + " | ".join(f"{k} {len(v):,}" for k, v in B.items()))
+
+# %%
+# 10 · Checks: full text vs the abstract dataset of notebook 07, on the same papers
+pct = lambda s: f"{100 * s.mean():.1f} %"
+ABS = pd.read_parquet(sorted((PRE / "entities_full").glob("release_*/public/papers*.parquet"))[-1])
+ABS = ABS[ABS.oa_id.isin(set(A.oa_id))]
+rows = []
+for name, col in (("tick species", lambda x: x.tick_n_species > 0), ("pathogen named", lambda x: x.path_n > 0),
+                  ("host group", lambda x: x.host_groups != ""), ("country", lambda x: x.geo_n_countries > 0),
+                  ("study years", lambda x: x.time_start.notna()), ("drivers", lambda x: x.drv_n > 0),
+                  ("control", lambda x: x.ctrl_any)):
+    rows.append({"field": name, "abstract (07)": pct(col(ABS)), "full text (13)": pct(col(A))})
+display(pd.DataFrame(rows).set_index("field"))
+print("study design:", A["study_design"].value_counts(normalize=True).round(3).head(8).to_dict())
+org = B["paper_organisms"]
+print("names not confirmed (kept as written):", f"{(~org['org_confirmed']).sum():,} of {len(org):,}")
+print("top pathogens:", org[org.org_type == "pathogen"]["org_name"].value_counts().head(15).to_dict())

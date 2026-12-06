@@ -863,3 +863,15 @@ def cross_check(t: dict[str, pd.DataFrame], entity_answers: dict) -> pd.DataFram
             if not ok and any(n for n in names):
                 rows.append({"oa_id": w, "pathogen_in_prevalence": pg, "records": int((g.pathogen == pg).sum())})
     return pd.DataFrame(rows, columns=["oa_id", "pathogen_in_prevalence", "records"])
+
+
+def public_tables(t: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Facts tables for the public release: free-text quotes from the papers removed ('evidence'); a bare table
+    reference ('Table 2') is kept."""
+    out = {}
+    for k, d in t.items():
+        d = d.copy()
+        if "evidence" in d:
+            d["evidence"] = d["evidence"].where(d["evidence"].fillna("").str.fullmatch(r"(?i)\s*(table|tab\.|fig\.?|figure)\s*\S{1,6}\s*"), "")
+        out[k] = d
+    return out

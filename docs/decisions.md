@@ -661,3 +661,13 @@ post() and validate_facts call a females/males split "sex"; cross_check compares
 "spp. / s.l. / antibodies", matches genera and virus acronyms (TBEV, CCHFV...): flags 45 -> 11; the LLM cache
 reads only its own version from the shared local file (it copied every version's answers into each folder).
 Diseases: 89% written exactly in the text; most others are Russian inflected forms; ~6/146 derived.
+
+## 2026-12-06 · Notebook 13: full-text full run (entities v8, facts v4)
+Go decision after the fourth audit. Same inputs as the pilots (entities: Methods + Results; facts: + tables), one
+paper per call, cached under the pilot versions (the 200 pilot papers are reused). The run refuses to start while a
+regression check fails. After the LLM: clean() + reapply_roles(); facts tables, checks, grounding; union of
+pathogens (field prevalence records missing from the entity answer are added, generic words excluded, provenance in
+union_added.csv and in organism_roles as "added from the facts answer"); names step and dataset builder of
+notebook 07 (tag ft_v8). Public files carry no text from the papers: organism_roles_public has no quotes, facts
+public tables keep only bare "Table n" references as evidence. The abstract dataset (07) is unchanged; cell 10
+compares both on the same papers.
