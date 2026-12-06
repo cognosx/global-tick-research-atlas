@@ -15,7 +15,7 @@ def test_cases_are_well_formed():
                 assert ch["field"] in F.FIELDS and (ch.get("include") or ch.get("exclude"))
             else:
                 assert "path" in ch or ch.get("in") in ("prevalence", "infestation", "lab_work", "strains", "control",
-                                                        "occurrences")
+                                                        "occurrences", "claims")
     r = RG.records(cs)
     assert r.oa_id.is_unique and r.oa_id.str.startswith("REG-").all()
 

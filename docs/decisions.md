@@ -790,3 +790,18 @@ Host names: the plural rule no longer cuts Latin or non-English names ("Bos" -> 
 "cães" -> "cãe", "Homo sapiens" -> "Homo sapien"); "buffaloes" -> "buffalo". New host words (Portuguese, Spanish,
 Russian; abbreviated binomials "C. elaphus", "T. merula"; bats, birds) and an "unspecified" group ("animal",
 "naturally infested animal"). Abbreviated host binomials are expanded with the paper's own names, like ticks.
+
+## 2026-12-06 · Novelty claims ("first report", new taxa, invasive) and the network inside notebook 13
+New extraction (idea 3 of the list): `src/gtra/fulltext_claims.py`, prompt `gtra-claims-ft-pilot-v1`, pilot in
+notebook 16, full run in notebook 13 (RUN_CLAIMS). Types: first_record, first_in_tick, new_host, new_taxon,
+invasive, first_human_case, first_study, other_first; each with organism, second organism, place, ISO3, scope,
+own (vs cited from an earlier study), hedged, section and evidence sentence.
+Cost design: a rule-based finder keeps only candidate sentences (title, abstract, Introduction, Methods, Results,
+Discussion, Conclusion; English, Spanish, Portuguese, French, Russian cues; noise such as "first author", "invasive
+procedures", "introduced into a vector" removed); the LLM reads the sentences only, 5 papers per call; papers without
+a candidate cost nothing. On the 200-paper pilot (Methods + Results only) 79 papers had candidates, about 28,000
+characters in all. Papers without full text are covered by their title and abstract in the full run.
+Checks: evidence in the text, organism in the evidence, citation marker on an "own" claim (own_suspect), and for own
+first records the EARLIER papers of the corpus with the same organism in the same country: records (occurrences,
+positive field prevalence) and, weaker, abstract-level mentions (release of notebook 07). Regression: 12 cases C01-C12.
+Notebook 13 now also builds the host–tick–pathogen network (cell 9d, as notebook 15) after the occurrences.

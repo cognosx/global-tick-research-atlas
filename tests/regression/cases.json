@@ -946,6 +946,233 @@
      }
     }
    ]
+  },
+  {
+   "id": "C01",
+   "kind": "claims",
+   "why": "own first record of a tick in a country",
+   "title": "Hyalomma ticks on horses in Germany",
+   "abstract": "",
+   "text": "## Results\nAn adult male Hyalomma marginatum was removed from a horse near Osnabrück. This is the first record of H. marginatum in Germany.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "first_record",
+      "organism~": "marginatum",
+      "country": "DEU",
+      "own": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "C02",
+   "kind": "claims",
+   "why": "a first report cited from an earlier study is not the paper's own claim",
+   "title": "Rickettsia in Dermacentor ticks from Spain",
+   "abstract": "",
+   "text": "## Introduction\nRickettsia raoultii was first reported in Spain in 2008 [12]. Since then it has been found in several regions.\n\n## Results\nOf 120 D. marginatus ticks, 14 were positive for R. raoultii.",
+   "checks": [
+    {
+     "in": "claims",
+     "none": {
+      "organism~": "raoultii",
+      "own": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "C03",
+   "kind": "claims",
+   "why": "first detection of a pathogen in a tick species, hedged",
+   "title": "Anaplasma capra in ticks from Korea",
+   "abstract": "",
+   "text": "## Discussion\nTo our knowledge, this is the first detection of Anaplasma capra in Haemaphysalis flava.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "first_in_tick",
+      "organism~": "capra",
+      "with~": "flava",
+      "hedged": true,
+      "own": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "C04",
+   "kind": "claims",
+   "why": "a new species described",
+   "title": "A new species of Ornithodoros from bats in Brazil",
+   "abstract": "",
+   "text": "## Results\nOrnithodoros batuensis sp. nov. is described from larvae collected on bats (Molossus molossus) in Bahia, Brazil.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "new_taxon",
+      "organism~": "batuensis",
+      "country": "BRA",
+      "scope": "world"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C05",
+   "kind": "claims",
+   "why": "'first author', 'first day', 'invasive procedures' are not claims",
+   "title": "Tick sampling protocol",
+   "abstract": "",
+   "text": "## Methods\nThe first author collected ticks on the first day of each sampling month. Invasive procedures on animals were avoided. The first instar larvae were counted.",
+   "checks": [
+    {
+     "path": "claims",
+     "nonempty": false
+    }
+   ]
+  },
+  {
+   "id": "C06",
+   "kind": "claims",
+   "why": "first record of a tick on a host species",
+   "title": "Amblyomma ticks on wild mammals in Brazil",
+   "abstract": "",
+   "text": "## Results\nWe report the first record of Amblyomma sculptum parasitizing a giant anteater (Myrmecophaga tridactyla).",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "new_host",
+      "organism~": "sculptum",
+      "with~": "anteater"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C07",
+   "kind": "claims",
+   "why": "an invasive tick established",
+   "title": "Haemaphysalis longicornis in New Jersey",
+   "abstract": "",
+   "text": "## Results\nAll life stages of the invasive Asian longhorned tick, Haemaphysalis longicornis, were found on a sheep farm, showing that a population is established in Hunterdon County, New Jersey, USA.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "invasive",
+      "organism~": "longicornis",
+      "country": "USA",
+      "own": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "C08",
+   "kind": "claims",
+   "why": "first autochthonous human case",
+   "title": "Crimean-Congo haemorrhagic fever in Spain",
+   "abstract": "",
+   "text": "## Case report\nWe describe the first autochthonous human case of Crimean-Congo haemorrhagic fever in Spain, in a man bitten by a tick in Ávila.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "first_human_case",
+      "organism~": "crimean",
+      "country": "ESP"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C09",
+   "kind": "claims",
+   "why": "a first study is not a first record",
+   "title": "Tick-borne pathogens in dogs in Laos",
+   "abstract": "",
+   "text": "## Discussion\nThis is the first study of tick-borne pathogens in dogs in Laos. Ehrlichia canis was detected in 12 of 93 dogs, as in neighbouring Thailand.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "first_study",
+      "country": "LAO"
+     }
+    },
+    {
+     "in": "claims",
+     "none": {
+      "type": "first_record",
+      "organism~": "canis"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C10",
+   "kind": "claims",
+   "why": "a novel genotype or Candidatus species",
+   "title": "Rickettsia in Amblyomma ticks from Paraguay",
+   "abstract": "",
+   "text": "## Results\nA novel Rickettsia genotype, designated Candidatus Rickettsia guaraniensis, was detected in 3 Amblyomma triste ticks.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "new_taxon",
+      "organism~": "guaraniensis",
+      "with~": "triste"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C11",
+   "kind": "claims",
+   "why": "claims in Spanish",
+   "title": "Garrapatas de Colombia",
+   "abstract": "",
+   "text": "## Resultados\nEste es el primer registro de Amblyomma tonelliae en Colombia, colectada sobre bovinos en el departamento de Cesar.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "type": "first_record",
+      "organism~": "tonelliae",
+      "country": "COL",
+      "own": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "C12",
+   "kind": "claims",
+   "why": "first record at region level, scope region",
+   "title": "Dermacentor reticulatus in Poland",
+   "abstract": "",
+   "text": "## Results\nDermacentor reticulatus was collected for the first time in the Pomeranian Voivodeship, northern Poland, extending the known western range of the species.",
+   "checks": [
+    {
+     "in": "claims",
+     "has": {
+      "organism~": "reticulatus",
+      "country": "POL",
+      "scope": [
+       "region",
+       "locality"
+      ],
+      "own": true
+     }
+    }
+   ]
   }
  ]
 }

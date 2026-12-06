@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 13 · Full-text extraction, full run: entities (v8), facts (v4) and occurrence records (v1) for every included paper with a full text
+# # 13 · Full-text extraction, full run: entities (v8), facts (v5), occurrence records (v1) and novelty claims (v1), then the host–tick–pathogen network
 # 
 # **What it does.** The prompts tested in notebooks 11 and 12 (four audits against the papers' text, regression set
 # passed) run on every included paper whose full text has Methods or Results sections (notebook 10). Same inputs as in
@@ -19,6 +19,14 @@
 # **Outputs** (`fulltext_full/`): `release_ft_v8/public` (no text from the papers) and `release_ft_v8/private`
 # (with evidence quotes), `organism_roles`, `facts_*` tables (public: quotes removed), `union_added.csv`, checks.
 # The abstract-based dataset of notebook 07 is not changed: both can be compared paper by paper.
+# 
+# **Novelty claims** (prompt validated in notebook 16): "first record", "first detection in a tick", new hosts, new
+# species and genotypes, invasive populations, first human cases. Only candidate sentences are sent (title, abstract,
+# Introduction to Conclusion), five papers per call; papers without full text are covered by their title and abstract.
+# Each "first record" claim is checked against EARLIER papers of the corpus (records and abstract mentions).
+# 
+# **Network** (as notebook 15): host–tick–pathogen links with counts and papers, gaps (hosts rarely screened, ticks
+# never tested, always-negative pairs), node and edge lists, in `fulltext_full/network/`.
 
 # %%
 # 1 · Setup
@@ -38,7 +46,8 @@ from pathlib import Path
 import gtra.entities as E, gtra.taxa_lexicon as TX, gtra.lookups as L, gtra.llm_label as LL, gtra.screen_llm as G
 import gtra.rescreen as R, gtra.dataset as D
 import gtra.fulltext_extract as F, gtra.fulltext_facts as X, gtra.regression as RG, gtra.fulltext_occurrence as O
-for mod in (G, L, E, TX, LL, R, D, F, X, RG, O): importlib.reload(mod)
+import gtra.fulltext_claims as C, gtra.network as N
+for mod in (G, L, E, TX, LL, R, D, F, X, RG, O, C, N): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
 
 # %%
@@ -56,11 +65,12 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
-ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v4, as validated in notebooks 11-12
+ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v5, as validated in notebooks 11-12
 OCC_VERSION = O.OCC_VERSION                                         # v1, as validated in notebook 14
+CLAIMS_VERSION = C.CLAIMS_VERSION                                   # v1, as validated in notebook 16
 TAG = "ft_v8"
 PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost in 5
-print(ENT_VERSION, "|", FACTS_VERSION, "|", OCC_VERSION, "|", OUT)
+print(ENT_VERSION, "|", FACTS_VERSION, "|", OCC_VERSION, "|", CLAIMS_VERSION, "|", OUT)
 
 # %%
 # 3 · Included papers (as notebook 07 cell 3) + author keywords (notebook 07 cell 4)
@@ -100,14 +110,23 @@ print(f"characters per paper (with tables): median {int(n.median()):,}, 90th pct
 display(SE.parser.value_counts().to_frame("papers"))
 TEXTS = dict(zip(SE.oa_id, SE.oa_title.fillna("") + "\n" + SE.abstract.fillna("") + "\n" + SE.kw_author.fillna("") + "\n"
                  + SE.full_text.fillna("")))
+# novelty claims: candidate sentences of EVERY included paper (title + abstract; + Introduction..Conclusion when in the
+# store), streamed from sections.parquet. Papers without a candidate sentence are not sent.
+SNIP = C.snippets_from_store(PARSED / "sections.parquet", recs.oa_id, dict(zip(recs.oa_id, recs.abstract)),
+                             dict(zip(recs.oa_id, recs.oa_title.fillna(""))))
+SC = recs[recs.oa_id.isin(SNIP)][["oa_id", "oa_title", "abstract", "oa_year"]].copy()
+SC["snippets"] = SC.oa_id.map(SNIP)
+print(f"novelty claims: candidate sentences in {len(SC):,} of {len(recs):,} included papers "
+      f"({SC.oa_id.isin(set(SE.oa_id)).sum():,} with full text) | characters to send {SC.snippets.str.len().sum():,}")
 
 # %%
 # 4b · Regression check of both prompts (cached: no cost if notebooks 11 and 12 ran it)
 REG_E = RG.run("entities", cache_dir=LLM_CACHE, call=True)
 REG_X = RG.run("facts", cache_dir=LLM_CACHE, call=True)
 REG_O = RG.run("occurrence", cache_dir=LLM_CACHE, call=True)
-REG_OK = bool(REG_E.passed.all() and REG_X.passed.all() and REG_O.passed.all())
-display(pd.concat([REG_E, REG_X, REG_O])[lambda d: ~d.passed])
+REG_C = RG.run("claims", cache_dir=LLM_CACHE, call=True)
+REG_OK = bool(REG_E.passed.all() and REG_X.passed.all() and REG_O.passed.all() and REG_C.passed.all())
+display(pd.concat([REG_E, REG_X, REG_O, REG_C])[lambda d: ~d.passed])
 
 # %%
 # 5 · Estimate before paying (one paper per call; ≈ 4 characters per token; answers ≈ pilot size)
@@ -119,6 +138,8 @@ def est(S, prompt, msg, version, out_chars):
 rows = {"entities": est(SE, F.FT_PROMPT, F.message_ft, ENT_VERSION, 6000),
         "facts": est(SX, X.FACTS_PROMPT, X.message_facts, FACTS_VERSION, 8000),
         "occurrences": est(SX, O.OCC_PROMPT, O.message_occ, OCC_VERSION, 10000)}
+dc = LL.cached_answers(SC, CLAIMS_VERSION, LLM_CACHE)["gpt_6_luna"]; tc = SC[~SC.oa_id.isin(dc)]
+rows["claims"] = (len(dc), len(tc), (len(C.CLAIMS_PROMPT) * len(tc) / 5 + tc.snippets.str.len().sum()) / 4, len(tc) * 600 / 4)
 E5 = pd.DataFrame(rows, index=["answered", "to ask", "input tokens", "output tokens"]).T
 E5["input M"], E5["output M"] = (E5["input tokens"] / 1e6).round(1), (E5["output tokens"] / 1e6).round(1)
 display(E5[["answered", "to ask", "input M", "output M"]])
@@ -126,31 +147,34 @@ if PRICE_IN and PRICE_OUT:
     print(f"≈ ${(E5['input tokens'].sum() * PRICE_IN + E5['output tokens'].sum() * PRICE_OUT) / 1e6:,.0f} for both")
 else:
     print("set PRICE_IN / PRICE_OUT in cell 2 to see the cost")
-print(f"time ≈ {(E5['to ask'].sum()) * 30 / 10 / 3600:,.1f} h for all three at ~30 s per call with 10 calls in parallel")
+print(f"time ≈ {(E5['to ask'].drop('claims').sum()) * 30 / 10 / 3600:,.1f} h for the three full-text prompts at ~30 s per call "
+      f"with 10 calls in parallel; claims ≈ {E5.loc['claims', 'to ask'] / 5 * 15 / 10 / 3600:,.1f} h")
 
 # %%
-# 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS / RUN_OCCURRENCES = True after reading 4b and 5). In chunks; safe to
-#     stop and rerun (one prompt per session is easiest).
-RUN_ENTITIES, RUN_FACTS, RUN_OCCURRENCES = False, False, False
+# 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS / RUN_OCCURRENCES / RUN_CLAIMS = True after reading 4b and 5). In chunks;
+#     safe to stop and rerun (one prompt per session is easiest).
+RUN_ENTITIES, RUN_FACTS, RUN_OCCURRENCES, RUN_CLAIMS = False, False, False, False
 CHUNK = 1000
 LL.WORKERS = 10                                      # more in parallel = faster, if your OpenAI rate limit allows
-if RUN_ENTITIES or RUN_FACTS or RUN_OCCURRENCES:
+if RUN_ENTITIES or RUN_FACTS or RUN_OCCURRENCES or RUN_CLAIMS:
     assert REG_OK, "a regression check fails (cell 4b): fix it before the full run"
 t0 = time.time()
-for name, on, S_, prompt, msg, val, ver in (
-        ("entities", RUN_ENTITIES, SE, F.FT_PROMPT, F.message_ft, F.validate_ft, ENT_VERSION),
-        ("facts", RUN_FACTS, SX, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION),
-        ("occurrences", RUN_OCCURRENCES, SX, O.OCC_PROMPT, O.message_occ, O.validate_occ, OCC_VERSION)):
+for name, on, S_, prompt, msg, val, ver, bs in (
+        ("entities", RUN_ENTITIES, SE, F.FT_PROMPT, F.message_ft, F.validate_ft, ENT_VERSION, 1),
+        ("facts", RUN_FACTS, SX, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION, 1),
+        ("occurrences", RUN_OCCURRENCES, SX, O.OCC_PROMPT, O.message_occ, O.validate_occ, OCC_VERSION, 1),
+        ("claims", RUN_CLAIMS, SC, C.CLAIMS_PROMPT, C.message_claims, C.validate_claims, CLAIMS_VERSION, 5)):
     if not on:
         continue
     for s in range(0, len(S_), CHUNK):
-        LL.extract(S_.iloc[s:s + CHUNK], prompt, msg, val, ver, cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=1)
+        LL.extract(S_.iloc[s:s + CHUNK], prompt, msg, val, ver, cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=bs)
         print(f"  {name}: {min(s + CHUNK, len(S_)):,} / {len(S_):,} | {(time.time() - t0) / 60:,.0f} min")
 ENT0 = LL.cached_answers(SE, ENT_VERSION, LLM_CACHE)["gpt_6_luna"]
 ANS = LL.cached_answers(SX, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
 OANS = {w: O.validate_occ(o) for w, o in LL.cached_answers(SX, OCC_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
+CANS = {w: C.validate_claims(o) for w, o in LL.cached_answers(SC, CLAIMS_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
 print(f"answers: entities {len(ENT0):,} of {len(SE):,} | facts {len(ANS):,} of {len(SX):,} | "
-      f"occurrences {len(OANS):,} of {len(SX):,}")
+      f"occurrences {len(OANS):,} of {len(SX):,} | claims {len(CANS):,} of {len(SC):,}")
 
 # %%
 # 7 · After the LLM (no cost): clean-up and roles (as notebook 11), facts tables and checks (as notebook 12), union
@@ -262,6 +286,47 @@ print(f"Darwin Core: {len(DWC):,} records from {DWC.occurrenceID.str.split(':').
       f"eventDate {DWC.eventDate.ne('').mean():.1%} | absences {DWC.occurrenceStatus.eq('absent').sum():,}")
 print("names without a taxon (see occurrence_names_to_review.xlsx):",
       FIELD[FIELD.taxon_group.eq("tick") & FIELD.taxonID.eq("")].scientificName.value_counts().head(20).to_dict())
+
+# %%
+# 9c · Novelty claims (as notebook 16): table, checks against the sentences, earlier papers of the corpus for
+#      "first record" claims (records of this run + abstract mentions of notebook 07)
+YEARS_ALL = pd.read_parquet(CANON, columns=["oa_id", "oa_year"]).assign(oa_id=lambda d: d.oa_id.map(G.short_id))
+rel07 = sorted((PRE / "entities_full").glob("release_*/public"))[-1]
+MEN = C.mentions_from_release(pd.read_parquet(next(rel07.glob("paper_organisms*.parquet"))),
+                              pd.read_parquet(next(rel07.glob("paper_places*.parquet"))))
+CT = C.checks(C.table(CANS, SC), dict(zip(SC.oa_id, SC.oa_title.fillna("") + "\n" + SC.snippets)))
+CT = C.earlier_in_corpus(CT, FIELD, T["prevalence"], dict(zip(YEARS_ALL.oa_id, YEARS_ALL.oa_year)), MEN)
+CT.to_parquet(OUT / "claims_private.parquet", index=False)
+C.public(CT).to_csv(OUT / f"claims_{TAG}_public.csv", index=False)
+if len(CT):
+    print(f"claims: {len(CT):,} from {CT.oa_id.nunique():,} papers | own {CT.own.mean():.0%} | hedged {CT.hedged.mean():.0%} | "
+          f"evidence in the sentences {CT.evidence_in_text.mean():.1%} | own with a citation marker {int(CT.own_suspect.sum())}")
+    display(C.summary(CT))
+    fr = CT[CT.type.eq("first_record") & CT.own & CT.country.ne("")]
+    print("own first records per publication decade (tick / pathogen):")
+    display(fr.assign(decade=(fr.oa_year // 10 * 10)).groupby(["decade", "organism_kind"]).size().unstack(fill_value=0))
+
+# %%
+# 9d · Host–tick–pathogen network (as notebook 15) from the facts tables (cell 7) and the occurrences (cell 9b)
+NET_OUT = OUT / "network";  NET_OUT.mkdir(parents=True, exist_ok=True)
+KNOWN_N = {w: [N.pathogen_name(k[0].upper() + k[1:]) for k in list(F._items(o, "tick_mentions"))
+               + list(F._items(o, "pathogens")) if k] for w, o in ENT.items()}
+NET = N.edges(T, FIELD, resolver=resolver, known=KNOWN_N)
+NET.to_parquet(NET_OUT / "network_links_private.parquet", index=False)
+N.public(NET).to_csv(NET_OUT / "network_links_public.csv", index=False)
+NS = N.summary(NET); NS.to_csv(NET_OUT / "network_summary.csv", index=False)
+HG, TG, NP = N.host_gaps(NET), N.tick_gaps(NET, FIELD), N.negative_pairs(NET)
+HG.to_csv(NET_OUT / "gaps_hosts.csv", index=False); TG.to_csv(NET_OUT / "gaps_ticks.csv", index=False)
+NP.to_csv(NET_OUT / "gaps_always_negative.csv", index=False)
+N.nodes(NET).to_csv(NET_OUT / "network_nodes.csv", index=False); N.graph_edges(NS).to_csv(NET_OUT / "network_edges.csv", index=False)
+print("links by kind:", NET.kind.value_counts().to_dict(), "| pathogen -> tick -> host basis:",
+      NET[NET.kind.eq("pathogen_tick_host")].basis.value_counts().to_dict())
+for k in ("tick_host", "pathogen_tick", "pathogen_tick_host", "pathogen_host"):
+    print(f"\n{k}: most documented links")
+    display(NS[NS.kind.eq(k)].head(8)[["pathogen", "tick", "host_group", "papers", "records", "n_positive", "n_tested",
+                                       "prevalence_pct", "n_infested", "n_examined", "countries"]])
+print("hosts rarely / never screened:"); display(HG.head(15))
+print("ticks never tested:"); display(TG[TG.status.eq("never tested")].head(15))
 
 # %%
 # 10 · Checks: full text vs the abstract dataset of notebook 07, on the same papers
