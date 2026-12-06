@@ -363,17 +363,25 @@ def test_candidates_and_constrained_choice(tmp_path):
     import gtra.fulltext_occurrence as O
     r = _FakeResolver()
     r.lex = pd.DataFrame({"facet": "tick_taxa", "level": "species",
-                          "name": ["Haemaphysalis sulcata", "Haemaphysalis punctata", "Hyalomma dromedarii", "Hyalomma marginatum"],
-                          "genus": ["Haemaphysalis", "Haemaphysalis", "Hyalomma", "Hyalomma"]})
-    gl = {"Haemaphysalis": [{"name": "Haemaphysalis numidica", "key": 9, "genus": "Haemaphysalis", "order": "Ixodida"},
-                            {"name": "Haemaphysalis parva", "key": 8, "genus": "Haemaphysalis", "order": "Ixodida"}],
-          "Hyalomma": [{"name": "Hyalomma lusitanicum", "key": 7, "genus": "Hyalomma", "order": "Ixodida"}]}
-    def fetch(n):
-        return {"usageKey": 9, "canonicalName": n, "rank": "SPECIES", "status": "ACCEPTED", "matchType": "EXACT",
+                          "name": ["Haemaphysalis sulcata", "Haemaphysalis punctata", "Hyalomma dromedarii", "Hyalomma marginatum",
+                                   "Harmophysalis sulcata", "Haemaphysalis numidianus"],
+                          "cls": ["scientific name"] * 4 + ["misspelling", "misspelling"],
+                          "genus": ["Haemaphysalis", "Haemaphysalis", "Hyalomma", "Hyalomma", "Haemaphysalis", "Haemaphysalis"]})
+    gl = {"Haemaphysalis": [{"name": "Haemaphysalis numidica", "key": 9, "genus": "Haemaphysalis", "order": "Ixodida",
+                             "status": "ACCEPTED"},
+                            {"name": "Haemaphysalis parva", "key": 8, "genus": "Haemaphysalis", "order": "Ixodida", "status": "ACCEPTED"},
+                            {"name": "Haemaphysalis numidiaa", "key": 6, "genus": "Haemaphysalis", "order": "Ixodida",
+                             "status": "MISAPPLIED"},
+                            {"name": "Coxiella endosymbiont numidica", "key": 5, "genus": "Coxiella", "order": "Legionellales",
+                             "status": "ACCEPTED"}],
+          "Hyalomma": [{"name": "Hyalomma lusitanicum", "key": 7, "genus": "Hyalomma", "order": "Ixodida", "status": "ACCEPTED"}]}
+    def fetch(n):                         # the match service does not know it: accepted via the genus list
+        return {"matchType": "HIGHERRANK"} if n == "Haemaphysalis numidica" else {"usageKey": 9, "canonicalName": n, "rank": "SPECIES", "status": "ACCEPTED", "matchType": "EXACT",
                 "confidence": 99, "order": "Ixodida"} if n == "Haemaphysalis numidica" else {"matchType": "NONE"}
     gb = O.GbifNames(tmp_path / "g.json", fetch=fetch, fetch_list=lambda g: gl.get(g, []))
     c = O.candidates("H. numidiana", r, gb)
-    assert c[0] == "Haemaphysalis numidica" and "Hyalomma dromedarii" not in c[:1]
+    assert c[0] == "Haemaphysalis numidica" and "Haemaphysalis numidiaa" not in c and not any("Coxiella" in x for x in c)
+    assert gb.listed("Haemaphysalis numidica") == {"name": "Haemaphysalis numidica", "key": 9}
     assert O.candidates("Hyalomma dromeddari", r, gb)[0] == "Hyalomma dromedarii"
     assert O.candidates("Ixodes", r, gb) == [] and O.candidates("tick", r, gb) == []
     d = pd.DataFrame({"oa_id": ["W", "W"], "species": ["H. numidiana", "H. xxxxx"], "level": "species", "taxon_group": "tick",

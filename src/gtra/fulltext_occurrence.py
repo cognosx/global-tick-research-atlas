@@ -547,8 +547,8 @@ def apply_llm_names(d: pd.DataFrame, queue: pd.DataFrame, answers: dict, resolve
         choice = G.S(a.get("choice")).strip()
         sug = choice if choice in cands else G.S(a.get("name"))          # a choice outside the list is ignored
         name, tid = resolve(sug, resolver, pool, gbif) if sug and a.get("confidence") in ("high", "medium") else ("", "")
-        if sug and choice in cands and not tid:                           # a listed GBIF name NCBI lacks
-            g2 = gbif(sug) if gbif is not None else None
+        if sug and choice in cands and not tid and gbif is not None:     # a GBIF / COL name NCBI lacks
+            g2 = gbif(sug) or gbif.listed(sug)
             name, tid = (g2["name"], f"GBIF:{g2['key']}") if g2 else (name, tid)
         ok = bool(tid) and (not _wants_species(q.name) or _wants_species(name))
         rows.append({"paper": q.paper, "name": q.name, "candidates": " | ".join(cands), "suggested": sug,
@@ -581,32 +581,59 @@ class GbifNames:
         r = requests.get(self.URL, params={"name": name, "class": "Arachnida", "strict": "false"}, timeout=30)
         return r.json() if r.ok else {}
 
+    BACKBONE = "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c"           # GBIF Backbone Taxonomy
+    COL = "7ddf754f-d193-4cc9-b351-99906754a03b"                # Catalogue of Life checklist
+    OK_STATUS = ("ACCEPTED", "SYNONYM", "HETEROTYPIC_SYNONYM", "HOMOTYPIC_SYNONYM")
+
     def _list(self, genus: str) -> list[dict]:
         import requests
-        out, off = [], 0
-        while off < 3000:
-            r = requests.get("https://api.gbif.org/v1/species/search", timeout=30,
-                             params={"q": genus, "rank": "SPECIES", "limit": 1000, "offset": off})
-            j = r.json() if r.ok else {}
-            out += [{"name": x.get("canonicalName"), "key": x.get("acceptedKey") or x.get("key"),
-                     "status": x.get("taxonomicStatus"), "genus": x.get("genus"), "order": x.get("order")}
-                    for x in j.get("results", [])]
-            if j.get("endOfRecords", True):
-                break
-            off += 1000
+        out = []
+        for ds in (self.BACKBONE, self.COL):
+            off = 0
+            while off < 3000:
+                r = requests.get("https://api.gbif.org/v1/species/search", timeout=30,
+                                 params={"q": genus, "rank": "SPECIES", "datasetKey": ds, "limit": 1000, "offset": off})
+                j = r.json() if r.ok else {}
+                out += [{"name": x.get("canonicalName"), "key": x.get("acceptedKey") or x.get("key"),
+                         "accepted": x.get("accepted") or x.get("canonicalName"), "status": x.get("taxonomicStatus"),
+                         "genus": x.get("genus"), "order": x.get("order"), "dataset": "backbone" if ds == self.BACKBONE else "col"}
+                        for x in j.get("results", [])]
+                if j.get("endOfRecords", True):
+                    break
+                off += 1000
         return out
 
     def genus_species(self, genus: str) -> list[str]:
-        """Valid and synonym species names of one tick genus in the GBIF Backbone (cached)."""
-        k = f"__genus__:{genus.capitalize()}"
+        """Accepted and synonym species names of one tick genus in the GBIF Backbone and the Catalogue of Life
+        (cached). Misapplied, doubtful and other checklists' names are left out."""
+        return sorted(self._entries(genus))
+
+    def _entries(self, genus: str) -> dict:
+        k = f"__genus2__:{genus.capitalize()}"
         if k not in self.cache:
             self.cache[k] = (self.fetch_list or self._list)(genus.capitalize())
             if self.path:
                 import json
                 self.path.write_text(json.dumps(self.cache))
-        return sorted({G.S(x.get("name")) for x in self.cache[k]
-                       if G.S(x.get("genus")).lower() == genus.lower() and G.S(x.get("order")) in ("Ixodida", "")
-                       and len(G.S(x.get("name")).split()) == 2})
+        out = {}
+        for x in self.cache[k]:
+            n = G.S(x.get("name"))
+            w = n.split()
+            if len(w) == 2 and w[0].lower() == genus.lower() and re.fullmatch(r"[a-z-]+", w[1]) \
+                    and G.S(x.get("order")) in ("Ixodida", "") and G.S(x.get("status")) in self.OK_STATUS:
+                out.setdefault(n, x)
+        return out
+
+    def listed(self, name: str) -> dict | None:
+        """An exact name from the genus lists (Backbone or Catalogue of Life): {"name", "key"}; synonyms give the
+        accepted name when the list carries it."""
+        w = G.S(name).split()
+        x = self._entries(w[0]).get(G.S(name).strip()) if len(w) == 2 else None
+        if not x:
+            return None
+        acc = G.S(x.get("accepted")).split(" ")
+        return {"name": " ".join(acc[:2]) if len(acc) >= 2 and x.get("status") != "ACCEPTED" else G.S(name).strip(),
+                "key": x.get("key")}
 
     def __call__(self, name: str) -> dict | None:
         n = G.S(name).strip()
@@ -719,7 +746,10 @@ def ncbi_species(resolver, genus: str) -> list[str]:
     if lex is None or not len(lex):
         return []
     x = lex[(lex.facet == "tick_taxa") & (lex.level == "species") & (lex.genus.str.lower() == genus.lower())]
-    return sorted({n for n in x.name if len(G.S(n).split()) == 2})
+    if "cls" in x:
+        x = x[x.cls.isin(["scientific name", "synonym"])]                 # not NCBI's recorded misspellings
+    return sorted({n for n in x.name if len(G.S(n).split()) == 2 and G.S(n).split()[0].lower() == genus.lower()
+                   and re.fullmatch(r"[a-z-]+", G.S(n).split()[1])})
 
 
 def candidates(name: str, resolver=None, gbif=None, k: int = 6, cutoff: float = 0.6) -> list[str]:

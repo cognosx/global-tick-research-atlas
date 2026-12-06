@@ -743,3 +743,11 @@ within the genus or every genus of that initial for an abbreviation. Prompt gtra
 chooses one candidate from the paper's context (region, hosts, the paper's other names) or gives a name it is sure
 of; a choice outside the list is ignored; every accepted name must be confirmed by NCBI or GBIF. The review sheet
 shows the candidates, so a manual decision can pick one.
+Rerun of names v2: the LLM chose well (Haemaphysalis longinus -> H. longicornis, high, from candidates; rejected
+"Argas marginatus" for Argas argas; chose Haemaphysalis numidiana with medium confidence), but (a) the candidate
+lists held junk: NCBI's recorded misspellings (Harmophysalis longicornis, H. longicorns) and GBIF names from every
+checklist (2,515 entries for Haemaphysalis incl. misapplied names and Coxiella endosymbionts); (b) H. numidiana is
+accepted in the Catalogue of Life checklist but absent from the GBIF Backbone, so the match service rejected it.
+Fix: NCBI candidates only scientific names and synonyms of the genus; GBIF lists only from the Backbone and the
+Catalogue of Life, status accepted / synonym, order Ixodida; a chosen candidate NCBI and the match service lack is
+accepted when one of these two lists carries it (GbifNames.listed). Medium-confidence choices stay on the review sheet.
