@@ -68,8 +68,12 @@ _DMS2 = (r"(\d{1,3})" + _DEG + r"(\d{1,2}(?:[.,]\d+)?)\s*" + _P1 + r"?\s*(?:(\d{
 _SEP = r"[\s,;/]*(?:and\s+|,\s*|(?:lon(?:gitude)?|long\.?)\s*:?\s*)?"
 _DMS = re.compile(_DMS1 + _NS + _SEP + _DMS2 + _EW, re.I)
 _DMS_LONFIRST = re.compile(_DMS2 + _EW + _SEP + _DMS1 + _NS, re.I)
-_DEC = re.compile(r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS + r"[\s,;/]*(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW, re.I)
-_DEC_LONFIRST = re.compile(r"(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW + r"[\s,;/]*(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS, re.I)
+_DSEP = r"[\s,;/]*(?:and\s+)?(?:(?:lon(?:gitude)?|long\.?|lat(?:itude)?)\s*:?\s*)?"
+_DEC = re.compile(r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS + _DSEP + r"(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW, re.I)
+_DEC_LONFIRST = re.compile(r"(\d{1,3}[.,]\d{2,})\s*[°º˚]?\s*" + _EW + _DSEP + r"(\d{1,2}[.,]\d{2,})\s*[°º˚]?\s*" + _NS, re.I)
+_DEC_PAIR = re.compile(r"(?<![\d.])(-?\d{1,2}\.\d{4,})\s*[,;]\s*(-?\d{1,3}\.\d{4,})(?![\d.])")   # "41.36499, -70.46853"
+_COORD_CHARS = str.maketrans({"\u2212": "-", "\u2012": "-", "\u2013": "-", "\u02b9": "'", "\u02bc": "'", "\u02ba": '"',
+                              "\u2033": '"', "\u00a0": " ", "\u2009": " ", "\u202f": " "})
 
 
 def _neg(h: str) -> bool:
@@ -236,6 +240,10 @@ def _num(x: str) -> float:
 
 
 def _coords(text: str) -> list[dict]:
+    """Coordinates written in the text: degrees-minutes-seconds and decimal degrees with hemisphere letters or words
+    (either order, "and Longitude" between), signed decimals after lat / GPS, and bare signed pairs with >= 4
+    decimals ("41.36499, -70.46853"). Unicode minus and prime marks are normalised first."""
+    text = G.S(text).translate(_COORD_CHARS)
     out = []
     dms = lambda d, m_, s_: _num(d) + _num(m_) / 60 + (_num(s_) / 3600 if s_ else 0)
     for m in _DMS.finditer(text):
@@ -251,6 +259,8 @@ def _coords(text: str) -> list[dict]:
         lon, h2, lat, h1 = _num(m.group(1)), m.group(2), _num(m.group(3)), m.group(4)
         out.append((lat * (-1 if _neg(h1) else 1), lon * (-1 if _neg(h2) else 1), m.group(0)))
     for m in _DEC_SIGNED.finditer(text):
+        out.append((_num(m.group(1)), _num(m.group(2)), m.group(0)))
+    for m in _DEC_PAIR.finditer(text):
         out.append((_num(m.group(1)), _num(m.group(2)), m.group(0)))
     seen, res = set(), []
     for lat, lon, w in out:

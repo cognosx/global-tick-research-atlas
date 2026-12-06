@@ -96,6 +96,9 @@ if RUN_LLM:
                providers=("gpt_6_luna",), batch=1)
 ANS = {w: O.validate_occ(o) for w, o in LL.cached_answers(S, OCC_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
 print(f"answers: {len(ANS)} of {len(S)}")
+NO = S[~S.oa_id.isin(ANS)]
+if len(NO):                                    # usually a reply cut short or not valid JSON: rerun this cell once
+    print("no answer for:", dict(zip(NO.oa_id, NO.full_text.str.len())), "(characters of text)")
 
 # %%
 # 7 · Occurrence table + checks against the text
@@ -113,8 +116,11 @@ cls = S.set_index("oa_id").gtra_class
 display(pd.DataFrame({"papers": cls.value_counts(), "with records": cls[cls.index.isin(set(OCC.oa_id))].value_counts()}).fillna(0).astype(int))
 
 # %%
-# 8 · Records that fail a check (to read first) and species missing from the entity answer of notebook 11
-bad = CHK[~CHK.review_paper & (~CHK.species_in_text | ~CHK.count_in_text | CHK.coords_in_rules.eq(False)
+# 8 · Records that fail a check (to read first) and species missing from the entity answer of notebook 11.
+#     A hemisphere failure is often an error in the paper itself (e.g. "17°07'W" for Slovakia): the Darwin Core table
+#     then keeps the coordinates only as written, with a remark. Non-tick taxa (fleas...) are set aside.
+display(CHK[CHK.taxon_group.ne("tick")].groupby("taxon_group").species.agg(lambda s: s.value_counts().to_dict()))
+bad = CHK[~CHK.review_paper & CHK.taxon_group.eq("tick") & (~CHK.species_in_text | ~CHK.count_in_text | CHK.coords_in_rules.eq(False)
           | CHK.coords_sign_ok.eq(False) | CHK.year_ok.eq(False) | CHK.year_in_text.eq(False))]
 print(f"records failing a check: {len(bad)} of {(~CHK.review_paper).sum()}")
 display(bad[["oa_id", "species", "count", "place", "lat", "lon", "date_from", "species_in_text", "count_in_text",

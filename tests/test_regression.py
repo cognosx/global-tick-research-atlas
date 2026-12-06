@@ -185,4 +185,23 @@ def test_occurrence_validate_score_dwc_checks():
     assert dwc.loc[3, "occurrenceStatus"] == "absent" and dwc.eventDate.iloc[0] == "2021-06"
     assert "gtra_evidence" not in dwc and "gtra_evidence" in O.to_dwc(d, S, public=False)
     s = O.summary(c)
-    assert s.loc["records", "value"] == 4 and s.loc["absences", "value"] == 1 and s.loc["with coordinates", "value"] == 0.667
+    assert s.loc["records (ticks)", "value"] == 4 and s.loc["absences", "value"] == 1 and s.loc["with coordinates", "value"] == 0.667
+
+
+def test_occurrence_taxon_groups_duplicates_and_bad_coords():
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    g = O.taxon_group
+    assert [g(x) for x in ("I. ricinus", "Hy. dromeddari", "R (B). microplus", "Ambylomma americanum", "Riphicephalus sanguineus",
+                           "Rhipicentor nuttalli/bicornis", "Anocentor nitens", "Antricola sp.")] == ["tick"] * 8
+    assert [g(x) for x in ("Pulex irritans", "Ctenocephalides felis felis", "Chaetopsylla rothschildi")] == ["non_tick"] * 3
+    assert [g(x) for x in ("tick", "Ticks", "Unknown larvae", "blacklegged")] == ["unidentified"] * 4
+    v = O.validate_occ({"occurrences": [{"species": "A. cajennense", "count": 9, "place": "Dzidzantun", "country": "MEX",
+                                         "lat": -23.633, "lon": -46.183}] * 2 + [{"species": "Pulex irritans", "count": 7}]})
+    d = O.table({"W1": v})
+    assert len(d) == 3                                            # the two identical dogs are two records
+    c = O.checks(d, {"W1": "Dzidzantun (46°11W, 23°38′S) 9 9 7 A. cajennense Pulex irritans"})
+    assert c.coords_sign_ok.tolist()[:2] == [False, False]
+    dwc = O.to_dwc(c)
+    assert len(dwc) == 2 and dwc.decimalLatitude.isna().all() and dwc.georeferenceRemarks.str.len().gt(0).all()
+    assert O.summary(c).loc["set aside: not ticks", "value"] == 1

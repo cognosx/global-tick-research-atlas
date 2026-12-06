@@ -682,3 +682,16 @@ count written, coordinates also found by the rule-based extractor, hemisphere vs
 publication; species missing from the entity answer), Darwin Core table (basisOfRecord MaterialCitation, eventDate
 ISO 8601 with ranges, references = DOI; public without quotes), review sheet asking for precision and missing
 records. Regression: 10 synthetic cases (O01-O10). Same 200 papers and inputs as notebook 12. Not run yet.
+
+## 2026-12-06 · Occurrence pilot v1 (200 papers): audit and fixes
+Regression 18/18. 1,737 records from 132 papers (9 reviews kept apart); 98.6% species and 99.1% counts written in
+the text; years always written and never after publication. Row-by-row check against PMC tables: North Carolina
+county tables (W4413117116) 82/82 records exact (counts, life stage, absences, period); Yucatan dogs (W4312582615):
+one record lost by OUR de-duplication (two dogs with 9 ticks each) -> table() no longer de-duplicates. Both
+hemisphere failures are errors in the papers (Dzidzantun given as "46°11W, 23°38'S"; Slovak sites as "17°07'W"):
+to_dwc keeps such coordinates only as verbatimCoordinates with a georeferenceRemark. Non-ticks (fleas: Pulex,
+Ctenocephalides, Chaetopsylla, Archaeopsylla) and unidentified names ("tick", "Unknown larvae") are set aside by
+taxon_group() (abbreviations and misspellings of tick genera count as ticks). Recall: of 59 non-review papers
+without records, field studies either give no species-level collection (W4413636645 lists "Ticks" per county only)
+or use experimental populations. Rule-based coordinates: Unicode minus and prime marks normalised; "Latitude x°
+North and Longitude y° East" and bare signed pairs with >= 4 decimals added (notebook 12 cell 3 benefits).

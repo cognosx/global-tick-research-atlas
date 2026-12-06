@@ -127,8 +127,33 @@ def table(answers: dict, sample: pd.DataFrame | None = None) -> pd.DataFrame:
     cols = ["oa_id", "parser", "n", "species", "level", "status", "life_stage", "count", "count_as_written", "place",
             "admin", "country", "lat", "lon", "coords_as_written", "elevation_m", "date_from", "date_to",
             "date_precision", "date_as_written", "protocol", "host", "habitat", "evidence"]
-    d = pd.DataFrame(rows, columns=cols)
-    return d.drop_duplicates(subset=[c for c in cols if c not in ("n", "evidence")]).reset_index(drop=True)
+    d = pd.DataFrame(rows, columns=cols)        # identical records are kept: two dogs with 9 ticks each are 2 records
+    d["taxon_group"] = d.species.map(taxon_group)
+    return d.reset_index(drop=True)
+
+
+TICK_GENERA = ["ixodes", "amblyomma", "dermacentor", "rhipicephalus", "boophilus", "hyalomma", "haemaphysalis", "argas",
+               "ornithodoros", "otobius", "carios", "alectorobius", "antricola", "nothoaspis", "bothriocroton", "nosomma",
+               "margaropus", "rhipicentor", "cosmiomma", "anomalohimalaya", "nuttalliella", "anocentor", "aponomma",
+               "persicargas", "ogadenus", "chiropterargas", "alveonasus", "pavlovskyella", "compluriscutula",
+               "cornupalpatum", "deinocroton", "khimaira", "robertsalia", "ixodiphagus_no"]
+_GENERIC = re.compile(r"^(unknown|unidentified|un-?identified|ticks?|ixodid(ae|s)?|argasid(ae|s)?|hard ticks?|soft ticks?|"
+                      r"blacklegged|immature|larvae|nymphs|adults|spp?\.?)\b", re.I)
+
+
+def taxon_group(name: str) -> str:
+    """'tick' (a tick genus, its abbreviation, or a misspelling of one: 'Ambylomma', 'Riphicephalus'), 'unidentified'
+    ('tick', 'Unknown larvae', 'blacklegged') or 'non_tick' (fleas, lice, mites: Pulex, Ctenocephalides...)."""
+    import difflib
+    n = G.S(name).strip()
+    if not n or _GENERIC.match(n):
+        return "unidentified"
+    first = re.split(r"[\s(/]", n)[0].strip(".").lower()
+    if re.fullmatch(r"[a-z]{1,3}", first) and re.match(r"^[A-Z][a-z]{0,2}\.|^[A-Z]\s?\(", n):
+        return "tick"                             # abbreviation: I. / Hy. / Hae. / R (B). -- the paper is about ticks
+    if first in TICK_GENERA or difflib.get_close_matches(first, TICK_GENERA, n=1, cutoff=0.8):
+        return "tick"
+    return "non_tick"
 
 
 # rough latitude / longitude signs of countries that lie entirely in one hemisphere (for a sign check)
@@ -180,9 +205,14 @@ def checks(occ: pd.DataFrame, texts: dict[str, str], pub_years: dict | None = No
 
 
 def summary(d: pd.DataFrame) -> pd.DataFrame:
+    grp = d.taxon_group.value_counts().to_dict() if "taxon_group" in d else {}
+    if "taxon_group" in d:
+        d = d[d.taxon_group.eq("tick")]
     p = d[d.status.eq("present")]
     share = lambda s: round(float(s.mean()), 3) if len(s) else None
-    rows = {"records": len(d), "papers": d.oa_id.nunique(), "absences": int(d.status.eq("absent").sum()),
+    rows = {"records (ticks)": len(d), "set aside: unidentified": grp.get("unidentified", 0),
+            "set aside: not ticks": grp.get("non_tick", 0), "papers": d.oa_id.nunique(),
+            "absences": int(d.status.eq("absent").sum()),
             "with species level": share(p.level.eq("species")), "with count": share(p["count"].notna()),
             "with place": share(p.place.ne("")), "with country": share(p.country.ne("")),
             "with coordinates": share(p.lat.notna()), "with date": share(p.date_from.ne("")),
@@ -210,6 +240,14 @@ def to_dwc(d: pd.DataFrame, sample: pd.DataFrame | None = None, public: bool = T
     """Darwin Core occurrence table. basisOfRecord = MaterialCitation (material cited in a publication); eventDate
     as ISO 8601 (a range 'from/to' when the dates differ); references = DOI of the paper. Public: no evidence quote."""
     doi = sample.set_index("oa_id")["oa_doi"].to_dict() if sample is not None and "oa_doi" in sample else {}
+    if "taxon_group" in d:
+        d = d[d.taxon_group.eq("tick")]
+    d = d.copy()
+    remark = pd.Series("", index=d.index)
+    if "coords_sign_ok" in d:                    # coordinates as published fall in the wrong hemisphere for the country
+        bad = d.coords_sign_ok.eq(False)
+        remark[bad] = "coordinates as published do not fall in the stated country; kept as verbatimCoordinates only"
+        d.loc[bad, ["lat", "lon"]] = None
     ev = [a if a == b else f"{a}/{b}" if a else "" for a, b in zip(d.date_from, d.date_to)]
     stage = d.life_stage.map(lambda s: {"female": "adult", "male": "adult", "not_stated": ""}.get(s, s))
     sex = d.life_stage.map(lambda s: s if s in ("female", "male") else "")
@@ -219,6 +257,7 @@ def to_dwc(d: pd.DataFrame, sample: pd.DataFrame | None = None, public: bool = T
         "lifeStage": stage, "sex": sex, "individualCount": d["count"].astype("Int64"),
         "locality": d.place, "stateProvince": d.admin, "countryCode": d.country.map(_iso2),
         "decimalLatitude": d.lat, "decimalLongitude": d.lon, "verbatimCoordinates": d.coords_as_written,
+        "georeferenceRemarks": remark,
         "minimumElevationInMeters": d.elevation_m, "maximumElevationInMeters": d.elevation_m,
         "eventDate": ev, "verbatimEventDate": d.date_as_written, "samplingProtocol": d.protocol.replace("not_stated", ""),
         "associatedTaxa": d.host.map(lambda h: f"host: {h}" if h else ""), "habitat": d.habitat,
