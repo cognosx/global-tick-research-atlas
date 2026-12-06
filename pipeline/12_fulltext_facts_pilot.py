@@ -59,7 +59,7 @@ OUT_X  = OUT_E / "fulltext_facts";  OUT_X.mkdir(parents=True, exist_ok=True)
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 INCLUDE_TABLES = True                                   # prevalence is often only in tables
-FACTS_VERSION = X.FACTS_VERSION          # newest prompt; "gtra-facts-ft-pilot-v2" = reuse the last pilot answers (no cost)
+FACTS_VERSION = X.FACTS_VERSION          # newest prompt; "gtra-facts-ft-pilot-v3" = reuse the last pilot answers (no cost)
 PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost
 
 # %%

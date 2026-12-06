@@ -589,3 +589,15 @@ entity answer (mostly endosymbionts; one real entity miss); fleas/lice typed as 
 Changes (not yet run, no cost until run): facts v3 adds split_by, other_arthropod, "report each record once";
 post() drops exact duplicates; X.cross_check() (+ notebook 12 cell 7) lists prevalence pathogens missing from
 entities for a union; entities v5 adds rules for background sentences and immune-challenge microbes.
+
+## 2026-12-05 · Facts v3 evaluated (200 papers, run 20:15 with the first v3 wording); facts v4
+Sampling: fixed. "1,054 removed ... 167 chosen" -> collected 1054, tested 167; ">6,000 ... 1,040 selected" ->
+tested 1040, ">6,000" kept as written; n_ticks_collected written in the text 66/67; counts_as_written in 171
+papers holds per-year / per-group counts (369 bird-feeding, 621 questing adults, 22,739 from E. myurus);
+identification_key now names keys (Walker 2003, Apanaskevich & Horak) instead of "[33]". Earlier suspected sums
+(435, 3,658, 35,438) are written in the papers: not errors.
+Prevalence: field records 1,108 -> 1,021; numbers in text unchanged (99.5% with tables); 4 papers without field
+records now, all v2 false positives (isolates without denominators, strain shares, microbiome read shares);
+Crowder eggs row no longer "larva", no invented 1/1. Regression: less subgroup detail in some papers (New Jersey
+6 vs 17 records per pathogen; Czech genospecies by stage). Facts v4 (not run) = v3 + split_by, "one record per
+row or cell AND the total", other_arthropod, each record once. Entities v5 was not run (notebook 12 used v4).

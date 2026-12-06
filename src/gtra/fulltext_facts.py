@@ -368,7 +368,8 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v3"            # v3: collected vs tested counts, no sums, key names
+FACTS_VERSION = "gtra-facts-ft-pilot-v4"            # v4 = v3 + split_by, every table row, other_arthropod, once
+# v3 (run 2026-12-05): collected vs tested counts, no sums, key names; lost some subgroup rows -> v4 asks for them
 COLLECTION = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
               "environment_other", "lab_colony", "museum_collection", "not_stated", "other"]
 IDENTIFICATION = ["morphology", "molecular", "morphology_and_molecular", "not_stated"]
@@ -419,7 +420,9 @@ Return ONLY a JSON array, one object per record, same order, with keys:
   number or null), "test" from {TESTS}, "level" ("total" or "subgroup"), "split_by" (for a subgroup: what it is split by, one
   of "life_stage", "sex", "place", "period", "host", "tick_species", "other"; "" for a total; when a paper splits the
   same ticks two ways, e.g. by sex and by stage, give both sets, each with its own split_by), "evidence" (<= 25
-  words, or "Table n"). Report each record once.
+  words, or "Table n"). Report each record once. When a table or the text gives results per year, site, life
+  stage, sex, host or species, give one record per row or cell (n tested and n positive of that row) AND the total:
+  never keep only the total when the breakdown is reported.
   Include negative results (pathogen tested, none found). Not lab-tool organisms (cloning hosts, controls, panels).
   n_tested is the number of ticks / hosts / people / pools TESTED for that pathogen, never the number positive for
   another pathogen (if the paper says "41 of 67 Borrelia-positive ticks were B. afzelii", n_tested = the ticks
