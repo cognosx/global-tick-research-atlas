@@ -170,7 +170,7 @@ def harmonize(names: pd.Series, papers: pd.Series, known: dict | None = None) ->
     full = {}
     for n in set(names.dropna()) | {k for v in known.values() for k in v}:
         w = G.S(n).strip().split()
-        if len(w) >= 2 and re.fullmatch(r"[A-Z][a-z]{3,}", w[0]) and re.fullmatch(r"[a-z-]+", w[1]):
+        if len(w) >= 2 and re.fullmatch(r"[A-Z][a-z]{2,}", w[0]) and re.fullmatch(r"[a-z-]+", w[1]):
             full.setdefault((w[0][0], w[1]), set()).add(f"{w[0]} {w[1]}")
     out = []
     for n, w in zip(names.fillna(""), papers):
@@ -180,7 +180,7 @@ def harmonize(names: pd.Series, papers: pd.Series, known: dict | None = None) ->
             continue
         key = (m.group(1)[0], m.group(2))
         own = {f"{k.split()[0]} {k.split()[1]}" for k in known.get(w, []) if len(G.S(k).split()) >= 2
-               and re.fullmatch(r"[A-Za-z][a-z]{3,}", G.S(k).split()[0])                  # full genus names only
+               and re.fullmatch(r"[A-Za-z][a-z]{2,}", G.S(k).split()[0])                  # full genus names only
                and G.S(k).split()[0].lower().startswith(m.group(1).lower()) and G.S(k).split()[1] == m.group(2)}
         own = {o[0].upper() + o[1:] for o in own}
         cand = own if len(own) == 1 else {c for c in full.get(key, set()) if c.startswith(m.group(1))}
