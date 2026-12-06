@@ -177,6 +177,12 @@ records_ = [json.loads(l) for l in open(PRIV)]
 unres, src = E.names_from_records(records_, RS)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
 queue = E.curation_queue(unres, ncbi)
+ctx = E.name_contexts(unres, src, RS)                # LLM suggestion per open name (title as context), as notebook 07;
+todo = ctx.merge(queue[queue["decision"] == ""][["facet", "found_as"]], on=["facet", "found_as"])   # accepted only
+if len(todo):                                        # if the lexicon or NCBI confirms it
+    llmn = LL.extract(todo, E.NAMES_PROMPT, E.names_message, E.names_validate, E.NAMES_VERSION,
+                      cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
+    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")))
 QUEUE = OUT / "names_to_review_fulltext.xlsx"
 if QUEUE.exists():        # keep the decisions you typed before
     old = pd.read_excel(QUEUE).fillna("")
