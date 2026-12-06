@@ -233,9 +233,10 @@ OCC["review_paper"] = OCC.oa_id.isin({w for w, o in ENT.items() if F.is_review(o
 KNOWN = {w: F._items(o, "tick_mentions") for w, o in ENT.items()}
 GB = O.GbifNames(OUT / "gbif_names_cache.json")      # 2nd name authority (GBIF Backbone, free) for species NCBI lacks
 OCC = O.scientific_names(OCC, XTEXT, resolver=resolver, known=KNOWN, gbif=GB)
-# names the code cannot settle (ambiguous abbreviation, misspelling): the LLM suggests the accepted name from the
-# paper's context; a suggestion is kept only if NCBI / the lexicon confirms it as a tick taxon (10 names per call)
-NQ, NDEC = O.name_queue(OCC, XTEXT, SX, KNOWN), None
+# names the code cannot settle (ambiguous abbreviation, misspelling, species NCBI / GBIF lack): the LLM chooses among
+# the closest valid names, or gives one it is sure of; kept only if NCBI / GBIF confirm it (10 names per call)
+# for each, the closest valid tick species in NCBI + GBIF are listed; the LLM picks one from the paper's context
+NQ, NDEC = O.name_queue(OCC, XTEXT, SX, KNOWN, resolver=resolver, gbif=GB), None
 if len(NQ):
     NA = LL.extract(NQ, O.OCC_NAMES_PROMPT, O.occ_names_message, O.occ_names_validate, O.OCC_NAMES_VERSION,
                     cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]

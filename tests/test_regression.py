@@ -356,3 +356,36 @@ def test_gbif_review_and_genus_fallback(tmp_path):
                             lon=None, coords_as_written="", elevation_m=None, date_from="", date_to="",
                             date_as_written="", protocol="", host="", habitat="", evidence="", n=[1, 2, 3, 4]))
     assert dwc.taxonRank.tolist() == ["species", "genus", "species", "species"] and dwc.taxonID.iloc[0] == "GBIF:2183110"
+
+
+def test_candidates_and_constrained_choice(tmp_path):
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    r = _FakeResolver()
+    r.lex = pd.DataFrame({"facet": "tick_taxa", "level": "species",
+                          "name": ["Haemaphysalis sulcata", "Haemaphysalis punctata", "Hyalomma dromedarii", "Hyalomma marginatum"],
+                          "genus": ["Haemaphysalis", "Haemaphysalis", "Hyalomma", "Hyalomma"]})
+    gl = {"Haemaphysalis": [{"name": "Haemaphysalis numidica", "key": 9, "genus": "Haemaphysalis", "order": "Ixodida"},
+                            {"name": "Haemaphysalis parva", "key": 8, "genus": "Haemaphysalis", "order": "Ixodida"}],
+          "Hyalomma": [{"name": "Hyalomma lusitanicum", "key": 7, "genus": "Hyalomma", "order": "Ixodida"}]}
+    def fetch(n):
+        return {"usageKey": 9, "canonicalName": n, "rank": "SPECIES", "status": "ACCEPTED", "matchType": "EXACT",
+                "confidence": 99, "order": "Ixodida"} if n == "Haemaphysalis numidica" else {"matchType": "NONE"}
+    gb = O.GbifNames(tmp_path / "g.json", fetch=fetch, fetch_list=lambda g: gl.get(g, []))
+    c = O.candidates("H. numidiana", r, gb)
+    assert c[0] == "Haemaphysalis numidica" and "Hyalomma dromedarii" not in c[:1]
+    assert O.candidates("Hyalomma dromeddari", r, gb)[0] == "Hyalomma dromedarii"
+    assert O.candidates("Ixodes", r, gb) == [] and O.candidates("tick", r, gb) == []
+    d = pd.DataFrame({"oa_id": ["W", "W"], "species": ["H. numidiana", "H. xxxxx"], "level": "species", "taxon_group": "tick",
+                      "country": "DZA"})
+    d = O.scientific_names(d, {"W": "Hyalomma and Haemaphysalis"}, resolver=r, gbif=gb)
+    q = O.name_queue(d, {"W": "Title\nH. numidiana on hedgehogs"}, resolver=r, gbif=gb)
+    assert "Haemaphysalis numidica" in q.candidates.iloc[0] and "CANDIDATES: Haemaphysalis numidica" in O.occ_names_message(q.to_dict("records"))
+    ans = {q.oa_id[0]: O.occ_names_validate({"choice": "Haemaphysalis numidica", "confidence": "high"}),
+           q.oa_id[1]: O.occ_names_validate({"choice": "Ixodes ricinus", "confidence": "high"})}    # not a candidate
+    d2, dec = O.apply_llm_names(d, q, ans, r, gbif=gb)
+    assert dec.accepted.tolist() == [True, False] and dec.from_candidates.tolist() == [True, False]
+    assert d2.scientificName.iloc[0] == "Haemaphysalis numidica" and d2.taxonID.iloc[0] == "GBIF:9"
+    assert d2.name_method.tolist() == ["llm+gbif", "unmatched"]
+    sheet = O.names_review_sheet(d2, dec, q, tmp_path / "r.xlsx")
+    assert sheet.name.tolist() == ["H. xxxxx"]

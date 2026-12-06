@@ -737,3 +737,9 @@ still not matched to a recognised species is recorded at genus level with identi
 Rerun with GBIF: ncbi 1,788, gbif 12, llm+ncbi 2, genus_fallback 1 (Argas argas), unmatched 1 (H. numidiana: not in
 GBIF either -> review sheet). GBIF gives accepted names for synonyms: Haemaphysalis otophila -> H. parva; Hyalomma
 sulcata -> Haemaphysalis sulcata. Non-tick taxa are no longer sent to the name authorities.
+Names v2 (user's idea): for every name still without a taxon, candidates() lists the 6 closest valid tick species
+(epithet similarity >= 0.6) from the NCBI lexicon and the GBIF Backbone (GbifNames.genus_species, cached per genus),
+within the genus or every genus of that initial for an abbreviation. Prompt gtra-occurrence-names-v2: the LLM
+chooses one candidate from the paper's context (region, hosts, the paper's other names) or gives a name it is sure
+of; a choice outside the list is ignored; every accepted name must be confirmed by NCBI or GBIF. The review sheet
+shows the candidates, so a manual decision can pick one.

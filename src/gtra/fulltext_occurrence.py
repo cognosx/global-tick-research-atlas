@@ -478,25 +478,27 @@ def resolve(name: str, resolver, pool: list[str] | None = None, gbif=None) -> tu
 
 
 # --- LLM help for names the code cannot settle (accepted only when NCBI / the lexicon confirms the suggestion) ---
-OCC_NAMES_VERSION = "gtra-occurrence-names-v1"
+OCC_NAMES_VERSION = "gtra-occurrence-names-v2"     # v2: choose among the closest valid names (NCBI + GBIF)
 OCC_NAMES_PROMPT = """You help identify tick species names written in tick research papers. Each item has the NAME as
 written in one paper (often abbreviated, e.g. "H. sulcata", or misspelt, e.g. "Hyalomma dromeddari"), the paper's
-TITLE and COUNTRY, the FULL TICK NAMES that paper writes elsewhere, and the TEXT around the name.
+TITLE and COUNTRY, the FULL TICK NAMES that paper writes elsewhere, the TEXT around the name, and CANDIDATES: the
+valid tick species (from NCBI and GBIF) whose names are closest to it.
 
-For each item give the accepted full scientific name of the tick taxon the authors mean: genus written in full,
-current spelling ("Haemaphysalis sulcata", "Hyalomma dromedarii", "Rhipicephalus decoloratus"). Use the paper's own
-full names and its region to choose between genera with the same initial. Keep the level the authors used: a
-subspecies stays a subspecies, "X sp." / "X spp." stays the genus, a group or complex stays a group. Leave "name"
-empty if you cannot tell with reasonable confidence; never invent a species.
+For each item decide which taxon the authors mean, using the paper's own full names, its region and the hosts.
+- If one CANDIDATE is clearly the taxon meant, give it in "choice", copied exactly as listed.
+- If none fits but you are sure of the accepted name, give it in "name" (genus in full, current spelling).
+- Otherwise leave both empty. Never choose a candidate only because its spelling is close: it must fit the context
+  (region, host, the paper's other names). Keep the authors' level: a subspecies stays a subspecies, "sp." the genus.
 
-Return ONLY a JSON array, one object per item, in order: {"i": item number, "name": accepted name or "",
-"confidence": "high" | "medium" | "low", "reason": <= 20 words}."""
+Return ONLY a JSON array, one object per item, in order: {"i": item number, "choice": a candidate or "",
+"name": "" or the accepted name, "confidence": "high" | "medium" | "low", "reason": <= 20 words}."""
 
 
 def occ_names_message(batch: list[dict]) -> str:
     return "Items:\n\n" + "\n\n".join(
         f"{i}. NAME: {G.S(r.get('name'))}\nTITLE: {G.S(r.get('title'))[:250]}\nCOUNTRY: {G.S(r.get('country'))}\n"
-        f"FULL TICK NAMES IN THIS PAPER: {G.S(r.get('known'))[:400]}\nTEXT: {G.S(r.get('context'))[:700]}"
+        f"FULL TICK NAMES IN THIS PAPER: {G.S(r.get('known'))[:400]}\nTEXT: {G.S(r.get('context'))[:700]}\n"
+        f"CANDIDATES: {G.S(r.get('candidates')) or '(none)'}"
         for i, r in enumerate(batch, 1))
 
 
@@ -504,7 +506,8 @@ def occ_names_validate(o: dict) -> dict | None:
     if not isinstance(o, dict):
         return None
     c = G.S(o.get("confidence")).strip().lower()
-    return {"name": re.sub(r"\s+", " ", G.S(o.get("name"))).strip()[:120],
+    return {"choice": re.sub(r"\s+", " ", G.S(o.get("choice"))).strip()[:120],
+            "name": re.sub(r"\s+", " ", G.S(o.get("name"))).strip()[:120],
             "confidence": c if c in ("high", "medium", "low") else "low", "reason": G.S(o.get("reason"))[:200]}
 
 
@@ -516,7 +519,7 @@ def _context(name: str, text: str, width: int = 300) -> str:
 
 
 def name_queue(d: pd.DataFrame, texts: dict[str, str], sample: pd.DataFrame | None = None,
-               known: dict | None = None) -> pd.DataFrame:
+               known: dict | None = None, resolver=None, gbif=None) -> pd.DataFrame:
     """One row per (paper, tick name) still without a taxonID after scientific_names(): what the LLM is asked."""
     import hashlib
     x = d[d.taxon_group.eq("tick") & d.taxonID.eq("")][["oa_id", "scientificName", "country"]].drop_duplicates(["oa_id", "scientificName"])
@@ -524,8 +527,9 @@ def name_queue(d: pd.DataFrame, texts: dict[str, str], sample: pd.DataFrame | No
     rows = [{"oa_id": "OCCNAME-" + hashlib.sha1(f"{w}|{n}".encode()).hexdigest()[:12], "paper": w, "name": n,
              "title": tt.get(w, G.S(texts.get(w, "")).split("\n", 1)[0]), "country": c,
              "known": "; ".join(sorted({G.S(k) for k in (known or {}).get(w, []) if len(G.S(k).split()) >= 2})[:25]),
-             "context": _context(n, texts.get(w, ""))} for w, n, c in x.itertuples(index=False)]
-    return pd.DataFrame(rows, columns=["oa_id", "paper", "name", "title", "country", "known", "context"])
+             "context": _context(n, texts.get(w, "")),
+             "candidates": " | ".join(candidates(n, resolver, gbif))} for w, n, c in x.itertuples(index=False)]
+    return pd.DataFrame(rows, columns=["oa_id", "paper", "name", "title", "country", "known", "context", "candidates"])
 
 
 def apply_llm_names(d: pd.DataFrame, queue: pd.DataFrame, answers: dict, resolver,
@@ -539,10 +543,16 @@ def apply_llm_names(d: pd.DataFrame, queue: pd.DataFrame, answers: dict, resolve
     rows = []
     for q in queue.itertuples(index=False):
         a = answers.get(q.oa_id) or {}
-        sug = G.S(a.get("name"))
+        cands = [c.strip() for c in G.S(getattr(q, "candidates", "")).split("|") if c.strip()]
+        choice = G.S(a.get("choice")).strip()
+        sug = choice if choice in cands else G.S(a.get("name"))          # a choice outside the list is ignored
         name, tid = resolve(sug, resolver, pool, gbif) if sug and a.get("confidence") in ("high", "medium") else ("", "")
+        if sug and choice in cands and not tid:                           # a listed GBIF name NCBI lacks
+            g2 = gbif(sug) if gbif is not None else None
+            name, tid = (g2["name"], f"GBIF:{g2['key']}") if g2 else (name, tid)
         ok = bool(tid) and (not _wants_species(q.name) or _wants_species(name))
-        rows.append({"paper": q.paper, "name": q.name, "suggested": sug, "confidence": a.get("confidence", ""),
+        rows.append({"paper": q.paper, "name": q.name, "candidates": " | ".join(cands), "suggested": sug,
+                     "from_candidates": bool(sug) and sug == choice and choice in cands, "confidence": a.get("confidence", ""),
                      "reason": a.get("reason", ""), "accepted": ok, "resolved": name if ok else "", "taxonID": tid if ok else ""})
         if ok:
             m = d.oa_id.eq(q.paper) & d.scientificName.eq(q.name)
@@ -558,17 +568,45 @@ class GbifNames:
     or None."""
     URL = "https://api.gbif.org/v1/species/match"
 
-    def __init__(self, cache_path=None, fetch=None):
+    def __init__(self, cache_path=None, fetch=None, fetch_list=None):
         import json
         from pathlib import Path
         self.path = Path(cache_path) if cache_path else None
         self.cache = json.loads(self.path.read_text()) if self.path and self.path.exists() else {}
         self.fetch = fetch or self._get
+        self.fetch_list = fetch_list
 
     def _get(self, name: str) -> dict:
         import requests
         r = requests.get(self.URL, params={"name": name, "class": "Arachnida", "strict": "false"}, timeout=30)
         return r.json() if r.ok else {}
+
+    def _list(self, genus: str) -> list[dict]:
+        import requests
+        out, off = [], 0
+        while off < 3000:
+            r = requests.get("https://api.gbif.org/v1/species/search", timeout=30,
+                             params={"q": genus, "rank": "SPECIES", "limit": 1000, "offset": off})
+            j = r.json() if r.ok else {}
+            out += [{"name": x.get("canonicalName"), "key": x.get("acceptedKey") or x.get("key"),
+                     "status": x.get("taxonomicStatus"), "genus": x.get("genus"), "order": x.get("order")}
+                    for x in j.get("results", [])]
+            if j.get("endOfRecords", True):
+                break
+            off += 1000
+        return out
+
+    def genus_species(self, genus: str) -> list[str]:
+        """Valid and synonym species names of one tick genus in the GBIF Backbone (cached)."""
+        k = f"__genus__:{genus.capitalize()}"
+        if k not in self.cache:
+            self.cache[k] = (self.fetch_list or self._list)(genus.capitalize())
+            if self.path:
+                import json
+                self.path.write_text(json.dumps(self.cache))
+        return sorted({G.S(x.get("name")) for x in self.cache[k]
+                       if G.S(x.get("genus")).lower() == genus.lower() and G.S(x.get("order")) in ("Ixodida", "")
+                       and len(G.S(x.get("name")).split()) == 2})
 
     def __call__(self, name: str) -> dict | None:
         n = G.S(name).strip()
@@ -599,21 +637,24 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
     genus_only / keep_as_written) and corrected_name. What you typed is kept when the sheet is rebuilt, and
     apply_names_review() applies it in every rerun."""
     dec = decisions if decisions is not None and len(decisions) else pd.DataFrame(
-        columns=["paper", "name", "suggested", "confidence", "reason", "accepted", "resolved", "taxonID"])
+        columns=["paper", "name", "candidates", "suggested", "confidence", "reason", "accepted", "resolved", "taxonID"])
     still = d[d.taxon_group.eq("tick") & d.name_method.eq("unmatched")][["oa_id", "scientificName", "species"]]
     rows = []
     for w, n, sp in still.drop_duplicates(["oa_id", "scientificName"]).itertuples(index=False):
         r = dec[(dec.paper == w) & (dec.name == n)]
         rows.append({"paper": w, "name": n, "as_written": sp, "records": int(((d.oa_id == w) & (d.scientificName == n)).sum()),
+                     "candidates": r.candidates.iloc[0] if len(r) and "candidates" in r else "",
                      "suggested": r.suggested.iloc[0] if len(r) else "", "confidence": r.confidence.iloc[0] if len(r) else "",
                      "reason": r.reason.iloc[0] if len(r) else "", "now": "unmatched"})
     for r in dec[dec.accepted & dec.confidence.eq("medium")].itertuples(index=False):
         rows.append({"paper": r.paper, "name": r.name, "as_written": r.name,
                      "records": int(((d.oa_id == r.paper) & (d.scientificName == r.resolved)).sum()),
+                     "candidates": getattr(r, "candidates", ""),
                      "suggested": r.suggested, "confidence": r.confidence, "reason": r.reason,
                      "now": f"accepted: {r.resolved}"})
     ctx = queue.set_index(["paper", "name"])["context"].to_dict() if len(queue) else {}
-    out = pd.DataFrame(rows, columns=["paper", "name", "as_written", "records", "suggested", "confidence", "reason", "now"])
+    out = pd.DataFrame(rows, columns=["paper", "name", "as_written", "records", "candidates", "suggested", "confidence",
+                                      "reason", "now"])
     out["context"] = [ctx.get((p, n), "") for p, n in zip(out.paper, out.name)]
     out["decision"], out["corrected_name"], out["note"] = "", "", ""
     try:
@@ -628,7 +669,8 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
     with pd.ExcelWriter(path) as xw:
         out.to_excel(xw, sheet_name="review", index=False)
         pd.DataFrame({"how to fill": [
-            "decision: use_suggested (take the LLM suggestion) / use_corrected_name (type it in corrected_name) / "
+            "candidates = the closest valid tick species in NCBI and GBIF. decision: use_suggested (take the LLM "
+            "suggestion) / use_corrected_name (type it, e.g. one of the candidates, in corrected_name) / "
             "genus_only (record at genus level) / keep_as_written. Rows left empty get the automatic rule: a name "
             "that is not a recognised species is recorded at genus level with a remark."]}).to_excel(
             xw, sheet_name="instructions", index=False)
@@ -668,3 +710,32 @@ def apply_names_review(d: pd.DataFrame, review: pd.DataFrame | None, resolver, p
                 f"published as '{d.at[i, 'species']}', not matched to a recognised species", g,
                 f"NCBI:txid{h['taxid']}", "genus_fallback"]
     return d
+
+
+
+def ncbi_species(resolver, genus: str) -> list[str]:
+    """Species names (accepted and synonyms) of one tick genus in the NCBI-based lexicon of the resolver."""
+    lex = getattr(resolver, "lex", None)
+    if lex is None or not len(lex):
+        return []
+    x = lex[(lex.facet == "tick_taxa") & (lex.level == "species") & (lex.genus.str.lower() == genus.lower())]
+    return sorted({n for n in x.name if len(G.S(n).split()) == 2})
+
+
+def candidates(name: str, resolver=None, gbif=None, k: int = 6, cutoff: float = 0.6) -> list[str]:
+    """The k valid tick species closest to a species-like name (NCBI lexicon + GBIF Backbone), within its genus,
+    or within every tick genus of that initial for an abbreviation ("H. numidiana"); similarity on the epithet."""
+    import difflib
+    n = G.S(name).strip()
+    m = re.match(r"^([A-Z][a-z]{0,3})\.\s*(?:[a-z]\.\s*)?([a-z-]{3,})", n) or re.match(r"^([A-Z][a-z]+)\s+(?:[a-z]\.\s*)?([a-z-]{3,})", n)
+    if not m:
+        return []
+    pre, ep = m.group(1).lower(), m.group(2).lower()
+    genera = [g for g in TICK_GENERA if g.startswith(pre)] if len(pre) <= 4 and pre not in TICK_GENERA else [pre]
+    pool = set()
+    for g in genera:
+        pool |= set(ncbi_species(resolver, g)) if resolver is not None else set()
+        pool |= set(gbif.genus_species(g)) if gbif is not None else set()
+    scored = sorted(((difflib.SequenceMatcher(None, ep, p.split()[1].lower()).ratio(), p) for p in pool if len(p.split()) == 2),
+                    reverse=True)
+    return [p for r, p in scored if r >= cutoff][:k]
