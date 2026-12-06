@@ -912,6 +912,40 @@
      }
     }
    ]
+  },
+  {
+   "id": "F12",
+   "kind": "facts",
+   "why": "source: the host the tested ticks came from, one record per host",
+   "title": "CCHFV in ticks from livestock and vegetation",
+   "abstract": "",
+   "text": "## Results\nTable 2. CCHFV in Hyalomma marginatum\nSource\tTested\tPositive\nCattle\t120\t9\nSheep\t60\t2\nVegetation (flagging)\t80\t0",
+   "checks": [
+    {
+     "in": "prevalence",
+     "has": {
+      "source~": "cattle",
+      "n_tested": 120,
+      "n_positive": 9
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "source~": "sheep",
+      "n_tested": 60,
+      "n_positive": 2
+     }
+    },
+    {
+     "in": "prevalence",
+     "has": {
+      "source": "vegetation",
+      "n_tested": 80,
+      "n_positive": 0
+     }
+    }
+   ]
   }
  ]
 }

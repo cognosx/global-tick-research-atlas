@@ -1,0 +1,61 @@
+"""Host - tick - pathogen network (no network access)."""
+import pandas as pd
+
+import gtra.network as N
+
+
+def _tables():
+    prev = pd.DataFrame([
+        {"oa_id": "W1", "pathogen": "CCHFV", "tested_organism": "H. marginatum", "sample_type": "tick", "source": "cattle",
+         "source_basis": "stated", "n_tested": 120, "n_positive": 9, "setting": "field", "country": "TUR", "evidence": "Table 2"},
+        {"oa_id": "W1", "pathogen": "CCHFV", "tested_organism": "H. marginatum", "sample_type": "tick", "source": "vegetation",
+         "source_basis": "stated", "n_tested": 80, "n_positive": 0, "setting": "field", "country": "TUR", "evidence": "Table 2"},
+        {"oa_id": "W2", "pathogen": "B. afzelii", "tested_organism": "I. ricinus", "sample_type": "tick", "source": "",
+         "n_tested": 76, "n_positive": 43, "setting": "field", "evidence": "43 of 76 nymphs were positive"},
+        {"oa_id": "W2", "pathogen": "A. phagocytophilum", "tested_organism": "roe deer (Capreolus capreolus)",
+         "sample_type": "host_blood", "n_tested": 30, "n_positive": 12, "setting": "field", "evidence": ""},
+        {"oa_id": "W3", "pathogen": "TBEV", "tested_organism": "Ixodes ricinus", "sample_type": "tick", "source": "",
+         "n_tested": 500, "n_positive": 0, "setting": "experimental", "evidence": ""}])
+    inf = pd.DataFrame([{"oa_id": "W4", "host": "cats", "tick": "Rhipicephalus sanguineus", "n_examined": 50, "n_infested": 12,
+                         "country": "ITA", "place": "", "evidence": "Table 1"}])
+    occ = pd.DataFrame([{"oa_id": "W2", "species": "I. ricinus", "scientificName": "Ixodes ricinus", "status": "present",
+                         "host": "roe deer (Capreolus capreolus)", "count": 300, "life_stage": "nymph", "country": "SVK",
+                         "place": "", "evidence": "Table 1", "taxon_group": "tick"},
+                        {"oa_id": "W5", "species": "Hyalomma truncatum", "scientificName": "Hyalomma truncatum",
+                         "status": "present", "host": "", "count": 4, "taxon_group": "tick"}])
+    return {"prevalence": prev, "infestation": inf}, occ
+
+
+def test_names():
+    assert N.host_name("red squirrels (Sciurus vulgaris)") == ("Sciurus vulgaris", "rodents")
+    assert N.host_name("dogs") == ("dog", "dogs") and N.host_name("Vegetation (flagging)")[1] == "environment"
+    assert N.host_name("Sus scrofa")[1] == "wild_mammals" and N.host_name("livestock")[1] == "livestock_mixed"
+    assert N.pathogen_name("TBEV") == "Tick-borne encephalitis virus" and N.pathogen_name("Borreliella afzelii") == "Borrelia afzelii"
+    assert N.tick_name("ticks") == N.GENERIC_TICK and N.tick_name("Pulex irritans") == ""
+    h = N.harmonize(pd.Series(["B. afzelii", "I. ricinus", "H. sp"]), pd.Series(["W1", "W1", "W1"]),
+                    {"W1": ["Borrelia afzelii", "B. afzelii", "Ixodes ricinus"]})
+    assert h.tolist() == ["Borrelia afzelii", "Ixodes ricinus", "H. sp"]
+
+
+def test_edges_summary_gaps():
+    t, occ = _tables()
+    e = N.edges(t, occ)
+    assert sorted(e.kind.value_counts().items()) == [("pathogen_host", 1), ("pathogen_tick", 3), ("pathogen_tick_host", 3),
+                                                     ("tick_host", 2)]
+    pth = e[e.kind == "pathogen_tick_host"].set_index("host")
+    assert pth.loc["cattle", "basis"] == "stated" and pth.loc["cattle", "n_positive"] == 9
+    assert pth.loc[N.QUESTING, "host_group"] == "environment"
+    assert pth.loc["Capreolus capreolus", "basis"] == "same_paper"          # W2 took its ticks from roe deer only
+    assert "experimental" not in e.basis.tolist() and "W3" not in set(e.oa_id)  # lab results are not field links
+    s = N.summary(e)
+    r = s[(s.kind == "pathogen_tick") & (s.pathogen == "Crimean-Congo hemorrhagic fever virus")].iloc[0] \
+        if (s.pathogen == "Crimean-Congo hemorrhagic fever virus").any() else s[(s.kind == "pathogen_tick")].iloc[0]
+    assert r.papers == 1
+    g = N.host_gaps(e).set_index("host_group")
+    assert g.loc["cats", "status"] == "never screened" and g.loc["cattle", "papers_screened"] == 1
+    tg = N.tick_gaps(e, occ).set_index("tick")
+    assert tg.loc["Hyalomma truncatum", "status"] == "never tested"
+    neg = N.negative_pairs(pd.concat([e, e.assign(oa_id="W9")]))
+    assert neg.empty or (neg.n_tested > 0).all()
+    assert "evidence" not in N.public(e) and N.public(e).ref.str.contains("Table").any()
+    assert {"pathogen", "tick", "host"} <= set(N.nodes(e).type) and len(N.graph_edges(s)) > 0

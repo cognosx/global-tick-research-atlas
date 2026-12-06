@@ -378,7 +378,8 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v4"            # v4 = v3 + split_by, every table row, other_arthropod, once
+FACTS_VERSION = "gtra-facts-ft-pilot-v5"            # v5 = v4 + "source": host the tested ticks came from
+# v4 (run 2026-12-06): split_by, every table row, other_arthropod, once
 # v3 (run 2026-12-05): collected vs tested counts, no sums, key names; lost some subgroup rows -> v4 asks for them
 COLLECTION = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
               "environment_other", "lab_colony", "museum_collection", "not_stated", "other"]
@@ -424,6 +425,9 @@ Return ONLY a JSON array, one object per record, same order, with keys:
   transmission or vector-competence experiments, lab colonies; clinical = patients or clinical cases; compilation =
   numbers compiled from other studies, e.g. in a review or meta-analysis),
   "pathogen" (as written), "tested_organism" (tick or host species as written, or "humans"),
+  "source" (for ticks or other arthropods: the host they were removed from, as written, e.g. "cattle", "dogs",
+  "Sciurus vulgaris"; "vegetation" for questing ticks collected by flagging / dragging / traps; "" when not stated
+  or for host / human samples; when results are given per host, one record per host with its own source),
   "sample_type" from {SAMPLE_TYPES} (fleas, lice, mites, mosquitoes = other_arthropod), "life_stage" from {STAGES}, "place" (as written or ""), "country" (ISO 3166
   alpha-3 or ""), "period" (as written or ""), "n_tested" (integer or null), "n_positive" (integer or null; 0 for a
   negative result), "unit" ("individuals" or "pools"), "pool_size" (integer or null), "prevalence_pct" (as reported,
@@ -555,6 +559,7 @@ def validate_facts(o: dict) -> dict | None:
         if not isinstance(p, dict) or not G.S(p.get("pathogen")).strip():
             continue
         r = {"pathogen": G.S(p.get("pathogen")).strip(), "tested_organism": G.S(p.get("tested_organism")).strip(),
+             "source": G.S(p.get("source")).strip(),
              "sample_type": _enum(p.get("sample_type"), SAMPLE_TYPES, "other"),
              "life_stage": _enum(p.get("life_stage"), STAGES, "not_stated"), "place": G.S(p.get("place")).strip(),
              "country": _iso3(p.get("country")), "period": G.S(p.get("period")).strip(),
@@ -615,6 +620,35 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
             "infestation": ["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"]}
     out = {k: pd.DataFrame(v) if v else pd.DataFrame(columns=cols[k]) for k, v in t.items()}
     return post(out)
+
+
+_SRC_RX = re.compile(r"\b(?:collected |removed |taken |feeding )?(?:from|on|off)\s+(?:the\s+)?([a-z][\w\s-]{2,40}?)\s*$", re.I)
+_QUESTING = re.compile(r"\b(questing|host-seeking|vegetation|flagging|dragging|flagged|dragged|free-living|environment)\b", re.I)
+
+
+def add_source(p: pd.DataFrame) -> pd.DataFrame:
+    """source / source_basis of prevalence records: "stated" by the model (v5), else "from_tested_organism"
+    ("ticks from livestock") for tick and arthropod samples. Safe to call twice."""
+    p = p.copy()
+    if "source" not in p:                             # v4 answers: no source field
+        p["source"] = ""
+    p["source"] = p.source.fillna("")
+    if "source_basis" not in p:
+        p["source_basis"] = p.source.map(lambda x: "stated" if G.S(x) else "")
+    der = p.source.eq("") & p.sample_type.isin(["tick", "other_arthropod"])
+    got = p.loc[der, "tested_organism"].map(source_from_text)
+    p.loc[der, "source"] = got
+    p.loc[der & got.ne(""), "source_basis"] = "from_tested_organism"
+    return p
+
+
+def source_from_text(tested: str) -> str:
+    """'ticks from livestock' -> 'livestock'; 'questing I. ricinus' / 'ticks from vegetation' -> 'vegetation'."""
+    t = G.S(tested).strip()
+    if _QUESTING.search(t):
+        return "vegetation"
+    m = _SRC_RX.search(t)
+    return m.group(1).strip() if m else ""
 
 
 _BROAD = re.compile(r"\b(?:spp?\.?|s\.\s?l\.?|sensu lato|complex|group|genospecies)\b|^[A-Z][a-z]+$", re.I)
@@ -680,6 +714,7 @@ def post(out: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
                                   "n_examined": inf.n_tested, "n_infested": inf.n_positive, "evidence": inf.evidence})
             out["infestation"] = pd.concat([out["infestation"], extra], ignore_index=True)
             p = p[~p.index.isin(inf.index)].copy()
+        p = add_source(p)
         if "split_by" in p and "life_stage" in p:      # "females / males" is a split by sex, whatever the model said
             p.loc[p.split_by.eq("life_stage") & p.life_stage.isin(["female", "male"]), "split_by"] = "sex"
         key = [c for c in ("oa_id", "setting", "pathogen", "tested_organism", "sample_type", "life_stage", "place", "period",

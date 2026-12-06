@@ -397,3 +397,22 @@ def test_candidates_and_constrained_choice(tmp_path):
     assert d2.name_method.tolist() == ["llm+gbif", "unmatched"]
     sheet = O.names_review_sheet(d2, dec, q, tmp_path / "r.xlsx")
     assert sheet.name.tolist() == ["H. xxxxx"]
+
+
+def test_facts_source():
+    import pandas as pd
+    assert X.source_from_text("ticks from livestock") == "livestock"
+    assert X.source_from_text("ticks collected from dogs") == "dogs"
+    assert X.source_from_text("questing I. ricinus") == "vegetation" and X.source_from_text("I. ricinus") == ""
+    v = X.validate_facts({"prevalence": [{"pathogen": "CCHFV", "tested_organism": "H. marginatum", "sample_type": "tick",
+                                          "source": "Cattle", "n_tested": 120, "n_positive": 9}]})
+    assert v["prevalence"][0]["source"] == "Cattle"
+    c = [c for c in RG.load_cases("facts") if c["id"] == "F12"]
+    v2 = X.validate_facts({"prevalence": [
+        {"pathogen": "CCHFV", "tested_organism": "Hyalomma marginatum", "sample_type": "tick", "source": s, "n_tested": a,
+         "n_positive": b} for s, a, b in (("cattle", 120, 9), ("sheep", 60, 2), ("vegetation", 80, 0))]})
+    assert RG.score_facts(c, {RG._oa_id(c[0]): v2}).passed.all()
+    old = {"prevalence": [{"pathogen": "R", "tested_organism": "ticks from livestock", "sample_type": "tick",
+                           "n_tested": 5, "n_positive": 1}]}                  # a v4 answer: no source
+    t = X.tables({"W": X.validate_facts(old)}, pd.DataFrame({"oa_id": ["W"], "parser": ["jats"]}))
+    assert t["prevalence"][["source", "source_basis"]].values.tolist() == [["livestock", "from_tested_organism"]]

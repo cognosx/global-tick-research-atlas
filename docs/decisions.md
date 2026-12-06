@@ -751,3 +751,21 @@ accepted in the Catalogue of Life checklist but absent from the GBIF Backbone, s
 Fix: NCBI candidates only scientific names and synonyms of the genus; GBIF lists only from the Backbone and the
 Catalogue of Life, status accepted / synonym, order Ixodida; a chosen candidate NCBI and the match service lack is
 accepted when one of these two lists carries it (GbifNames.listed). Medium-confidence choices stay on the review sheet.
+
+## 2026-12-06 · Host - tick - pathogen network (notebook 15) and facts v5 ("source")
+Idea 2 of the "what else to extract" list (user's choice). src/gtra/network.py turns the full-text facts and the
+occurrence records into links, one row per record with its numbers, paper and table reference: tick_host
+(infestation: examined / infested; occurrences: ticks collected), pathogen_tick (tested / positive), pathogen_tick_host
+(pathogen in ticks taken from a host), pathogen_host (host or human samples). Field results only. Names: ticks via the
+occurrence name rules (+ resolver), hosts to a Latin binomial when written and to host groups (GTRA groups + livestock,
+small mammals, wild mammals, primates...), pathogens with acronyms expanded and Borreliella -> Borrelia; abbreviations
+expanded with the paper's own full names (entity answers), then corpus-wide when unambiguous. Views: link summary
+(papers, records, pooled positives / tested, countries), host gaps (found with ticks vs screened), tick gaps
+(collected vs tested), always-negative pathogen x tick pairs, node / edge lists for Gephi.
+Gap found on the pilot: prevalence records did not say which host the tested ticks came from (only in free text or
+evidence, e.g. "ticks from livestock", "Table 1: dogs (38)"). Facts v5 adds "source" (host as written, "vegetation"
+for questing ticks, "" not stated; one record per host when a table splits by host); regression case F12. For v4
+answers, add_source() takes it from the tested organism text; otherwise the network uses the same paper when it took
+that tick from one host group only (basis same_paper, kept apart as a weaker link). Pilot (v4, 200 papers): 962
+tick-host, 1,160 pathogen-tick, 323 pathogen-tick-host (320 same_paper, 3 stated), 292 pathogen-host links; cats
+found with ticks in 4 papers, never screened; Hyalomma truncatum and R. appendiculatus collected, never tested.
