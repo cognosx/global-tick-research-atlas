@@ -726,3 +726,11 @@ rejected its wrong guesses (H. otophila / H. numidiana -> Hyalomma). Records: nc
 No species-level name collapses to a genus any more; misspellings resolved (dromeddari, trunctaum, decolaratus,
 persieus, detritium). Undescribed taxa ("Rhipicephalus sp. near warburtoni", "near pravus", "cf.", "sp. nov.") now
 get the genus taxon with Darwin Core identificationQualifier and taxonRank genus; "Boophilus" alone -> Rhipicephalus.
+Names, last step (user's choice of all three options): (1) GBIF Backbone Taxonomy as second authority after NCBI
+(GbifNames, cached; exact / close match >= 90, rank species / subspecies, order Ixodida; synonyms -> accepted;
+taxonID "GBIF:<key>"); ambiguous abbreviations are tried per genus against both. (2) occurrence_names_to_review.xlsx:
+every tick name still unmatched and every LLM suggestion accepted with medium confidence; decisions
+use_suggested / use_corrected_name / genus_only / keep_as_written, kept between reruns. (3) Final rule: a name
+still not matched to a recognised species is recorded at genus level with identificationRemarks "published as
+'...', not matched to a recognised species" (e.g. "Argas argas"); name_method = genus_fallback. Undescribed taxa
+("sp. near ...") keep their identificationQualifier instead.

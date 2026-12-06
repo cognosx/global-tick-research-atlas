@@ -231,18 +231,24 @@ OCC = O.table(OANS, SX)
 OCC = O.checks(OCC, XTEXT, dict(zip(SX.oa_id, SX.oa_year)))
 OCC["review_paper"] = OCC.oa_id.isin({w for w, o in ENT.items() if F.is_review(o)})
 KNOWN = {w: F._items(o, "tick_mentions") for w, o in ENT.items()}
-OCC = O.scientific_names(OCC, XTEXT, resolver=resolver, known=KNOWN)
+GB = O.GbifNames(OUT / "gbif_names_cache.json")      # 2nd name authority (GBIF Backbone, free) for species NCBI lacks
+OCC = O.scientific_names(OCC, XTEXT, resolver=resolver, known=KNOWN, gbif=GB)
 # names the code cannot settle (ambiguous abbreviation, misspelling): the LLM suggests the accepted name from the
 # paper's context; a suggestion is kept only if NCBI / the lexicon confirms it as a tick taxon (10 names per call)
-NQ = O.name_queue(OCC, XTEXT, SX, KNOWN)
+NQ, NDEC = O.name_queue(OCC, XTEXT, SX, KNOWN), None
 if len(NQ):
     NA = LL.extract(NQ, O.OCC_NAMES_PROMPT, O.occ_names_message, O.occ_names_validate, O.OCC_NAMES_VERSION,
                     cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
-    OCC, NDEC = O.apply_llm_names(OCC, NQ, NA, resolver, O._pool(OCC, KNOWN))
+    OCC, NDEC = O.apply_llm_names(OCC, NQ, NA, resolver, O._pool(OCC, KNOWN), gbif=GB)
     NDEC.to_csv(OUT / "occurrence_names_llm_decisions.csv", index=False)
     print(f"names left by the code: {len(NQ)} | LLM suggestion confirmed by NCBI: {int(NDEC.accepted.sum())} | "
           f"still unmatched: {int((~NDEC.accepted).sum())}")
     display(NDEC.sort_values("accepted").head(25))
+# your decisions (kept between reruns), then the final rule: a name that is not a recognised species -> its genus + remark
+NREV = O.names_review_sheet(OCC, NDEC, NQ, OUT / "occurrence_names_to_review.xlsx")
+OCC = O.apply_names_review(OCC, NREV, resolver, O._pool(OCC, KNOWN), gbif=GB)
+print(f"names to check by hand: {len(NREV)} rows in occurrence_names_to_review.xlsx "
+      f"({int(NREV.decision.ne('').sum())} decided) -- edit, then rerun this cell")
 print("how names were settled:", OCC[OCC.taxon_group.eq("tick")].name_method.value_counts().to_dict())
 OCC.to_parquet(OUT / "occurrences_checked_private.parquet", index=False)
 display(O.summary(OCC[~OCC.review_paper]))

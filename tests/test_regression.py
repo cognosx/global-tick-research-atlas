@@ -311,3 +311,48 @@ def test_qualifier_and_boophilus():
                               lon=None, coords_as_written="", elevation_m=None, date_from="", date_to="",
                               date_as_written="", protocol="", host="", habitat="", evidence="", n=[1, 2, 3]))
     assert dwc.identificationQualifier.tolist() == ["sp. near warburtoni", "", ""] and dwc.taxonRank.tolist()[0] == "genus"
+
+
+def _fake_gbif(name):
+    db = {"Haemaphysalis otophila": {"usageKey": 2183110, "canonicalName": "Haemaphysalis otophila", "rank": "SPECIES",
+                                     "status": "ACCEPTED", "matchType": "EXACT", "confidence": 99, "order": "Ixodida"},
+          "Haemaphysalis numidiana": {"usageKey": 2183120, "canonicalName": "Haemaphysalis numidiana", "rank": "SPECIES",
+                                      "status": "SYNONYM", "species": "Haemaphysalis numidiana", "acceptedUsageKey": 2183121,
+                                      "matchType": "EXACT", "confidence": 98, "order": "Ixodida"},
+          "Hyalomma otophila": {"matchType": "HIGHERRANK", "rank": "GENUS", "order": "Ixodida", "confidence": 95},
+          "Argas argas": {"matchType": "HIGHERRANK", "rank": "GENUS", "order": "Ixodida", "confidence": 94},
+          "Ixodes pulex": {"usageKey": 1, "canonicalName": "Pulex irritans", "rank": "SPECIES", "status": "ACCEPTED",
+                           "matchType": "FUZZY", "confidence": 92, "order": "Siphonaptera"}}
+    return db.get(name, {"matchType": "NONE"})
+
+
+def test_gbif_review_and_genus_fallback(tmp_path):
+    import pandas as pd
+    import gtra.fulltext_occurrence as O
+    gb = O.GbifNames(tmp_path / "gbif.json", fetch=_fake_gbif)
+    assert gb("Haemaphysalis otophila") == {"name": "Haemaphysalis otophila", "key": 2183110, "rank": "SPECIES"}
+    assert gb("Haemaphysalis numidiana")["key"] == 2183121 and gb("Ixodes pulex") is None and gb("Argas argas") is None
+    assert O.GbifNames(tmp_path / "gbif.json", fetch=lambda n: 1 / 0)("Haemaphysalis otophila")   # cached on disk
+    r = _FakeResolver()
+    r.GENERA["Argas"] = 34601
+    assert O.resolve("H. otophila", r, [], gb) == ("Haemaphysalis otophila", "GBIF:2183110")     # only one genus exists
+    d = pd.DataFrame({"oa_id": ["W1", "W2", "W3", "W3"], "species": ["H. otophila", "Argas argas", "Ixodes ricinus", "Ixodes xyz"],
+                      "level": ["species"] * 4, "taxon_group": ["tick"] * 4})
+    d = O.scientific_names(d, {"W1": "Haemaphysalis and Hyalomma"}, resolver=r, gbif=gb)
+    assert d.name_method.tolist() == ["gbif", "unmatched", "ncbi", "unmatched"]
+    sheet = O.names_review_sheet(d, None, pd.DataFrame(columns=["paper", "name", "context"]), tmp_path / "rev.xlsx")
+    assert sheet.name.tolist() == ["Argas argas", "Ixodes xyz"]
+    x = pd.read_excel(tmp_path / "rev.xlsx", sheet_name="review", dtype=str).fillna("")
+    x.loc[1, "decision"], x.loc[1, "corrected_name"] = "use_corrected_name", "Ixodes ricinus"
+    with pd.ExcelWriter(tmp_path / "rev.xlsx") as xw:
+        x.to_excel(xw, sheet_name="review", index=False)
+    again = O.names_review_sheet(d, None, pd.DataFrame(columns=["paper", "name", "context"]), tmp_path / "rev.xlsx")
+    assert again.decision.tolist() == ["", "use_corrected_name"]                                   # your answer kept
+    f = O.apply_names_review(d, again, r, gbif=gb)
+    assert f.name_method.tolist() == ["gbif", "genus_fallback", "ncbi", "reviewed"]
+    assert f.scientificName.tolist() == ["Haemaphysalis otophila", "Argas", "Ixodes ricinus", "Ixodes ricinus"]
+    assert f.identificationRemarks.iloc[1] == "published as 'Argas argas', not matched to a recognised species"
+    dwc = O.to_dwc(f.assign(status="present", life_stage="adult", count=1, place="", admin="", country="", lat=None,
+                            lon=None, coords_as_written="", elevation_m=None, date_from="", date_to="",
+                            date_as_written="", protocol="", host="", habitat="", evidence="", n=[1, 2, 3, 4]))
+    assert dwc.taxonRank.tolist() == ["species", "genus", "species", "species"] and dwc.taxonID.iloc[0] == "GBIF:2183110"
