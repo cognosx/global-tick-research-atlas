@@ -209,7 +209,7 @@ print(f"papers {A.shape} | " + " | ".join(f"{k} {len(v):,}" for k, v in B.items(
 # 10 · Checks: full text vs the abstract dataset of notebook 07, on the same papers
 pct = lambda s: f"{100 * s.mean():.1f} %"
 ABS = pd.read_parquet(sorted((PRE / "entities_full").glob("release_*/public/papers*.parquet"))[-1])
-ABS = ABS[ABS.oa_id.isin(set(A.oa_id))]
+ABS = ABS[ABS.rec_oa_id.isin(set(A.rec_oa_id))]
 rows = []
 for name, col in (("tick species", lambda x: x.tick_n_species > 0), ("pathogen named", lambda x: x.path_n > 0),
                   ("host group", lambda x: x.host_groups != ""), ("country", lambda x: x.geo_n_countries > 0),
