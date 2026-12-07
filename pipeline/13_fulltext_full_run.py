@@ -239,11 +239,11 @@ records_ = [json.loads(l) for l in open(PRIV)]
 v3 = [D.to_v3(j) for j in records_]
 income = D.wb_income_groups(PRE / "reference" / "wb_income_groups.csv")
 B = D.build_long(v3, public=True)
-C = D.build_reference(B, dump_dir="/content/ncbi_taxdump", income=income, additions=[ADD_LOCAL])
-A = D.build_papers(v3, biblio=RS, ref_taxa=C["ref_taxa"], income=income)
+REFS = D.build_reference(B, dump_dir="/content/ncbi_taxdump", income=income, additions=[ADD_LOCAL])
+A = D.build_papers(v3, biblio=RS, ref_taxa=REFS["ref_taxa"], income=income)
 REL = OUT / f"release_{TAG}"
-D.write_release(REL / "public", A, B, C, v3, public=True, tag=TAG)
-D.write_release(REL / "private", A, D.build_long(v3, public=False), C, v3, public=False, tag=TAG)
+D.write_release(REL / "public", A, B, REFS, v3, public=True, tag=TAG)
+D.write_release(REL / "private", A, D.build_long(v3, public=False), REFS, v3, public=False, tag=TAG)
 print(f"papers {A.shape} | " + " | ".join(f"{k} {len(v):,}" for k, v in B.items()))
 
 # %%
