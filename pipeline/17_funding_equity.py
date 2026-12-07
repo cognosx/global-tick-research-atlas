@@ -137,13 +137,13 @@ print(f"papers with study countries: {len(SC):,} of {len(IDS):,} ({SC.study_sour
 # %%
 # 6 · Statements in the full text (rules): permits, export, Nagoya / benefit-sharing, MTA, samples sent, local people thanked
 ST_TXT = Q.statement_text_from_store(PARSED / "sections.parquet", IDS)
-FL = Q.statement_flags(ST_TXT)
-FL.to_parquet(OUT / "statement_flags.parquet", index=False)
-print(f"full texts read: {len(FL):,}"); display(FL.drop(columns="oa_id").mean().round(3).to_frame("share of full texts"))
+SFLAGS = Q.statement_flags(ST_TXT)
+SFLAGS.to_parquet(OUT / "statement_flags.parquet", index=False)
+print(f"full texts read: {len(SFLAGS):,}"); display(SFLAGS.drop(columns="oa_id").mean().round(3).to_frame("share of full texts"))
 
 # %%
 # 7 · Who did the science where: per paper and per study country; shares by income group, continent and decade
-EQ = Q.per_paper(PA, SC, LAB, FL, INCOME, YEARS)
+EQ = Q.per_paper(PA, SC, LAB, SFLAGS, INCOME, YEARS)
 cont = continent(sorted({c for s in EQ.study_countries for c in s.split("|")}))
 EQ["study_continent"] = EQ.study_countries.map(lambda s: "|".join(sorted({cont.get(c, "") for c in s.split("|")} - {""})))
 EQ["decade"] = (EQ.oa_year // 10 * 10).astype("Int64")
@@ -311,13 +311,13 @@ display(TOP.groupby(["study_continent", "funder_name"]).oa_id.nunique().rename("
 # 10 · Your check (40 papers with a full text): authors, study countries, verdicts, funders, statement flags.
 #      Fill 'correct' (yes / no / unsure) and 'fix'. Rerunning keeps what you typed.
 path = OUT / "equity_funding_review.xlsx"
-pool = X9[X9.oa_id.isin(FL.oa_id)]
+pool = X9[X9.oa_id.isin(SFLAGS.oa_id)]
 smp = pool.sample(min(40, len(pool)), random_state=17).oa_id
 au = {w: " | ".join(f"{p}:{n} [{c}]" for p, n, c in zip(g.author_position, g.author_name, g.iso3)) for w, g in A.groupby("oa_id")}
 REV = (EQ[EQ.oa_id.isin(smp)][["oa_id", "study_countries", "study_source", "local_any", "local_first", "local_last",
                                 "parachute", "hic_lead_lmic", "research_abroad", "outsourced_abroad"]]
        .merge(FP[["oa_id", "funders", "funder_countries", "statement"]], on="oa_id", how="left")
-       .merge(FL, on="oa_id", how="left"))
+       .merge(SFLAGS, on="oa_id", how="left"))
 REV.insert(1, "authors", REV.oa_id.map(au))
 REV["correct"], REV["fix"] = "", ""
 if path.exists():
