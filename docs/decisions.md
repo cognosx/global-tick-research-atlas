@@ -883,3 +883,16 @@ Registry `funder_registry.parquet/.xlsx`: one row per funder (OpenAlex id, or a 
 name, acronyms, alternate names, country, type, public / private, sector, type basis, Crossref id, ROR, homepage,
 description, names as written in the papers, papers, grants, first / last year, sources; review_type /
 review_country / review_name / review_note are kept from run to run and win over computed values.
+
+## 2026-12-07 · Funding: why 6,000 names stayed unlinked, and the fix
+Regression of the three funder prompts: 24/24 checks pass (types, HEC / NRF picks, Chilean programme unlinked,
+US NSF named, FAPESP + CNPq without the facility, "no funding", Portuguese sentence).
+Cell 8 left 10,864 funder rows (5,994 names) without an OpenAlex id, including CNPq, NSFC, ANR, JSPS. Three causes:
+(1) every OpenAlex funder search in Colab failed (fast loop, no back-off) and the failures were cached as "no
+candidates"; (2) the structured JATS names were never looked up; (3) a single dictionary candidate based outside
+the authors' countries was refused even when no other funder shares its name (CNPq on a paper without Brazilian
+authors). Fixes: fetch with pause and back-off on 429 / 5xx; failed calls are not cached (new cache key
+__candidates_v2__); `link_names` for JATS and text names (whole name, part before ':', acronym in brackets; then the
+search with the authors' countries; "unknown" names dropped); a single candidate is refused only when its words are
+shared; the search accepts a unique exact name and compares names without country words ("National Research
+Foundation of South Africa"). Offline on the saved rows, the dictionary alone links 3,463 of the 10,872 rows.

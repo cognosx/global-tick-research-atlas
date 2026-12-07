@@ -105,6 +105,7 @@ class FunderMeta:  # noqa: D101
     API = "https://api.openalex.org/funders"
 
     def __init__(self, cache_path, fetch=None, mailto: str = "cognosxx@gmail.com"):
+        self.failed = 0
         self.path = Path(cache_path)
         self.fetch, self.mailto = fetch, mailto
         self.data = json.loads(self.path.read_text()) if self.path.exists() else {}
@@ -133,8 +134,11 @@ class FunderMeta:  # noqa: D101
             for r in (js or {}).get("results", []):
                 k, v = self._rec(r)
                 self.data[k] = v
-            for k in todo[i:i + 50]:
-                self.data.setdefault(k, {"name": "", "country": "", "alt": [], "crossref": ""})
+            if isinstance(js, dict) and "results" in js:          # answered: ids OpenAlex does not know get a blank
+                for k in todo[i:i + 50]:
+                    self.data.setdefault(k, {"name": "", "country": "", "alt": [], "crossref": ""})
+            else:
+                self.failed += 1
         if todo and self.fetch:
             self._save()
             self.crossref = {v.get("crossref"): k for k, v in self.data.items()
@@ -160,13 +164,17 @@ class FunderMeta:  # noqa: D101
     def candidates(self, names) -> dict:
         """{name as written: [candidate funder ids]}: OpenAlex funder search (5 hits), cached; the records are
         added to the metadata."""
-        self.data.setdefault("__candidates__", {})
-        cache = self.data["__candidates__"]
+        self.data.pop("__candidates__", None)            # v1 cache: failed searches were stored as empty lists
+        self.data.setdefault("__candidates_v2__", {})
+        cache = self.data["__candidates_v2__"]
         todo = sorted({G.S(n).strip() for n in names if G.S(n).strip()} - set(cache))
         sel = "id,display_name,country_code,alternate_titles,ids,homepage_url,description"
         for n in todo if self.fetch else []:
             q = re.sub(r"\s*\([^)]*\)", "", n).strip() or n
             js = self.fetch(f"{self.API}?search={_quote(q)}&per-page=8&select={sel}&mailto={self.mailto}")
+            if not isinstance(js, dict) or "results" not in js:
+                self.failed += 1                          # not cached: asked again next run
+                continue
             ids = []
             for r in (js or {}).get("results", []):
                 k, v = self._rec(r)
@@ -176,6 +184,8 @@ class FunderMeta:  # noqa: D101
         if todo and self.fetch:
             self._save()
         return {n: cache.get(G.S(n).strip(), []) for n in names}
+
+    failed = 0
 
     def search(self, names, countries=None) -> dict:
         """{name as written: OpenAlex funder id or ""}. A hit is accepted when its name or an alternate name agrees
@@ -195,8 +205,12 @@ class FunderMeta:  # noqa: D101
                         q2 = f"{_strip_the(n)} {cn}"
                         ids2 = self.candidates([q2])[q2]
                         local += [k for k in self._agree(n, ids2, cn) if self.data.get(k, {}).get("country") == c]
-            # OpenAlex ranks the main funder first: the first agreeing funder of the authors' country wins
-            out[n] = local[0] if local else ok[0] if len(ok) == 1 else ""
+            # OpenAlex ranks the main funder first: the first agreeing funder of the authors' country wins; else a
+            # single funder whose name or alternate name is exactly the written name
+            q = _strip_the(re.sub(r"\s*\([^)]*\)", "", n)).lower()
+            exact = [k for k in ok if q in {_strip_the(x).lower() for x in [self.data.get(k, {}).get("name", "")]
+                                             + list(self.data.get(k, {}).get("alt") or [])}]
+            out[n] = local[0] if local else ok[0] if len(ok) == 1 else exact[0] if len(exact) == 1 else ""
         return out
 
     def _agree(self, n: str, ids: list, country_name: str = "") -> list:
@@ -208,7 +222,9 @@ class FunderMeta:  # noqa: D101
             v = self.data.get(k, {})
             cand = [v.get("name", "")] + list(v.get("alt") or [])
             cand += [re.sub(re.escape(country_name), "", G.S(c), flags=re.I) for c in cand] if country_name else []
+            qn = _no_country(q)
             if any(fuzz.token_sort_ratio(q, _strip_the(G.S(c)).lower().strip(" ,.-")) >= 88 for c in cand) or (
+                    qn and any(qn == _no_country(G.S(c).lower()) for c in cand)) or (
                     acr and acr.group(1) in v.get("alt", [])) or _strip_the(n) in v.get("alt", []):
                 ok.append(k)
         return ok
@@ -225,6 +241,15 @@ def _country_name(iso2: str) -> str:
         return getattr(r, "common_name", None) or r.name if r else ""
     except Exception:
         return ""
+
+
+def _no_country(x: str) -> str:
+    """'national research foundation of south africa' -> 'national research foundation' (2+ words left, else "")."""
+    k = re.sub(r"[^a-z ]", " ", _strip_the(G.S(x)).lower())
+    k = re.sub(r"\b(?:" + "|".join(_COUNTRY_WORDS()) + r")\b", " ", k)
+    k = re.sub(r"\b(?:of|the|republic|people s|peoples)\b", " ", k)
+    k = re.sub(r"\s+", " ", k).strip()
+    return k if len(k.split()) >= 2 else ""
 
 
 def _name_keys(v: dict) -> set:
@@ -278,6 +303,44 @@ def resolve_names(rows: pd.DataFrame, meta: FunderMeta, countries: dict | None =
         t.loc[todo, "funder_id"] = [meta.search([n], countries.get(w, set())).get(n, "")
                                     for w, n in zip(t.loc[todo, "oa_id"], t.loc[todo, "funder_name"])]
     return t
+
+
+_JUNK = {"", "unknown", "none", "n/a", "na", "not applicable", "no funding"}
+
+
+def _variants(name: str) -> list[str]:
+    """'National Institute of Allergy and Infectious Diseases Extramural Activities : NIAID' -> the whole name, the
+    part before ':' and the acronym; 'Conselho ... (CNPq)' -> the name without brackets and 'CNPq'."""
+    n = re.sub(r"\s+", " ", G.S(name)).strip(" ,;.")
+    out = [n]
+    if ":" in n:
+        a, b = [x.strip() for x in n.split(":", 1)]
+        out += [a, b]
+    m = re.search(r"\(([^()]{2,15})\)\s*$", n)
+    if m:
+        out += [n[:m.start()].strip(), m.group(1).strip()]
+    return [x for x in dict.fromkeys(out) if x]
+
+
+def link_names(rows: pd.DataFrame, dictionary: "Dictionary", meta: FunderMeta, countries: dict | None = None,
+               search: bool = True) -> pd.DataFrame:
+    """Rows with a written funder name and no funder id (structured JATS funding, names found by pattern): the
+    whole name, the part before ':' or the acronym in brackets looked up in the dictionary (exact, the authors'
+    countries for shared names), then the OpenAlex funder search. 'unknown' / 'none' names are dropped."""
+    countries = countries or {}
+    t = rows[~rows.funder_name.fillna("").str.strip().str.lower().isin(_JUNK) | rows.award.fillna("").ne("")].copy()
+    t.loc[t.funder_name.fillna("").str.strip().str.lower().isin(_JUNK), "funder_name"] = ""
+    for i, (w, f, n) in enumerate(zip(t.oa_id, t.funder_id, t.funder_name)):
+        if f or not n:
+            continue
+        here = countries.get(w, set())
+        for v in _variants(n):
+            cands = dictionary.names.get(v.lower()) or dictionary.acronyms.get(v) or []
+            pick = _pick(cands, here, dictionary.meta, v) if cands else ""
+            if pick:
+                t.iat[i, t.columns.get_loc("funder_id")] = pick
+                break
+    return resolve_names(t, meta, countries) if search else t
 
 
 def recheck_openalex(rows: pd.DataFrame, meta: FunderMeta, countries: dict) -> pd.DataFrame:
@@ -414,13 +477,13 @@ def _pick(cands: list, here: set, meta: dict, written: str = "") -> str:
     """One funder among the candidates of a name / acronym: the only one, else the one based in a country of the
     paper's authors; "" when ambiguous (the name as written then goes to resolve_names, which searches OpenAlex
     with the authors' countries). A single candidate based outside the authors' countries is kept only when the
-    text gives its full official name: an acronym or a short name ("HEC", "Higher Education Commission", "MRC")
-    may belong to another country's funder."""
+    text gives its full official name or when no other funder shares the words (CNPq, FAPESP, JSPS from abroad are
+    fine; "HEC", "Higher Education Commission", "MRC" may belong to another country's funder)."""
     if len(cands) == 1:
         m = meta.get(cands[0], {})
         c = m.get("country", "")
         full = G.S(written).lower() == G.S(m.get("name")).lower()
-        return cands[0] if not here or not c or c in here or (full and not _SHARED.get(cands[0])) else ""
+        return cands[0] if not here or not c or c in here or full or not _SHARED.get(cands[0]) else ""
     local = [f for f in cands if meta.get(f, {}).get("country", "") in here]
     return local[0] if len(local) == 1 else ""
 

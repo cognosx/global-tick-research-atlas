@@ -69,12 +69,24 @@ OUT    = PRE / "funding_equity";  OUT.mkdir(parents=True, exist_ok=True)
 LLM_CACHE = PRE / "entities_pilot" / "llm_cache"              # same LLM cache as notebooks 06-16
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 SESSION = requests.Session()
+OA_KEY = os.environ.get("OPENALEX_API_KEY", "")                     # optional: a Colab secret of that name
+import time
 def fetch(url):
-    for _ in range(4):
-        r = SESSION.get(url, timeout=60)
+    """OpenAlex call with a pause between calls and back-off on 429 / 5xx. None when it keeps failing: failed
+    searches are not cached and are asked again next run."""
+    url = url + (f"&api_key={OA_KEY}" if OA_KEY else "")
+    for k in range(7):
+        try:
+            r = SESSION.get(url, timeout=60)
+        except Exception:
+            time.sleep(min(60, 2 ** k)); continue
         if r.status_code == 200:
+            time.sleep(0.12)
             return r.json()
-    return {}
+        if r.status_code in (429, 500, 502, 503, 504):
+            time.sleep(min(60, 2 ** k)); continue
+        return None
+    return None
 print(RAW, "|", OUT)
 
 # %%
@@ -161,14 +173,17 @@ display(one[~one.territory].groupby("country").agg(papers=("oa_id", "size"), loc
 AW = pd.read_parquet(RAW / "awards.parquet"); AW = AW[AW.oa_id.map(G.short_id).isin(IDS)]
 F_OA = FU.from_openalex(W, AW)
 docs = pd.read_parquet(PARSED / "documents.parquet", columns=["work_id", "funders"])
-F_JATS = FU.from_documents(docs[docs.work_id.isin(IDS)])
 F_TXT_SRC = FU.funding_text_from_store(PARSED / "sections.parquet", IDS)
 META = FU.FunderMeta(OUT / "funders_meta.json", fetch)
 META.lookup(F_OA.funder_id.unique())                                    # names, alternate names, countries
 DIC = FU.Dictionary(META.data, F_OA.groupby("funder_id").oa_id.nunique().to_dict())
 C2 = Q.iso2_by_paper(A)                                               # author countries: choose between funders sharing a name
-F_TXT = FU.resolve_names(FU.from_text(F_TXT_SRC, DIC, C2), META, C2)  # OpenAlex funder search for names as written
+# structured funding (JATS) and names found in the text: dictionary (whole name, part before ':', acronym in
+# brackets), then the OpenAlex funder search with the authors' countries
+F_JATS = FU.link_names(FU.from_documents(docs[docs.work_id.isin(IDS)]), DIC, META, C2)
+F_TXT = FU.link_names(FU.from_text(F_TXT_SRC, DIC, C2), DIC, META, C2)
 F_OA = FU.recheck_openalex(F_OA, META, C2)                            # OpenAlex links to the wrong "HEC", "MRC" ...
+print(f"OpenAlex calls that failed (asked again next run): {META.failed}")
 print(f"OpenAlex rows moved to a funder of the authors' country: {F_OA.reassigned.ne('').sum():,}")
 display(F_OA[F_OA.reassigned.ne("")].assign(old=lambda d: d.reassigned.map(lambda f: META.data.get(f, {}).get("name", "")))
         .groupby(["old", "funder_name"]).oa_id.nunique().sort_values(ascending=False).head(10))
@@ -181,8 +196,9 @@ print(f"funder rows: {len(FR):,} | papers with a funder: {FP.n_funders.gt(0).mea
       f"funder country known: {FR.funder_country.ne('').mean():.1%}")
 display(FU.coverage(FR, FP))
 print("statement in the full text:", FP.statement.value_counts().to_dict())
-print("names found in the text but not matched to an OpenAlex funder (most frequent):")
-display(F_TXT[F_TXT.funder_id.eq("") & F_TXT.funder_name.ne("")].funder_name.value_counts().head(20))
+print("names (text and JATS) not matched to an OpenAlex funder, most frequent (the LLM step 8c takes these):")
+UNL = pd.concat([F_TXT, F_JATS]); UNL = UNL[UNL.funder_id.eq("") & UNL.funder_name.ne("")]
+print(f"{len(UNL):,} rows, {UNL.funder_name.nunique():,} names"); display(UNL.funder_name.value_counts().head(20))
 
 # %%
 # 8b · LLM help for funding: regression checks (3 prompts, 15 short cases) and what would be sent
@@ -210,7 +226,8 @@ if RUN_FUNDER_LLM:
                    providers=("gpt_6_luna",), batch=10)
 SENT_ANS = {w: FL.validate_sent(o) for w, o in LL.cached_answers(SENT_REC, FL.SENT_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(SENT_REC) else {}
 F_SENT = FU.resolve_names(FL.sentence_rows(SENT_ANS, SENT_REC), META, C2)       # OpenAlex search first
-TEXT_ROWS = pd.concat([F_TXT.assign(written=F_TXT.funder_name), F_SENT], ignore_index=True)
+TEXT_ROWS = pd.concat([F_TXT.assign(written=F_TXT.funder_name), F_JATS.assign(written=F_JATS.funder_name), F_SENT],
+                      ignore_index=True)
 TODO = TEXT_ROWS[TEXT_ROWS.funder_id.eq("") & TEXT_ROWS.funder_name.ne("")]
 CAND = META.candidates(TODO.funder_name.unique())
 PAIRS.update({(w, n): " ".join(SENT_REC.set_index("oa_id").sentences.get(w, []))[:500]
@@ -222,7 +239,7 @@ if RUN_FUNDER_LLM and len(PICK_REC):
 PICKS = {k: FL.validate_pick(o) for k, o in LL.cached_answers(PICK_REC, FL.PICK_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(PICK_REC) else {}
 TEXT_ROWS = FL.apply_picks(TEXT_ROWS, PICKS, PICK_REC, C2)
 TEXT_ROWS["source"] = TEXT_ROWS.source + TEXT_ROWS.basis.fillna("").map(lambda b: f"+{b}" if b in ("llm_pick", "llm_unlinked") else "")
-FR2 = FU.combine(F_OA, F_JATS, TEXT_ROWS.drop(columns=[c for c in ("basis", "written", "llm_country", "llm_type", "evidence_ok") if c in TEXT_ROWS]), meta=META)
+FR2 = FU.combine(F_OA, TEXT_ROWS.drop(columns=[c for c in ("basis", "written", "llm_country", "llm_type", "evidence_ok") if c in TEXT_ROWS]), meta=META)
 TYPE_REC = FL.type_records(FR2, META.data, BYKEY)
 if RUN_FUNDER_LLM and len(TYPE_REC):
     LL.extract(TYPE_REC, FL.TYPE_PROMPT, FL.message_type, FL.validate_type, FL.TYPE_VERSION, cache_dir=LLM_CACHE,

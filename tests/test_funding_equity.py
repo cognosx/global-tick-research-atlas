@@ -158,3 +158,22 @@ def test_recheck_ignores_shared_acronyms(tmp_path):
                        "award": ["", ""], "source": ["openalex"] * 2})
     r = FU.recheck_openalex(oa, M, {"W1": {"FR"}, "W2": {"JP"}})
     assert r.funder_id.tolist() == ["FUS", "FJP"]
+
+
+def test_link_names_variants(tmp_path):
+    M = _meta(tmp_path)
+    D = FU.Dictionary(M.data)
+    rows = pd.DataFrame({"oa_id": ["W1", "W2", "W3", "W4"], "funder_id": ["", "", "", ""],
+                         "funder_name": ["National Institute of Allergy and Infectious Diseases Extramural Activities : NIAID",
+                                         "Conselho Nacional de Desenvolvimento Científico e Tecnológico (CNPq)",
+                                         "unknown", "Some Local Trust"],
+                         "award": ["", "123", "", ""], "source": ["jats"] * 4})
+    t = FU.link_names(rows, D, M, {"W1": {"BR"}, "W2": {"BR"}}, search=False)
+    assert t.funder_id.tolist() == ["F1", "F2", ""]          # CNPq / NIAID from abroad are fine; 'unknown' without award dropped
+    assert t.funder_name.tolist()[-1] == "Some Local Trust"
+
+
+def test_failed_search_not_cached(tmp_path):
+    M = FU.FunderMeta(tmp_path / "m.json", lambda url: None)
+    assert M.candidates(["NSF"]) == {"NSF": []} and M.failed == 1
+    assert "NSF" not in M.data["__candidates_v2__"]
