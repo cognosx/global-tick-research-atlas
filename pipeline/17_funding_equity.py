@@ -49,8 +49,8 @@ sys.path.insert(0, '/content/gtra/src')
 import numpy as np, pandas as pd, requests
 from pathlib import Path
 import gtra.screen_llm as G, gtra.rescreen as R, gtra.dataset as D, gtra.fulltext_facts as X
-import gtra.funding as FU, gtra.equity as Q, gtra.funding_llm as FL, gtra.llm_label as LL, gtra.regression as RG
-for mod in (G, R, D, X, FU, Q, FL, LL, RG): importlib.reload(mod)
+import gtra.funding as FU, gtra.equity as Q, gtra.funding_llm as FUL, gtra.llm_label as LL, gtra.regression as RG
+for mod in (G, R, D, X, FU, Q, FUL, LL, RG): importlib.reload(mod)
 from gtra.secrets import load_keys
 KEYS = load_keys()
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 100)
@@ -208,9 +208,9 @@ REG_OK = len(REG) > 0 and bool(REG.passed.all())
 display(REG[~REG.passed][["case", "why", "check", "got"]])
 # pass 3 first: papers whose funding text says "funded" but where no funder was identified
 have = set(FR[FR.funder_id.ne("")].oa_id)
-SENT_REC = FL.sentence_records(F_TXT_SRC, C2, [w for w, s in STAT.items() if s == "funded" and w not in have])
+SENT_REC = FUL.sentence_records(F_TXT_SRC, C2, [w for w, s in STAT.items() if s == "funded" and w not in have])
 # pass 2: names written in the text, not matched (after the OpenAlex search)
-PAIRS, BYKEY = FL.sentence_index(F_TXT, F_TXT_SRC)
+PAIRS, BYKEY = FUL.sentence_index(F_TXT, F_TXT_SRC)
 print(f"pass 3 (funding sentences): {len(SENT_REC):,} papers, {SENT_REC.sentences.map(lambda x: sum(map(len, x))).sum() if len(SENT_REC) else 0:,} characters | "
       f"pass 2 (names to link): {F_TXT.funder_id.eq('').mul(F_TXT.funder_name.ne('')).sum():,} rows | "
       f"pass 1 (funders to type): about {FR.funder_id.replace('', None).nunique() + FR[FR.funder_id.eq('')].funder_name.nunique():,}")
@@ -222,29 +222,29 @@ LL.WORKERS = 8
 if RUN_FUNDER_LLM:
     assert REG_OK, "a funder prompt fails its regression checks (cell 8b)"
     if len(SENT_REC):
-        LL.extract(SENT_REC, FL.SENT_PROMPT, FL.message_sent, FL.validate_sent, FL.SENT_VERSION, cache_dir=LLM_CACHE,
+        LL.extract(SENT_REC, FUL.SENT_PROMPT, FUL.message_sent, FUL.validate_sent, FUL.SENT_VERSION, cache_dir=LLM_CACHE,
                    providers=("gpt_6_luna",), batch=10)
-SENT_ANS = {w: FL.validate_sent(o) for w, o in LL.cached_answers(SENT_REC, FL.SENT_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(SENT_REC) else {}
-F_SENT = FU.resolve_names(FL.sentence_rows(SENT_ANS, SENT_REC), META, C2)       # OpenAlex search first
+SENT_ANS = {w: FUL.validate_sent(o) for w, o in LL.cached_answers(SENT_REC, FUL.SENT_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(SENT_REC) else {}
+F_SENT = FU.resolve_names(FUL.sentence_rows(SENT_ANS, SENT_REC), META, C2)       # OpenAlex search first
 TEXT_ROWS = pd.concat([F_TXT.assign(written=F_TXT.funder_name), F_JATS.assign(written=F_JATS.funder_name), F_SENT],
                       ignore_index=True)
 TODO = TEXT_ROWS[TEXT_ROWS.funder_id.eq("") & TEXT_ROWS.funder_name.ne("")]
 CAND = META.candidates(TODO.funder_name.unique())
 PAIRS.update({(w, n): " ".join(SENT_REC.set_index("oa_id").sentences.get(w, []))[:500]
               for w, n in zip(F_SENT.oa_id, F_SENT.funder_name)} if len(SENT_REC) else {})
-PICK_REC = FL.pick_records(TODO, CAND, META.data, C2, PAIRS)
+PICK_REC = FUL.pick_records(TODO, CAND, META.data, C2, PAIRS)
 if RUN_FUNDER_LLM and len(PICK_REC):
-    LL.extract(PICK_REC, FL.PICK_PROMPT, FL.message_pick, FL.validate_pick, FL.PICK_VERSION, cache_dir=LLM_CACHE,
+    LL.extract(PICK_REC, FUL.PICK_PROMPT, FUL.message_pick, FUL.validate_pick, FUL.PICK_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=10)
-PICKS = {k: FL.validate_pick(o) for k, o in LL.cached_answers(PICK_REC, FL.PICK_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(PICK_REC) else {}
-TEXT_ROWS = FL.apply_picks(TEXT_ROWS, PICKS, PICK_REC, C2)
+PICKS = {k: FUL.validate_pick(o) for k, o in LL.cached_answers(PICK_REC, FUL.PICK_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(PICK_REC) else {}
+TEXT_ROWS = FUL.apply_picks(TEXT_ROWS, PICKS, PICK_REC, C2)
 TEXT_ROWS["source"] = TEXT_ROWS.source + TEXT_ROWS.basis.fillna("").map(lambda b: f"+{b}" if b in ("llm_pick", "llm_unlinked") else "")
 FR2 = FU.combine(F_OA, TEXT_ROWS.drop(columns=[c for c in ("basis", "written", "llm_country", "llm_type", "evidence_ok") if c in TEXT_ROWS]), meta=META)
-TYPE_REC = FL.type_records(FR2, META.data, BYKEY)
+TYPE_REC = FUL.type_records(FR2, META.data, BYKEY)
 if RUN_FUNDER_LLM and len(TYPE_REC):
-    LL.extract(TYPE_REC, FL.TYPE_PROMPT, FL.message_type, FL.validate_type, FL.TYPE_VERSION, cache_dir=LLM_CACHE,
+    LL.extract(TYPE_REC, FUL.TYPE_PROMPT, FUL.message_type, FUL.validate_type, FUL.TYPE_VERSION, cache_dir=LLM_CACHE,
                providers=("gpt_6_luna",), batch=25)
-TYPE_ANS = {k: FL.validate_type(o) for k, o in LL.cached_answers(TYPE_REC, FL.TYPE_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
+TYPE_ANS = {k: FUL.validate_type(o) for k, o in LL.cached_answers(TYPE_REC, FUL.TYPE_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
 print(f"answers: sentences {len(SENT_ANS):,} of {len(SENT_REC):,} | picks {len(PICKS):,} of {len(PICK_REC):,} | "
       f"types {len(TYPE_ANS):,} of {len(TYPE_REC):,}")
 print("how the text names were linked:", TEXT_ROWS.basis.replace("", "rule / search").value_counts().to_dict())
@@ -253,12 +253,12 @@ print("how the text names were linked:", TEXT_ROWS.basis.replace("", "rule / sea
 # 8d · Funder registry (one row per funder, your review_* columns kept), funding rows and papers with the LLM help,
 #      funding by funder type
 BEFORE = FP.n_funders.gt(0).mean()
-TYPED = {r["oa_id"]: FL.settle_type(r, TYPE_ANS.get(r["oa_id"])) for r in TYPE_REC.to_dict("records")}
-REG_FILE = FL.registry_reviews(OUT)
-FREG = FL.build_registry(FR2.merge(TEXT_ROWS[["oa_id", "funder_name", "written", "llm_country"]].drop_duplicates(["oa_id", "funder_name"]),
+TYPED = {r["oa_id"]: FUL.settle_type(r, TYPE_ANS.get(r["oa_id"])) for r in TYPE_REC.to_dict("records")}
+REG_FILE = FUL.registry_reviews(OUT)
+FREG = FUL.build_registry(FR2.merge(TEXT_ROWS[["oa_id", "funder_name", "written", "llm_country"]].drop_duplicates(["oa_id", "funder_name"]),
                                    on=["oa_id", "funder_name"], how="left"), META.data, TYPED, YEARS, REG_FILE)
-FL.save_registry(FREG, OUT)
-FR = FR2.assign(funder_key=FR2.funder_id.where(FR2.funder_id.ne(""), FR2.funder_name.map(FL.key)))
+FUL.save_registry(FREG, OUT)
+FR = FR2.assign(funder_key=FR2.funder_id.where(FR2.funder_id.ne(""), FR2.funder_name.map(FUL.key)))
 FR = FR.merge(FREG[["funder_key", "type", "public_private", "sector"]], on="funder_key", how="left")
 FR.to_parquet(OUT / "funding_rows.parquet", index=False)
 STAT2 = {**STAT, **{w: "declared_unfunded" for w, o in SENT_ANS.items() if o.get("unfunded") and not o.get("funders")}}
