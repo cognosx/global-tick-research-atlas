@@ -1624,6 +1624,176 @@
      }
     }
    ]
+  },
+  {
+   "id": "F13",
+   "kind": "facts",
+   "why": "reporting: coordinates, month-year, controls, CI",
+   "title": "Rickettsia in ticks from cattle",
+   "abstract": "",
+   "text": "## Methods\nTicks were collected from 120 cattle at three farms (8.512 N, 39.270 E; 8.601 N, 39.301 E; 8.455 N, 39.199 E) between March 2021 and June 2021. Sample size was calculated with the formula of Thrusfield assuming 50% prevalence. DNA of R. africae was the positive control and nuclease-free water the negative control in each PCR run.\n## Results\nOf 300 ticks tested, 36 (12.0%; 95% CI 8.6-16.2) were positive for Rickettsia africae. Prevalence differed between farms (chi-square, p = 0.01).",
+   "checks": [
+    {
+     "path": "reporting.location_precision",
+     "equals": "coordinates"
+    },
+    {
+     "path": "reporting.date_precision",
+     "equals": "month_year"
+    },
+    {
+     "path": "reporting.sample_size_rationale",
+     "equals": true
+    },
+    {
+     "path": "reporting.assay_controls",
+     "equals": true
+    },
+    {
+     "path": "reporting.prevalence_uncertainty",
+     "equals": true
+    },
+    {
+     "path": "reporting.statistical_tests",
+     "equals": true
+    }
+   ]
+  },
+  {
+   "id": "F14",
+   "kind": "facts",
+   "why": "reporting: region and year only, no controls, no CI, negative result",
+   "title": "Ticks of dogs",
+   "abstract": "",
+   "text": "## Methods\nTicks were removed from dogs in Kano State in 2019 and tested by PCR for Babesia and Ehrlichia.\n## Results\nOf 85 ticks, 9 (10.6%) were positive for Babesia vogeli; no tick was positive for Ehrlichia canis.",
+   "checks": [
+    {
+     "path": "reporting.location_precision",
+     "equals": "region"
+    },
+    {
+     "path": "reporting.date_precision",
+     "equals": "year_only"
+    },
+    {
+     "path": "reporting.assay_controls",
+     "equals": false
+    },
+    {
+     "path": "reporting.prevalence_uncertainty",
+     "equals": false
+    },
+    {
+     "path": "reporting.negative_results",
+     "equals": true
+    },
+    {
+     "path": "reporting.sample_size_rationale",
+     "equals": false
+    }
+   ]
+  },
+  {
+   "id": "G01",
+   "kind": "gaps",
+   "why": "gap + recommendation with audience and place",
+   "title": "Crimean-Congo haemorrhagic fever virus in ticks from Spain",
+   "abstract": "",
+   "text": "## Discussion\nThe vector competence of Hyalomma lusitanicum for CCHFV remains unknown and should be investigated experimentally. We recommend that public health authorities in Extremadura include tick surveillance in their One Health programmes.",
+   "checks": [
+    {
+     "in": "items",
+     "has": {
+      "kind": "gap",
+      "topic": "vector_competence_transmission",
+      "organism~": "lusitanicum"
+     }
+    },
+    {
+     "in": "items",
+     "has": {
+      "kind": "recommendation",
+      "audience": [
+       "public_health",
+       "policy_makers"
+      ],
+      "country": "ESP"
+     }
+    }
+   ]
+  },
+  {
+   "id": "G02",
+   "kind": "gaps",
+   "why": "own limitation vs cited limitation",
+   "title": "Borrelia in Ixodes ricinus",
+   "abstract": "",
+   "text": "## Discussion\nA limitation of our study is that ticks were collected during a single season. Smith et al. noted that their sample size was a limitation.",
+   "checks": [
+    {
+     "in": "items",
+     "has": {
+      "kind": "limitation",
+      "topic": "methods_sampling"
+     }
+    },
+    {
+     "in": "items",
+     "none": {
+      "summary~": "Smith"
+     }
+    }
+   ]
+  },
+  {
+   "id": "G03",
+   "kind": "gaps",
+   "why": "boilerplate and detection limit are not items",
+   "title": "Ticks",
+   "abstract": "",
+   "text": "## Conclusion\nMore studies are needed. Within the limitations of the assay, the detection limit was 10 copies per reaction.",
+   "checks": [
+    {
+     "in": "items",
+     "none": {
+      "kind": "limitation"
+     }
+    },
+    {
+     "in": "items",
+     "none": {
+      "kind": "gap"
+     }
+    }
+   ]
+  },
+  {
+   "id": "G04",
+   "kind": "gaps",
+   "why": "farmers awareness recommendation, acaricide resistance gap",
+   "title": "Acaricide use by cattle farmers in Uganda",
+   "abstract": "",
+   "text": "## Conclusion\nLittle is known about amitraz resistance in Rhipicephalus microplus in western Uganda. Farmers should be trained on correct acaricide dilution and rotation.",
+   "checks": [
+    {
+     "in": "items",
+     "has": {
+      "kind": "gap",
+      "topic": "control_acaricides_vaccines",
+      "country": "UGA"
+     }
+    },
+    {
+     "in": "items",
+     "has": {
+      "kind": "recommendation",
+      "audience": [
+       "farmers_public",
+       "veterinary_services"
+      ]
+     }
+    }
+   ]
   }
  ]
 }

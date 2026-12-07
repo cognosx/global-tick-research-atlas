@@ -122,7 +122,7 @@ def test_facts_v3_sampling():
     assert sp["n_ticks_collected"] == 1054 and sp["n_ticks_tested"] == 167 and sp["identification_key"] == ""
     assert sp["counts_as_written"] == ["369 bird-feeding I. ricinus"]
     assert X.validate_facts({"sampling": {"identification_key": "Walker et al. 2003"}})["sampling"]["identification_key"] == "Walker et al. 2003"
-    assert "never add up sub-counts" in X.FACTS_PROMPT and X.FACTS_VERSION.endswith("v5")
+    assert "never add up sub-counts" in X.FACTS_PROMPT and X.FACTS_VERSION.endswith("v6")
 
 
 def test_v3_dupes_split_cross():
@@ -160,3 +160,21 @@ def test_of_positive_repaired_in_answers():
     o["prevalence"][1].pop("of_positive")
     p = {r["pathogen"]: r for r in X.validate_facts(o)["prevalence"]}
     assert (p["B. afzelii"]["n_tested"], p["B. afzelii"]["of_positive"]) == (512, 67)
+
+
+def test_v6_reporting_and_checklist():
+    o = X.validate_facts({"sampling": {"n_ticks_collected": 120, "identification": "morphology",
+                                       "identification_key": "Walker et al. 2003", "collection_methods": ["from_hosts"],
+                                       "n_hosts_examined": 40},
+                          "prevalence": [{"pathogen": "Rickettsia africae", "n_tested": 120, "n_positive": 12}],
+                          "reporting": {"location_precision": "coordinates", "date_precision": "month_year",
+                                        "sample_size_rationale": "false", "assay_controls": True,
+                                        "prevalence_uncertainty": False, "statistical_tests": True,
+                                        "negative_results": False, "limitations_in_methods": False}})
+    assert o["reporting"]["location_precision"] == "coordinates" and o["reporting"]["assay_controls"] is True
+    t = X.tables({"W1": o})
+    c = X.checklist(t["sampling"], sequenced={"W1"}, shared=set(), ethics={"W1"}).iloc[0]
+    assert c.location and c.dates and c.identification_key and not c.sequences_shared and c.ethics_statement
+    assert c.n_items == 12 and 0 < c.score < 1
+    v5 = X.validate_facts({"sampling": {}})
+    assert v5["reporting"] == {} and X.checklist(X.tables({"W2": v5})["sampling"]).empty

@@ -173,6 +173,9 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
     elif kind == "claims":
         from . import fulltext_claims as M
         prompt, msg, val, ver, score = M.CLAIMS_PROMPT, M.message_claims, M.validate_claims, version or M.CLAIMS_VERSION, score_facts
+    elif kind == "gaps":
+        from . import fulltext_gaps as M
+        prompt, msg, val, ver, score = M.GAPS_PROMPT, M.message_gaps, M.validate_gaps, version or M.GAPS_VERSION, score_facts
     elif kind in ("funder_type", "funder_pick", "funding_sentences"):
         from . import funding_llm as M
         prompt, msg, val, ver = {"funder_type": (M.TYPE_PROMPT, M.message_type, M.validate_type, M.TYPE_VERSION),
@@ -189,7 +192,7 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
         LL.extract(recs, prompt, msg, val, key, cache_dir=cache_dir, providers=(provider,), batch=1, local_cache=local_cache)
     ans = LL.cached_answers(recs, key, cache_dir, provider=provider, local_cache=local_cache)[provider]
     ans = {r.oa_id: ans.get(G.short_id(r.oa_id)) or ans.get(r.oa_id) for r in recs.itertuples()}
-    if kind in ("facts", "occurrence", "claims", "funder_type", "funder_pick", "funding_sentences"):          # cached answers get today's validator rules (no cost)
+    if kind in ("facts", "occurrence", "claims", "gaps", "funder_type", "funder_pick", "funding_sentences"):          # cached answers get today's validator rules (no cost)
         ans = {k: val(v) for k, v in ans.items() if v}
     if kind == "entities":                       # same clean-up and second look as notebook 11 cell 7 (no cost)
         ans = {k: M.clean(v) for k, v in ans.items() if v}

@@ -976,3 +976,18 @@ Checked against EuropePMC JATS of 31 papers (store = JATS text: same accessions 
   newer own sequences (late publication), up to 8 years.
 - Missed: tables listing accessions without "accession" in caption / header (now read when >= 3 accessions).
 - GenBank places not in the country table (Kosovo, West Bank, Cape Verde, Reunion...) mapped.
+
+## 2026-12-07 (f) · Facts v6 (reporting block + checklist) and research gaps (notebook 19 pilot)
+
+Facts v6 (`gtra-facts-ft-pilot-v6`): a `reporting` block read from Methods and Results: location precision
+(coordinates / locality / region / country only), date precision, sample-size rationale, assay controls (null
+without lab tests), uncertainty around prevalence (null without rates), statistical tests, negative results,
+limitations stated in the methods. `checklist()` joins it with rules and other notebooks into 12 items (location,
+dates, sample size, rationale, identification method, identification key when morphological, controls,
+uncertainty, statistics, sequences shared when sequenced, ethics statement when hosts / people were sampled,
+specimens deposited), each True / False / not applicable; score = share of applicable items met.
+Gaps (`gtra-gaps-ft-pilot-v1`, `gtra/fulltext_gaps.py`): Discussion, Conclusion, Limitations and Introduction are
+NOT in the facts input, so gaps get their own sentence finder + prompt (like the claims): kind (gap /
+recommendation / limitation), topic, audience, organism, place, country, and a summary in the LLM's own words
+(<= 15 words) that is the only text released; a summary copying 8+ words of the paper is dropped from the public file.
+Regression: F13-F14 (reporting), G01-G04 (gaps).

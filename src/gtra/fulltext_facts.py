@@ -378,7 +378,8 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v5"            # v5 = v4 + "source": host the tested ticks came from
+FACTS_VERSION = "gtra-facts-ft-pilot-v6"            # v6 = v5 + "reporting": what the methods report (checklist)
+# v5 (run 2026-12-06): "source": host the tested ticks came from
 # v4 (run 2026-12-06): split_by, every table row, other_arthropod, once
 # v3 (run 2026-12-05): collected vs tested counts, no sums, key names; lost some subgroup rows -> v4 asks for them
 COLLECTION = ["dragging", "flagging", "co2_trap", "from_hosts", "from_humans", "walking_or_visual", "burrow_nest",
@@ -395,6 +396,8 @@ SETTINGS = ["field", "experimental", "clinical", "compilation"]
 PROVIDERS = ["research_institution", "public_health_agency", "commercial_service", "other"]
 CONTROL_KINDS = ["acaricide_bioassay", "resistance_genotyping", "vaccine", "field_intervention", "biocontrol",
                  "repellent", "botanical", "other"]
+LOCATION_PRECISION = ["coordinates", "locality", "region", "country_only", "not_stated"]
+DATE_PRECISION = ["exact_dates", "month_year", "year_only", "not_stated"]
 METRICS = ["lc50", "lc90", "lc99", "ld50", "resistance_ratio", "mortality_pct", "efficacy_pct", "reduction_pct",
            "inhibition_pct", "mutation_frequency_pct", "other"]
 
@@ -456,6 +459,19 @@ Return ONLY a JSON array, one object per record, same order, with keys:
   as written, "tick": species as written or "", "place": as written or "", "metric": from {METRICS},
   "value": number or null, "unit": as written or "", "comparison": reference strain, control group or baseline
   as written or "", "mutation": resistance mutation as written or "", "evidence": <= 25 words}}.
+- reporting: {{ what the METHODS AND RESULTS report, for a reporting-quality checklist; judge only from the text:
+    "location_precision": the most precise sampling location given, one of {LOCATION_PRECISION} (coordinates = GPS
+    coordinates of sites; locality = named villages, farms, parks; region = province, state, district only);
+    "date_precision": the most precise sampling time given, one of {DATE_PRECISION};
+    "sample_size_rationale": true if the paper explains how the sample size was chosen (power or sample size
+    calculation, formula, or a stated reason), else false;
+    "assay_controls": true if positive and / or negative controls are stated for the lab tests, false if lab tests
+    are described without controls, null if there are no lab tests;
+    "prevalence_uncertainty": true if confidence intervals (or another uncertainty measure) are given for
+    prevalence or infection rates, false if rates are given without them, null if there are no rates;
+    "statistical_tests": true if statistical tests or models are used (chi-square, regression, ...), else false;
+    "negative_results": true if the paper reports a test, pathogen or site with no positive result, else false;
+    "limitations_in_methods": true if the methods or results state a limitation of the data or methods, else false }}
 - citizen_science: true if the public collected or reported ticks or data, else false.
 - collections: list of museum, biobank or reference collections used or where specimens were deposited, as written.
 Empty list / null / "" when the paper does not report it.
@@ -593,7 +609,24 @@ def validate_facts(o: dict) -> dict | None:
             "country": _iso3(x.get("country")), "n_examined": _int(x.get("n_examined")),
             "n_infested": _int(x.get("n_infested")), "evidence": G.S(x.get("evidence")).strip()}
            for x in _list(o.get("infestation")) if isinstance(x, dict) and G.S(x.get("host")).strip()]
+    rp = o.get("reporting") if isinstance(o.get("reporting"), dict) else {}
+
+    def _tri(x):
+        return None if x is None or G.S(x).strip().lower() in ("", "null", "none", "n/a") else \
+            (x if isinstance(x, bool) else G.S(x).strip().lower() == "true")
+    reporting = {"location_precision": _enum(rp.get("location_precision"), LOCATION_PRECISION, "not_stated"),
+                 "date_precision": _enum(rp.get("date_precision"), DATE_PRECISION, "not_stated"),
+                 "sample_size_rationale": bool(_tri(rp.get("sample_size_rationale"))),
+                 "assay_controls": _tri(rp.get("assay_controls")),
+                 "prevalence_uncertainty": _tri(rp.get("prevalence_uncertainty")),
+                 "statistical_tests": bool(_tri(rp.get("statistical_tests"))),
+                 "negative_results": bool(_tri(rp.get("negative_results"))),
+                 "limitations_in_methods": bool(_tri(rp.get("limitations_in_methods")))} if rp else {}
+    if reporting and not prev and reporting["prevalence_uncertainty"] is not None and not re.search(
+            r"\d", json.dumps(o.get("infestation") or [])):
+        reporting["prevalence_uncertainty"] = None                          # no rates reported: not applicable
     return {"sampling": sampling, "prevalence": prev, "infestation": inf, "lab_work": lab, "strains": strains, "control": control,
+            "reporting": reporting,
             "citizen_science": bool(o.get("citizen_science")) if not isinstance(o.get("citizen_science"), str)
             else o.get("citizen_science").strip().lower() == "true",
             "collections": [G.S(x).strip() for x in _list(o.get("collections")) if G.S(x).strip()]}
@@ -609,6 +642,7 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
         sp["collection_methods"] = "; ".join(sp.get("collection_methods") or [])
         sp["counts_as_written"] = " | ".join(sp.get("counts_as_written") or [])
         t["sampling"].append({"oa_id": w, "parser": par.get(w, ""), **sp,
+                              **{f"rep_{k}": v for k, v in (o.get("reporting") or {}).items()},
                               "citizen_science": o.get("citizen_science", False),
                               "collections": "; ".join(o.get("collections") or [])})
         for k in ("prevalence", "infestation", "lab_work", "strains", "control"):
@@ -955,3 +989,48 @@ def public_tables(t: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
             d["evidence"] = d["evidence"].where(d["evidence"].fillna("").str.fullmatch(r"(?i)\s*(table|tab\.|fig\.?|figure)\s*\S{1,6}\s*"), "")
         out[k] = d
     return out
+
+
+# ---------------------------------------------------------------- reporting-quality checklist (facts v6)
+CHECKLIST = ["location", "dates", "sample_size", "sample_size_rationale", "identification_method", "identification_key",
+             "assay_controls", "prevalence_uncertainty", "statistics", "sequences_shared", "ethics_statement",
+             "specimens_deposited"]
+
+
+def checklist(sampling: pd.DataFrame, coords: set | None = None, sequenced: set | None = None,
+              shared: set | None = None, ethics: set | None = None) -> pd.DataFrame:
+    """One row per paper with a facts answer: each item True / False / None (not applicable), and score = share of
+    applicable items met. sampling: facts_sampling table (v6, with rep_* columns); coords: papers with coordinates
+    found by the rules (scan_store); sequenced: papers that sequenced (lab step or accessions); shared: papers with
+    own sequences deposited (notebook 18); ethics: papers with an ethics approval statement (notebook 17).
+    An item that needs hosts or people (ethics) or a lab step (controls) is None when they are absent."""
+    coords, sequenced, shared, ethics = (set(x or ()) for x in (coords, sequenced, shared, ethics))
+    rows = []
+    for r in sampling.to_dict("records"):
+        w = r["oa_id"]
+        if not any(k.startswith("rep_") for k in r) or pd.isna(r.get("rep_location_precision")):
+            continue                                       # a v5 answer: no checklist
+        meth = G.S(r.get("collection_methods"))
+        animals = bool(r.get("n_hosts_examined")) or bool(r.get("n_people")) or \
+            bool(re.search(r"from_hosts|from_humans", meth))
+        morph = G.S(r.get("identification")) in ("morphology", "morphology_and_molecular")
+        n = lambda k: r.get(k) if not (isinstance(r.get(k), float) and pd.isna(r.get(k))) else None
+        it = {"location": r.get("rep_location_precision") in ("coordinates", "locality") or w in coords,
+              "dates": r.get("rep_date_precision") in ("exact_dates", "month_year"),
+              "sample_size": any(n(k) for k in ("n_ticks_collected", "n_ticks_tested", "n_hosts_examined", "n_people"))
+              or bool(G.S(r.get("counts_as_written"))),
+              "sample_size_rationale": bool(r.get("rep_sample_size_rationale")),
+              "identification_method": G.S(r.get("identification")) not in ("", "not_stated"),
+              "identification_key": bool(G.S(r.get("identification_key"))) if morph else None,
+              "assay_controls": n("rep_assay_controls"),
+              "prevalence_uncertainty": n("rep_prevalence_uncertainty"),
+              "statistics": bool(r.get("rep_statistical_tests")),
+              "sequences_shared": (w in shared) if w in sequenced else None,
+              "ethics_statement": (w in ethics) if animals else None,
+              "specimens_deposited": bool(G.S(r.get("collections")))}
+        app = [v for v in it.values() if v is not None]
+        rows.append({"oa_id": w, **it, "n_items": len(app), "score": round(sum(bool(v) for v in app) / len(app), 3)
+                     if app else None, "negative_results": bool(r.get("rep_negative_results")),
+                     "limitations_in_methods": bool(r.get("rep_limitations_in_methods"))})
+    return pd.DataFrame(rows, columns=["oa_id", *CHECKLIST, "n_items", "score", "negative_results",
+                                       "limitations_in_methods"])
