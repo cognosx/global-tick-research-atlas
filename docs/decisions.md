@@ -937,3 +937,11 @@ Changes:
 - Notebook 17 cell 9 uses the strict view by default (USE_STRICT); its files carry the suffix "_strict".
 - Checked: Saudi Arabia -> Pakistan flows (55 papers) are real: King Saud University supporting projects, mostly
   confirmed by the papers' text.
+
+## 2026-12-07 (c) · International funders as a third group
+
+Funders of type international_multilateral (EU programmes, Interreg, NextGenerationEU, CGIAR / ILRI, EFSA, ECDC,
+WHO, World Bank) are neither domestic nor foreign. Notebook 17 cell 9 gives every paper a `funding_origin`:
+domestic (a funder from a study country, whatever else), foreign_only, foreign_and_international,
+international_only; written to `funding_origin_by_income{_strict}.csv`. International funders are also left out of
+the country-to-country flows (a European Commission grant is not a Belgian flow).

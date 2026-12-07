@@ -301,19 +301,33 @@ FPV, FRV, SFX = (FP_STRICT.merge(FP[['oa_id', 'funder_types']], on='oa_id', how=
 print('view:', 'strict' if USE_STRICT else 'full')
 X9 = EQ[["oa_id", "study_countries", "study_income", "study_continent", "decade", "local_any", "parachute"]].merge(
     FPV[["oa_id", "n_funders", "funder_countries", "funded", "statement"]], on="oa_id", how="left")
-X9["funder_iso3"] = X9.funder_countries.fillna("").map(lambda s: {Q.to_iso3(x.strip()) for x in s.split(";") if x.strip()})
+# international funders (EU programmes, WHO, World Bank, CGIAR...: type international_multilateral) are neither
+# domestic nor foreign: they form a third group. National funders: those with a country, other types.
+_INTL = FRV.type.fillna("").eq("international_multilateral")
+NAT = FRV[~_INTL & FRV.funder_country.ne("")].groupby("oa_id").funder_country.agg(lambda s: {Q.to_iso3(x) for x in s})
+INTL = set(FRV[_INTL].oa_id)
+X9["funder_iso3"] = X9.oa_id.map(NAT).map(lambda v: v if isinstance(v, set) else set())
 X9["has_funder_country"] = X9.funder_iso3.map(bool)
-X9["foreign_funded_only"] = [bool(f) and not (f & set(s.split("|"))) for f, s in zip(X9.funder_iso3, X9.study_countries)]
+X9["international_funder"] = X9.oa_id.isin(INTL)
 X9["domestic_funder"] = [bool(f & set(s.split("|"))) for f, s in zip(X9.funder_iso3, X9.study_countries)]
+X9["foreign_funder"] = [bool(f - set(s.split("|"))) for f, s in zip(X9.funder_iso3, X9.study_countries)]
+X9["foreign_funded_only"] = X9.has_funder_country & ~X9.domestic_funder
+X9["funding_origin"] = ["domestic" if d else "foreign_and_international" if f and i else "foreign_only" if f
+                        else "international_only" if i else "" for d, f, i in
+                        zip(X9.domestic_funder, X9.foreign_funder, X9.international_funder)]
 X9.drop(columns="funder_iso3").to_parquet(OUT / f"equity_funding_per_paper{SFX}.parquet", index=False)
-k = X9[X9.has_funder_country]
-S3 = k.groupby("study_income").agg(papers=("oa_id", "size"), domestic_funder=("domestic_funder", "mean"),
-                                   foreign_funded_only=("foreign_funded_only", "mean")).round(3)
-print("papers with a funder of known country, by income group of the study country:"); display(S3)
+k = X9[X9.funding_origin.ne("") & X9.study_income.ne("")]
+S3 = pd.crosstab(k.study_income, k.funding_origin, normalize="index").round(3)[
+    [c for c in ["domestic", "foreign_only", "foreign_and_international", "international_only"] if c in set(k.funding_origin)]]
+S3.insert(0, "papers", k.groupby("study_income").size())
+S3.to_csv(OUT / f"funding_origin_by_income{SFX}.csv")
+print("funding origin by income group of the study country (papers with a located or international funder;")
+print("domestic = at least one funder from a study country, whatever else):"); display(S3)
+print("with any international funder:", k.groupby("study_income").international_funder.mean().round(3).to_dict())
 print("foreign-only funding vs a local author (all income groups):")
-display(pd.crosstab(k.foreign_funded_only, k.local_any, normalize="index").round(3))
+display(pd.crosstab(k.funding_origin, k.local_any, normalize="index").round(3))
 NAMED = FRV[FRV.funder_name.ne("") & ~FRV.funder_name.str.lower().isin(["unknown", "none"])]
-FL9 = NAMED[NAMED.funder_country.ne("")].merge(SC, on="oa_id")
+FL9 = NAMED[NAMED.funder_country.ne("") & NAMED.type.fillna("").ne("international_multilateral")].merge(SC, on="oa_id")
 FL9 = FL9.assign(study=FL9.study_countries.str.split("|")).explode("study")
 FLOWS = FL9.groupby(["funder_country", "study"]).oa_id.nunique().rename("papers").reset_index().sort_values("papers", ascending=False)
 FLOWS["funder_country"] = FLOWS.funder_country.map(Q.to_iso3)
@@ -326,6 +340,10 @@ if "funder_types" in FPV:
     print("funder types by income group of the study country (share of funded papers with at least one funder of the type):")
     display(pd.crosstab(TY.study_income, TY.type, values=TY.oa_id, aggfunc="nunique")
             .div(TY.groupby("study_income").oa_id.nunique(), axis=0).round(3))
+IN9 = FRV[FRV.type.fillna("").eq("international_multilateral")].merge(X9[["oa_id", "study_income"]], on="oa_id")
+print("international funders, papers by income group of the study country:")
+display(IN9.groupby(["funder_name", "study_income"]).oa_id.nunique().unstack(fill_value=0)
+        .assign(total=lambda d: d.sum(axis=1)).sort_values("total", ascending=False).head(12))
 TOP = NAMED.merge(EQ[["oa_id", "study_continent"]], on="oa_id")
 TOP = TOP[~TOP.study_continent.str.contains(r"\|") & ~TOP.study_continent.isin(["", "Antarctica"])]
 print("top funders by continent of the study:")
