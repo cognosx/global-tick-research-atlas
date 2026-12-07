@@ -378,7 +378,8 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v6"            # v6 = v5 + "reporting": what the methods report (checklist)
+FACTS_VERSION = "gtra-facts-ft-pilot-v7"            # v7 = v6 + "coinfections"
+# v6 (2026-12-07): "reporting": what the methods report (checklist)
 # v5 (run 2026-12-06): "source": host the tested ticks came from
 # v4 (run 2026-12-06): split_by, every table row, other_arthropod, once
 # v3 (run 2026-12-05): collected vs tested counts, no sums, key names; lost some subgroup rows -> v4 asks for them
@@ -446,6 +447,14 @@ Return ONLY a JSON array, one object per record, same order, with keys:
   tested, n_positive = 41, and put the 67 in "of_positive" instead). "pathogen" must be a microorganism or virus:
   no generic words ("tick-borne pathogens", "TBPs") unless the paper gives no names.
 - of_positive: (inside each prevalence record) integer or null, as above.
+- coinfections: list, one record per combination of 2+ pathogens found TOGETHER in the same tick, pool, host or
+  person, as reported by THIS study: {{"pathogens": list of the pathogen names as written (2 or more),
+  "organism": tick or host species as written, or "humans", "unit" ("individuals" or "pools"),
+  "n_coinfected": integer or null, "n_tested": integer or null (the ticks / hosts / people tested for these
+  pathogens), "place": as written or "", "country": ISO alpha-3 or "", "evidence": <= 25 words, or "Table n"}}.
+  [] when the paper reports no co-infection or did not look; a co-infection rate without counts is fine (counts
+  null, rate in the evidence). Not: two pathogens in different ticks of the same pool series, or co-occurrence
+  in the same area.
 - infestation: list of {{"host": as written, "tick": species as written or "ticks", "place": as written or "",
   "country": ISO alpha-3 or "", "n_examined": integer or null, "n_infested": integer or null,
   "evidence": <= 25 words}}: hosts examined for ticks (tick infestation prevalence), NOT in prevalence.
@@ -625,8 +634,24 @@ def validate_facts(o: dict) -> dict | None:
     if reporting and not prev and reporting["prevalence_uncertainty"] is not None and not re.search(
             r"\d", json.dumps(o.get("infestation") or [])):
         reporting["prevalence_uncertainty"] = None                          # no rates reported: not applicable
+    coinf = []
+    for c in _list(o.get("coinfections")):
+        if not isinstance(c, dict):
+            continue
+        pats = [G.S(x).strip() for x in _list(c.get("pathogens")) if G.S(x).strip()]
+        if len(set(p.lower() for p in pats)) < 2:
+            continue
+        nt, nc = _int(c.get("n_tested")), _int(c.get("n_coinfected"))
+        if nt is not None and nc is not None and nc > nt:
+            nc = None                                                      # impossible: keep the rate in the evidence
+        coinf.append({"pathogens": " + ".join(pats), "n_pathogens": len(pats),
+                      "organism": G.S(c.get("organism")).strip(),
+                      "unit": "pools" if G.S(c.get("unit")).lower().startswith("pool") else "individuals",
+                      "n_coinfected": nc, "n_tested": nt, "place": G.S(c.get("place")).strip(),
+                      "country": _iso3(c.get("country")),
+                      "evidence": G.S(c.get("evidence")).strip()})
     return {"sampling": sampling, "prevalence": prev, "infestation": inf, "lab_work": lab, "strains": strains, "control": control,
-            "reporting": reporting,
+            "coinfections": coinf, "reporting": reporting,
             "citizen_science": bool(o.get("citizen_science")) if not isinstance(o.get("citizen_science"), str)
             else o.get("citizen_science").strip().lower() == "true",
             "collections": [G.S(x).strip() for x in _list(o.get("collections")) if G.S(x).strip()]}
@@ -636,7 +661,7 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
     """Flat tables from the validated answers: sampling (one row per paper), prevalence, lab_work, strains,
     control (one row per item). A 'parser' column is added from the sample when given."""
     par = sample.set_index("oa_id")["parser"].to_dict() if sample is not None and "parser" in sample else {}
-    t = {"sampling": [], "prevalence": [], "infestation": [], "lab_work": [], "strains": [], "control": []}
+    t = {"sampling": [], "prevalence": [], "infestation": [], "lab_work": [], "strains": [], "control": [], "coinfections": []}
     for w, o in answers.items():
         sp = dict(o.get("sampling") or {})
         sp["collection_methods"] = "; ".join(sp.get("collection_methods") or [])
@@ -645,14 +670,16 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
                               **{f"rep_{k}": v for k, v in (o.get("reporting") or {}).items()},
                               "citizen_science": o.get("citizen_science", False),
                               "collections": "; ".join(o.get("collections") or [])})
-        for k in ("prevalence", "infestation", "lab_work", "strains", "control"):
+        for k in ("prevalence", "infestation", "lab_work", "strains", "control", "coinfections"):
             for i, it in enumerate(o.get(k) or []):
                 t[k].append({"oa_id": w, "parser": par.get(w, ""), "n": i + 1, **it})
     cols = {"sampling": ["oa_id", "parser"], "prevalence": ["oa_id", "parser", "n", "pathogen", "n_tested", "n_positive",
             "prevalence_pct", "unit", "country"], "lab_work": ["oa_id", "parser", "n", "step", "country", "institution"],
             "strains": ["oa_id", "parser", "n", "organism", "strain", "marker"],
             "control": ["oa_id", "parser", "n", "kind", "agent", "metric", "value"],
-            "infestation": ["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"]}
+            "infestation": ["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"],
+            "coinfections": ["oa_id", "parser", "n", "pathogens", "n_pathogens", "organism", "unit", "n_coinfected",
+                             "n_tested", "place", "country", "evidence"]}
     out = {k: pd.DataFrame(v) if v else pd.DataFrame(columns=cols[k]) for k, v in t.items()}
     return post(out)
 

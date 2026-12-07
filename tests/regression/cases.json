@@ -1819,6 +1819,83 @@
      }
     }
    ]
+  },
+  {
+   "id": "F15",
+   "kind": "facts",
+   "why": "co-infection counts in ticks",
+   "title": "Borrelia and Anaplasma in Ixodes ricinus",
+   "abstract": "",
+   "text": "## Results\nOf 412 nymphs tested, 58 were positive for Borrelia burgdorferi s.l. and 21 for Anaplasma phagocytophilum; 7 nymphs carried both pathogens.",
+   "checks": [
+    {
+     "in": "coinfections",
+     "has": {
+      "n_coinfected": 7,
+      "n_tested": 412
+     }
+    }
+   ]
+  },
+  {
+   "id": "CL01",
+   "kind": "clinical",
+   "why": "imported human case, travel country, doxycycline, recovered",
+   "title": "African tick-bite fever in a traveller returning from South Africa",
+   "abstract": "",
+   "text": "## case_report\nA 54-year-old woman from Germany presented with fever and an eschar on the leg 7 days after returning from a safari in Kruger National Park, South Africa, where she noticed a tick bite. Rickettsia africae DNA was detected by PCR in an eschar swab. She was treated with doxycycline and recovered fully.",
+   "checks": [
+    {
+     "in": "cases",
+     "has": {
+      "patient": "human",
+      "country": "ZAF",
+      "travel_from": "ZAF",
+      "outcome": "recovered",
+      "pathogen~": "africae"
+     }
+    }
+   ]
+  },
+  {
+   "id": "CL02",
+   "kind": "clinical",
+   "why": "dog series as a group; died",
+   "title": "Canine babesiosis in Nigeria",
+   "abstract": "",
+   "text": "## case_report\nFive dogs from Ibadan, Nigeria, were presented with anaemia and haemoglobinuria. Babesia rossi was identified in blood smears and confirmed by PCR. Three dogs were treated with diminazene aceturate and recovered; two died within 48 h.",
+   "checks": [
+    {
+     "in": "cases",
+     "has": {
+      "patient": "dog",
+      "country": "NGA",
+      "pathogen~": "rossi"
+     }
+    },
+    {
+     "in": "cases",
+     "has": {
+      "outcome": "died"
+     }
+    }
+   ]
+  },
+  {
+   "id": "CL03",
+   "kind": "clinical",
+   "why": "no clinical case: field survey; literature cases not counted",
+   "title": "Ticks on cattle in Kenya",
+   "abstract": "",
+   "text": "## results\n312 ticks were collected from 40 cattle. ## discussion\nA fatal human case of CCHF was reported in Kenya in 2000 (Dunster et al.).",
+   "checks": [
+    {
+     "in": "cases",
+     "none": {
+      "patient": "human"
+     }
+    }
+   ]
   }
  ]
 }

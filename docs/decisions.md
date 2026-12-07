@@ -1010,3 +1010,15 @@ host / people counts (NaN) counted as "true"; (2) location, dates and specimens 
 review-like and molecular papers. Now: `field_study` (ticks, hosts or people sampled outside a lab), and location,
 dates, specimens deposited and ethics apply only to field studies (158 of 200). Gaps v3 status works: 39 gaps
 "addressed_here", almost all from the abstract / introduction.
+
+## 2026-12-07 (i) · Co-infections (facts v7) and clinical case reports (notebook 20 pilot)
+
+Facts v7 (`gtra-facts-ft-pilot-v7`): `coinfections` block - pathogens found together in the same tick, pool, host
+or person (2+ names), organism, unit, n_coinfected, n_tested, place, country, evidence; impossible counts
+(coinfected > tested) are dropped to null. Table facts_coinfections. Regression F15.
+`gtra/fulltext_clinical.py` (`gtra-clinical-ft-pilot-v1`): selection by a case_report section or title / abstract
+wording (case report, a case of, case series, an NN-year-old); input = case report + methods + results +
+discussion, 14,000 characters. One record per patient (or group): patient species, n, age, sex, place, country of
+infection, exposure, travel_from, tick bite, tick, days to onset, pathogen, co-pathogens, diagnosis, symptoms,
+treatment, outcome, year, evidence; literature cases are not counted. Public file: age as a 10-year band, no
+place, symptoms or quoted text. Regression CL01-CL03.
