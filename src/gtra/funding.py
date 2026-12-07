@@ -402,6 +402,26 @@ _ACR_STOP = {"HPC", "NGS", "SNP", "BSL", "QPCR", "GPS", "DNA", "RNA", "PCR", "US
              "PhD", "MSc", "BSc", "GIS", "GPS", "QC", "IRB", "SEM", "TEM", "ELISA", "IFA", "COI", "AI"}
 _STOP = {"the", "and", "for", "of", "national", "foundation", "ministry", "council", "university", "institute",
          "science", "research", "fund", "program", "programme", "agency", "center", "centre", "health"}
+# words of names made only of common words ("Research and Development", "Technology Development", "Innovation
+# Fund", "The Research Council"): such a name counts only when it stands alone, not inside a longer name
+_GENERIC = _STOP | {"development", "technology", "technological", "innovation", "education", "government",
+                    "commission", "department", "office", "society", "academy", "sciences", "medical", "public",
+                    "general", "state", "federal", "scientific", "higher", "key", "basic", "applied", "grant",
+                    "grants", "board", "trust", "association", "service", "services", "laboratory", "a", "in", "on"}
+_FUNC = {"the", "by", "from", "of", "and", "to", "a", "an", "with", "through", "via", "under", "in", "for", "thank",
+         "thanks", "support", "supported", "funded", "funding", "grant", "grants", "this", "we", "also", "partly",
+         "partially", "jointly"}
+
+
+def _embedded(text: str, a: int, b: int) -> bool:
+    """True when a match is part of a longer capitalised name: 'Japan Agency for Medical [Research and Development]',
+    '[Research Council] of Lithuania', '[Research and Development] Program'."""
+    before = re.findall(r"([A-Za-z\u00C0-\u024F][\w\u00C0-\u024F'’.-]*)\s*$", text[:a])
+    if before and before[0][:1].isupper() and before[0].lower() not in _FUNC:
+        return True
+    after = text[b:b + 40]
+    return bool(re.match(r"\s+(?:of|for|in|de|do|da)\s+(?:the\s+)?[A-Z]|\s*[-–]?\s*[A-Z][a-z]", after) or
+                re.match(r"\s+(?:and|&)\s+[A-Z][a-z]+\s+(?:Program|Fund|Council|Foundation)", after))
 
 
 class Dictionary:
@@ -453,7 +473,8 @@ class Dictionary:
         hits = []
         for rx in self._name_rx:
             hits += [(m.start(), m.end(), self.names[m.group(0).lower()]) for m in rx.finditer(text)
-                     if m.group(0).lower() in self.names]
+                     if m.group(0).lower() in self.names and not (
+                         set(re.findall(r"\w+", m.group(0).lower())) <= _GENERIC and _embedded(text, m.start(), m.end()))]
         if self._acr_rx:
             hits += [(m.start(), m.end(), self.acronyms[m.group(1)]) for m in self._acr_rx.finditer(text)]
         hits.sort(key=lambda h: (h[0], -(h[1] - h[0])))

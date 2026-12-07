@@ -49,7 +49,7 @@ def key(name: str, prefix: str = "N") -> str:
 
 # ---------------------------------------------------------------- rules that settle the type
 _RULES = [
-    ("military_defence", r"\b(?:army|navy|naval|air force|military|defen[cs]e|armed forces|walter reed|"
+    ("military_defence", r"\b(?:army|navy|naval|air force|military|(?<!agricultural )(?<!sanitary )(?<!plant )defen[cs]e|armed forces|walter reed|"
                          r"\bdtra\b|\bdarpa\b|\bafhsd\b|\busamrdc\b|\bnmrc\b)\b"),
     ("international_multilateral", r"\b(?:european (?:commission|union|research council|regional development fund)|"
                                    r"horizon 2020|\bfp7\b|world bank|world health organi[sz]ation|\bwho\b|\bfao\b|"
@@ -73,7 +73,7 @@ _RULES = [r for r in _RULES if r[0] != "university_institute"] + [r for r in _RU
 _NOT_UNIV = re.compile(r"(?i)\b(?:grants? commission|research funds?|funds? for|initiative|program(?:me)?|scholars?|"
                        r"council|commission|agency|foundation|fondation|fundaç|fundación|stiftung|trust|society)\b")
 # a public or non-profit body whose name ends like a company ("Nature Foundation SA", "Animal Health Commission")
-_NOT_INDUSTRY = re.compile(r"(?i)\b(?:commission|institute|instituto|institut|foundation|fondation|fundaç\w*|"
+_NOT_INDUSTRY = re.compile(r"(?i)\b(?:fund|commission|institute|instituto|institut|foundation|fondation|fundaç\w*|"
                            r"fundación|agency|council|ministry|department|society|association|university|"
                            r"science and technology|corporation for public)\b")
 
@@ -151,13 +151,23 @@ def validate_type(o: dict) -> dict | None:
             "confidence": X._enum(o.get("confidence"), CONF, "low"), "reason": G.S(o.get("reason"))[:150]}
 
 
+# names the rule settles whatever the LLM says: "University of ...", "Ministry of ...", "... GmbH"
+_STRONG = re.compile(r"(?i)^(?:the\s+)?(?:universit(?:y|ät|à|é|e)\b|universidad|universidade|ministry\b|"
+                     r"minist[eé]rio|minist[eè]re|ministero)|\b(?:ltd|limited|inc|gmbh|plc|llc)\.?$")
+
+
 def settle_type(rec: dict, ans: dict | None) -> dict:
-    """Rule and LLM together: basis rule (rule only), llm, rule+llm (agree), llm_vs_rule (disagree: the rule's type
-    is kept and the pair goes to the review sheet)."""
+    """Rule and LLM together: basis rule (rule only), llm, rule+llm (agree), llm_vs_rule (disagree). On a
+    disagreement the LLM's type is kept when it is sure (high / medium: "Secretaría de Ciencia ..." is a research
+    council, "CDC Foundation" a foundation, "Sarawak Forestry Corporation" a public body), the rule's when it is not;
+    both are in the review sheet."""
     r = rule_type(rec["name"], rec.get("alt") or [])
     a = ans or {}
     if r and a.get("type") and a["type"] != r:
-        return {**a, "type": r, "llm_type": a["type"], "type_basis": "llm_vs_rule"}
+        strong = bool(_STRONG.search(G.S(rec["name"]).strip())) and not (
+            r == "ministry_government" and a["type"] == "military_defence")      # Ministère de la Défense
+        keep = a["type"] if a.get("confidence") in ("high", "medium") and not strong else r
+        return {**a, "type": keep, "llm_type": a["type"], "rule_type": r, "type_basis": "llm_vs_rule"}
     if r:
         return {**a, "type": r, "llm_type": a.get("type", ""), "type_basis": "rule+llm" if a else "rule"}
     if a:

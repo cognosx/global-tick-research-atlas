@@ -74,3 +74,21 @@ def test_rule_order_and_exceptions():
               "Fundamental Research Funds for the Central Universities", "Changjiang Scholars Program",
               "Texas Animal Health Commission", "Nature Foundation SA", "Syngenta Foundation for Sustainable Agriculture"]:
         assert FL.rule_type(n) == "", n
+
+
+def test_confident_llm_wins_unless_strong_rule():
+    s = FL.settle_type({"name": "Secretaría de Ciencia, Humanidades, Tecnología e Innovación"},
+                       {"type": "research_council", "confidence": "high"})
+    assert s["type"] == "research_council" and s["type_basis"] == "llm_vs_rule"
+    s = FL.settle_type({"name": "Centers for Disease Control and Prevention Foundation"},
+                       {"type": "foundation_charity", "confidence": "low"})
+    assert s["type"] == "ministry_government"
+
+
+def test_generic_names_inside_longer_names():
+    import gtra.funding as FU
+    D = FU.Dictionary({"F1": {"name": "Research and Development"}, "F2": {"name": "The Research Council"},
+                       "F3": {"name": "National Science Foundation"}})
+    assert D.find("Supported by the Japan Agency for Medical Research and Development (AMED).") == []
+    assert D.find("Funded by the Research Council of Lithuania.") == []
+    assert len(D.find("Funded by the National Science Foundation (DEB-1).")) == 1

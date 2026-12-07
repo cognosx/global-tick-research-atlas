@@ -922,3 +922,18 @@ Changes:
 - Type rules: ministry before university; programmes and public bodies named after universities ("University Grants
   Commission", "Research Funds for the Central Universities", "Initiative", "Program") and public or non-profit
   bodies with company-like names ("Nature Foundation SA", "Animal Health Commission") are left to the LLM.
+
+## 2026-12-07 (b) · Funding re-evaluation after the full run
+
+- Generic funder names inside longer names were matched: "Research and Development" (a US funder in OpenAlex) in
+  "Japan Agency for Medical Research and Development" (81 papers), "Technology Development" (34), "Innovation Fund"
+  (23), "The Research Council" (Oman) in "Research Council of Lithuania" (19). A dictionary name made only of common
+  words now counts only when it stands alone (not after a capitalised word, not followed by "of <Name>" or a
+  capitalised word).
+- Rule vs LLM types (91 funders): the LLM was right in most ("Secretaría de Ciencia ..." research council, 145
+  papers; "CDC Foundation" foundation; "Sarawak Forestry Corporation" public). The LLM's type is now kept when it is
+  high / medium confidence, except for names the rule settles clearly ("University of", "Ministry of", "GmbH");
+  a defence ministry goes to military_defence; "Agricultural Defense" is not military; "... Fund, Inc." is not industry.
+- Notebook 17 cell 9 uses the strict view by default (USE_STRICT); its files carry the suffix "_strict".
+- Checked: Saudi Arabia -> Pakistan flows (55 papers) are real: King Saud University supporting projects, mostly
+  confirmed by the papers' text.

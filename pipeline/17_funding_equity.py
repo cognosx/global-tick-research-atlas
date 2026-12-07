@@ -294,29 +294,35 @@ print("paper statements:", pd.Series(STAT2).value_counts().to_dict())
 
 # %%
 # 9 · Funding x study place: who pays for research where; foreign-only funding by income group; top funders by continent
+#     USE_STRICT = True drops OpenAlex-only funders that the paper's own text does not confirm (cell 8e); set False
+#     for the full view (sensitivity test). Files of the full view carry no suffix, the strict ones '_strict'.
+USE_STRICT = True
+FPV, FRV, SFX = (FP_STRICT.merge(FP[['oa_id', 'funder_types']], on='oa_id', how='left'), STRICT, '_strict') if USE_STRICT else (FP, FR, '')
+print('view:', 'strict' if USE_STRICT else 'full')
 X9 = EQ[["oa_id", "study_countries", "study_income", "study_continent", "decade", "local_any", "parachute"]].merge(
-    FP[["oa_id", "n_funders", "funder_countries", "funded", "statement"]], on="oa_id", how="left")
+    FPV[["oa_id", "n_funders", "funder_countries", "funded", "statement"]], on="oa_id", how="left")
 X9["funder_iso3"] = X9.funder_countries.fillna("").map(lambda s: {Q.to_iso3(x.strip()) for x in s.split(";") if x.strip()})
 X9["has_funder_country"] = X9.funder_iso3.map(bool)
 X9["foreign_funded_only"] = [bool(f) and not (f & set(s.split("|"))) for f, s in zip(X9.funder_iso3, X9.study_countries)]
 X9["domestic_funder"] = [bool(f & set(s.split("|"))) for f, s in zip(X9.funder_iso3, X9.study_countries)]
-X9.drop(columns="funder_iso3").to_parquet(OUT / "equity_funding_per_paper.parquet", index=False)
+X9.drop(columns="funder_iso3").to_parquet(OUT / f"equity_funding_per_paper{SFX}.parquet", index=False)
 k = X9[X9.has_funder_country]
 S3 = k.groupby("study_income").agg(papers=("oa_id", "size"), domestic_funder=("domestic_funder", "mean"),
                                    foreign_funded_only=("foreign_funded_only", "mean")).round(3)
 print("papers with a funder of known country, by income group of the study country:"); display(S3)
 print("foreign-only funding vs a local author (all income groups):")
 display(pd.crosstab(k.foreign_funded_only, k.local_any, normalize="index").round(3))
-NAMED = FR[FR.funder_name.ne("") & ~FR.funder_name.str.lower().isin(["unknown", "none"])]
+NAMED = FRV[FRV.funder_name.ne("") & ~FRV.funder_name.str.lower().isin(["unknown", "none"])]
 FL9 = NAMED[NAMED.funder_country.ne("")].merge(SC, on="oa_id")
 FL9 = FL9.assign(study=FL9.study_countries.str.split("|")).explode("study")
 FLOWS = FL9.groupby(["funder_country", "study"]).oa_id.nunique().rename("papers").reset_index().sort_values("papers", ascending=False)
 FLOWS["funder_country"] = FLOWS.funder_country.map(Q.to_iso3)
 FLOWS["foreign"] = FLOWS.funder_country.ne(FLOWS.study)
-FLOWS.to_csv(OUT / "funding_flows.csv", index=False)
+FLOWS.to_csv(OUT / f"funding_flows{SFX}.csv", index=False)
 print("largest foreign flows (funder country -> study country, papers):"); display(FLOWS[FLOWS.foreign].head(20))
-if "funder_types" in FP:
-    TY = X9[["oa_id", "study_income"]].merge(FR[["oa_id", "type"]].dropna(), on="oa_id")
+if "funder_types" in FPV:
+    TY = X9[["oa_id", "study_income"]].merge(FRV[["oa_id", "type"]].dropna(), on="oa_id")
+    TY = TY[TY.type.ne("") & TY.study_income.ne("")]
     print("funder types by income group of the study country (share of funded papers with at least one funder of the type):")
     display(pd.crosstab(TY.study_income, TY.type, values=TY.oa_id, aggfunc="nunique")
             .div(TY.groupby("study_income").oa_id.nunique(), axis=0).round(3))
