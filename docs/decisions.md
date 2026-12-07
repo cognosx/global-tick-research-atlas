@@ -826,3 +826,23 @@ limited to a tick carry it in "with". Earlier-paper check now on 15 country-leve
 flag (own_suspect) rose to 14 because v2 quotes longer sentences ("previously described in X [29], but this is the
 first ..."): a citation marker no longer flags a sentence that also says "this study / we report / this is the
 first / herein".
+
+## 2026-12-06 · Funding and "who did the science where" (notebook 17, no LLM)
+Order agreed before the paid full run: rule-based items first (funding, parachute science), then facts v6 with a
+reporting-quality checklist, a sentence prompt for gaps / co-infections, and a clinical prompt on case reports.
+`src/gtra/funding.py`: funders per paper from OpenAlex (funders + awards of the harvest), the structured funding of
+the full text (JATS funding-group, Crossref funder DOIs mapped to OpenAlex), and the funding / acknowledgement /
+conflict sections (funders by name or acronym from the corpus's own funder list with OpenAlex alternate names;
+names written in "funded by the X" resolved by the OpenAlex funder search only when the name agrees; grant numbers
+after each funder; "no funding" statements). Ambiguous acronyms (MTA, DNA, PCR ...) are never used. Funder country
+from OpenAlex /funders (cached in funding_equity/funders_meta.json).
+`src/gtra/equity.py`: author countries (OpenAlex -> institution -> country named at the end of the raw affiliation),
+study countries (full-text Methods via notebook 13, else the abstract layer of notebook 07), lab steps abroad
+(facts lab_work), and rule flags in the full text (collection / export permits, Nagoya / benefit-sharing, MTA,
+samples shipped or exported, local people thanked). Negated statements ("approval was not required", "exempt",
+"Not applicable") do not count. Parachute = no local author among papers whose authors all have a known country;
+per study country table for multi-country studies.
+Pilot (200 papers, OpenAlex API): funders found for 62% of papers (OpenAlex 59%, the text adds 6 papers and grant
+numbers); 15% of authors have no OpenAlex country, half of them recovered from the affiliation string; local author
+87%, parachute 7%; lower-middle-income study countries: local author 70%, 71% of funded papers funded only from
+abroad (small numbers).
