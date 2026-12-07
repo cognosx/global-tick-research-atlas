@@ -144,3 +144,17 @@ def test_search_uses_countries(tmp_path):
     M = FU.FunderMeta(p, fetch)
     assert M.search(["National Research Foundation"], {"KR"}) == {"National Research Foundation": "FKR"}
     assert M.search(["National Research Foundation"], set()) == {"National Research Foundation": ""}
+
+
+def test_recheck_ignores_shared_acronyms(tmp_path):
+    meta = {"FUS": {"name": "Agricultural Research Service", "country": "US", "alt": ["ARS"], "crossref": ""},
+            "FFR": {"name": "Agence Régionale de Santé Île-de-France", "country": "FR", "alt": ["ARS"], "crossref": ""},
+            "FJL": {"name": "Japan Society for the Promotion of Science London", "country": "GB", "alt": [], "crossref": ""},
+            "FJP": {"name": "Japan Society for the Promotion of Science", "country": "JP", "alt": ["JSPS"], "crossref": ""}}
+    p = tmp_path / "m.json"
+    p.write_text(json.dumps(meta))
+    M = FU.FunderMeta(p)
+    oa = pd.DataFrame({"oa_id": ["W1", "W2"], "funder_id": ["FUS", "FJL"], "funder_name": ["ARS", "JSPS London"],
+                       "award": ["", ""], "source": ["openalex"] * 2})
+    r = FU.recheck_openalex(oa, M, {"W1": {"FR"}, "W2": {"JP"}})
+    assert r.funder_id.tolist() == ["FUS", "FJP"]

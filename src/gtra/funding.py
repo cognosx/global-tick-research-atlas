@@ -180,22 +180,84 @@ class FunderMeta:  # noqa: D101
         with the written name (token-sort similarity >= 88, or the acronym in brackets / the whole name equals an
         alternate name); when several agree, the one based in the given countries (ISO2) wins; else "" (ambiguous:
         "National Research Foundation" without a South African or Korean author)."""
-        from rapidfuzz import fuzz
         countries = set(countries or ())
         out = {}
         for n, ids in self.candidates(names).items():
-            q = re.sub(r"\s*\([^)]*\)", "", n).strip().lower()
-            acr = re.search(r"\(([A-Z][A-Za-z\-]{1,12})\)", n)
-            ok = []
-            for k in ids:
-                v = self.data.get(k, {})
-                cand = [v.get("name", "")] + list(v.get("alt") or [])
-                if any(fuzz.token_sort_ratio(q, G.S(c).lower()) >= 88 for c in cand) or (
-                        acr and acr.group(1) in v.get("alt", [])) or n in v.get("alt", []):
-                    ok.append(k)
+            ok = self._agree(n, ids)
             local = [k for k in ok if self.data.get(k, {}).get("country") in countries]
-            out[n] = ok[0] if len(ok) == 1 else local[0] if len(local) == 1 else ""
+            if not local and countries and len(countries) <= 2 and (len(ok) != 1):
+                # generic names ("Ministry of Education", "National Science Foundation"): ask again with the country
+                for c in sorted(countries):
+                    cn = _country_name(c)
+                    if cn:
+                        q2 = f"{_strip_the(n)} {cn}"
+                        ids2 = self.candidates([q2])[q2]
+                        local += [k for k in self._agree(n, ids2, cn) if self.data.get(k, {}).get("country") == c]
+            # OpenAlex ranks the main funder first: the first agreeing funder of the authors' country wins
+            out[n] = local[0] if local else ok[0] if len(ok) == 1 else ""
         return out
+
+    def _agree(self, n: str, ids: list, country_name: str = "") -> list:
+        from rapidfuzz import fuzz
+        q = _strip_the(re.sub(r"\s*\([^)]*\)", "", n)).lower()
+        acr = re.search(r"\(([A-Z][A-Za-z\-]{1,12})\)", n)
+        ok = []
+        for k in ids:
+            v = self.data.get(k, {})
+            cand = [v.get("name", "")] + list(v.get("alt") or [])
+            cand += [re.sub(re.escape(country_name), "", G.S(c), flags=re.I) for c in cand] if country_name else []
+            if any(fuzz.token_sort_ratio(q, _strip_the(G.S(c)).lower().strip(" ,.-")) >= 88 for c in cand) or (
+                    acr and acr.group(1) in v.get("alt", [])) or _strip_the(n) in v.get("alt", []):
+                ok.append(k)
+        return ok
+
+
+def _strip_the(x: str) -> str:
+    return re.sub(r"(?i)^the\s+", "", G.S(x).strip())
+
+
+def _country_name(iso2: str) -> str:
+    try:
+        import pycountry
+        r = pycountry.countries.get(alpha_2=iso2)
+        return getattr(r, "common_name", None) or r.name if r else ""
+    except Exception:
+        return ""
+
+
+def _name_keys(v: dict) -> set:
+    """Names of a funder for comparing funders: name + alternate names, without acronyms, lower case, without
+    country names ("National Research Foundation of Korea" -> "national research foundation")."""
+    out = set()
+    for n in [v.get("name", "")] + list(v.get("alt") or []):
+        n = G.S(n).strip()
+        if not n or re.fullmatch(r"[A-Z][A-Za-z0-9&\-]{1,11}", n):
+            continue
+        k = re.sub(r"[^a-z ]", " ", _strip_the(n).lower())
+        k = re.sub(r"\b(?:" + "|".join(_COUNTRY_WORDS()) + r")\b", " ", k)
+        k = re.sub(r"\b(?:of|the|republic|people s|peoples)\b", " ", k)
+        k = re.sub(r"\s+", " ", k).strip()
+        if len(k.split()) >= 2:
+            out.add(k)
+    return out
+
+
+_CW: list = []
+
+
+def _COUNTRY_WORDS() -> list:
+    if not _CW:
+        try:
+            import pycountry
+            for c in pycountry.countries:
+                for n in (c.name, getattr(c, "common_name", None)):
+                    if n:
+                        _CW.append(re.escape(re.sub(r"[^a-z ]", " ", n.lower()).strip()))
+        except Exception:
+            pass
+        _CW.extend(["korea", "taiwan", "china", "usa", "u s", "uk", "london", "pakistan", "mauritius", "india",
+                    "south africa", "brazil", "brasil"])
+    return _CW
 
 
 def _quote(x: str) -> str:
@@ -219,8 +281,9 @@ def resolve_names(rows: pd.DataFrame, meta: FunderMeta, countries: dict | None =
 def recheck_openalex(rows: pd.DataFrame, meta: FunderMeta, countries: dict) -> pd.DataFrame:
     """OpenAlex sometimes links a funder to the wrong one of several funders that share a name or acronym (the
     Pakistani "HEC" linked to the Higher Education Commission of Mauritius). A row is moved to the other funder
-    when: its funder is based outside every author country, and a funder of the metadata with the same name or an
-    alternate name in common is based in an author country. Moved rows keep source 'openalex' and get
+    when: its funder is based outside every author country, and a funder of the metadata with the same name (or
+    alternate name; acronyms and country names left out, so "ARS" or "MEC" never decide) is based in an author
+    country. Moved rows keep source 'openalex' and get
     'reassigned' = the old funder id."""
     t = rows.copy()
     t["reassigned"] = ""
@@ -230,17 +293,17 @@ def recheck_openalex(rows: pd.DataFrame, meta: FunderMeta, countries: dict) -> p
         meta.candidates(sorted({n for f in away for n in [meta.data[f]["name"]] + list(meta.data[f].get("alt") or [])
                                 if G.S(n).strip()}))
     data = {k: v for k, v in meta.data.items() if k.startswith("F") and isinstance(v, dict)}
-    keys = {}
+    keys, fk = {}, {}
     for k, v in data.items():
-        for n in [v.get("name", "")] + list(v.get("alt") or []):
-            if G.S(n).strip():
-                keys.setdefault(G.S(n).strip().lower(), set()).add(k)
+        fk[k] = _name_keys(v)
+        for n in fk[k]:
+            keys.setdefault(n, set()).add(k)
     for i, (w, f) in enumerate(zip(t.oa_id, t.funder_id)):
         v = data.get(f)
         here = countries.get(w, set())
         if not v or not here or not v.get("country") or v["country"] in here:
             continue
-        others = set().union(*[keys.get(G.S(n).strip().lower(), set()) for n in [v["name"]] + v.get("alt", [])]) - {f}
+        others = set().union(set(), *[keys.get(n, set()) for n in fk.get(f, set())]) - {f}
         local = [o for o in others if data[o].get("country") in here]
         if len(local) == 1:
             t.iat[i, t.columns.get_loc("reassigned")] = f

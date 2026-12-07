@@ -862,3 +862,9 @@ moved to the funder of the same name in an author country (`recheck_openalex`, c
 (3) dependent territories (New Caledonia, Réunion, Puerto Rico ...) look like parachute studies because their
 institutions are often coded as the sovereign state: flagged `territory`, left out of the country ranking.
 (4) empty / "unknown" funder names left out of the top-funder and flow tables.
+Second run: 202 OpenAlex rows moved; most were right (National Research Foundation -> of Korea, JSPS London ->
+JSPS, NSTC Taiwan) but a few moves came from shared ACRONYMS only (USDA "ARS" -> Agence Régionale de Santé,
+"MEC" Spain -> Brazil, "NMRC"). Moves now need a shared NAME (acronyms and country names left out: "National
+Research Foundation of Korea" = "National Research Foundation"). The funder search now prefers the first agreeing
+funder of the authors' country and, for generic names ("Ministry of Education", "NSF"), asks again with the
+country name; a leading "the" is dropped.
