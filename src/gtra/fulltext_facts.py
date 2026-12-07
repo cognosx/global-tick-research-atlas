@@ -1023,7 +1023,7 @@ def checklist(sampling: pd.DataFrame, coords: set | None = None, sequenced: set 
               "sample_size": any(n(k) for k in ("n_ticks_collected", "n_ticks_tested", "n_hosts_examined", "n_people"))
               or bool(G.S(r.get("counts_as_written"))),
               "sample_size_rationale": bool(r.get("rep_sample_size_rationale")),
-              "identification_method": G.S(r.get("identification")) not in ("", "not_stated"),
+              "identification_method": G.S(r.get("identification")) not in ("", "not_stated") if field else None,
               "identification_key": bool(G.S(r.get("identification_key"))) if morph else None,
               "assay_controls": n("rep_assay_controls"),
               "prevalence_uncertainty": n("rep_prevalence_uncertainty"),
