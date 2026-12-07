@@ -25,7 +25,7 @@ from . import screen_llm as G
 from . import fulltext_facts as X
 from . import fulltext_claims as C
 
-GAPS_VERSION = "gtra-gaps-ft-pilot-v1"
+GAPS_VERSION = "gtra-gaps-ft-pilot-v2"            # v2: wider "should / must / need to" candidates (2026-12-07)
 GAP_SECTIONS = ("discussion", "results_discussion", "conclusion", "limitations", "introduction")
 
 KINDS = ["gap", "recommendation", "limitation"]

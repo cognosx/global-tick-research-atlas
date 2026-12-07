@@ -9,7 +9,7 @@
 # 
 # **Design (cheap).** Gaps: a rule-based finder keeps the candidate sentences ("further studies are needed", "little
 # is known", "we recommend", "a limitation"), the LLM reads only those, five papers per call, prompt
-# `gtra-gaps-ft-pilot-v1`. Checklist: the facts prompt of notebook 12 now has a `reporting` block (facts v6); the
+# `gtra-gaps-ft-pilot-v2`. Checklist: the facts prompt of notebook 12 now has a `reporting` block (facts v6); the
 # checklist joins it with the rules (coordinates), notebook 18 (sequences deposited) and notebook 17 (ethics
 # statements). **Run notebook 12 first** (it asks the v6 facts for the 200 papers, cached as before).
 # Regression sets first: 4 gap cases (G01-G04), 2 new facts cases (F13-F14).
