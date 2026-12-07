@@ -896,3 +896,29 @@ __candidates_v2__); `link_names` for JATS and text names (whole name, part befor
 search with the authors' countries; "unknown" names dropped); a single candidate is refused only when its words are
 shared; the search accepts a unique exact name and compares names without country words ("National Research
 Foundation of South Africa"). Offline on the saved rows, the dictionary alone links 3,463 of the 10,872 rows.
+
+## 2026-12-07 · Funding: deep evaluation against the papers' own text, OpenAlex check, strict view
+
+Evaluation on 76 papers with EuropePMC full text, sampled by group (OpenAlex only, text only, both, "no funding"
+declared but OpenAlex funders, neither). Findings:
+- Text misses funders mostly because the stored text lacks back matter (no funding / acknowledgement section for
+  22% of JATS, 50% of GROBID, 70% of PyMuPDF, 90% of HTML papers in the pilot). When the back matter is there, the
+  rules find the funders.
+- OpenAlex adds the institutions of people thanked (facilities, samples, help), funders on papers that declare no
+  funding (18 of 20 sampled), GenBank accessions read as grants (MH121148 -> NIMH), awards split or moved between
+  funders, and placeholders. Only about half of OpenAlex funder rows are confirmed by a funding sentence.
+Changes:
+- `funding.sentences()` no longer cuts after "No.", initials, "et al."; numbered funding lists keep the cue of
+  the line before.
+- A name in a thanks sentence whose purpose is not money ("for technical assistance", "for samples") is not a
+  funder (`_thanked_not_paid`), in the text rules and in the OpenAlex check.
+- Dictionary keeps official names of 3+ words ("National Science Foundation") and CDC / WHO / FAO / OIE acronyms;
+  short generic alternate names are dropped.
+- Status `internal_only` renamed `no_external_but_support` ("no external funding" but own university, scholarship
+  or APC named); "no specific external funding" is `declared_unfunded`.
+- `check_openalex` adds `oa_check` to funding rows: text / confirmed / thanked_only / not_in_text / contradicted /
+  no_text. Notebook 17 cell 8e writes `funding_per_paper_strict.parquet` (text + confirmed + no_text rows). Main
+  figures should use the strict view; the full view is the sensitivity test.
+- Type rules: ministry before university; programmes and public bodies named after universities ("University Grants
+  Commission", "Research Funds for the Central Universities", "Initiative", "Program") and public or non-profit
+  bodies with company-like names ("Nature Foundation SA", "Animal Health Commission") are left to the LLM.

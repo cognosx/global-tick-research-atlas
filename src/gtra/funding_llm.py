@@ -67,14 +67,29 @@ _RULES = [
                             r"public health service|centers? for disease control|\bcdc\b)\b"),
 ]
 _RULES = [(t, re.compile(rx, re.I)) for t, rx in _RULES]
+_RULES = [r for r in _RULES if r[0] != "university_institute"] + [r for r in _RULES if r[0] == "university_institute"]
+# a programme or a public body named after universities is not a university ("University Grants Commission",
+# "Fundamental Research Funds for the Central Universities", "Multidisciplinary University Research Initiative")
+_NOT_UNIV = re.compile(r"(?i)\b(?:grants? commission|research funds?|funds? for|initiative|program(?:me)?|scholars?|"
+                       r"council|commission|agency|foundation|fondation|fundaç|fundación|stiftung|trust|society)\b")
+# a public or non-profit body whose name ends like a company ("Nature Foundation SA", "Animal Health Commission")
+_NOT_INDUSTRY = re.compile(r"(?i)\b(?:commission|institute|instituto|institut|foundation|fondation|fundaç\w*|"
+                           r"fundación|agency|council|ministry|department|society|association|university|"
+                           r"science and technology|corporation for public)\b")
 
 
 def rule_type(name: str, alt=()) -> str:
     """Type settled by the official name alone, else "" (a research council or a foundation needs the LLM).
     Alternate names are not used: OpenAlex lists routes as alternate names ("NIHR (via University of Oxford)")."""
+    n = G.S(name)
     for t, rx in _RULES:
-        if rx.search(G.S(name)):
-            return t
+        if not rx.search(n):
+            continue
+        if t == "university_institute" and _NOT_UNIV.search(n):
+            continue
+        if t == "industry" and _NOT_INDUSTRY.search(n):
+            continue
+        return t
     return ""
 
 

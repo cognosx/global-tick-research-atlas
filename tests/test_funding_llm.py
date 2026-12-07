@@ -66,3 +66,11 @@ def test_funder_regression_cases():
     c = RG.load_cases("funder_pick")[0]
     s = RG.score_facts([c], {RG._oa_id(c): {"choice": 2}})
     assert s.passed.all()
+
+
+def test_rule_order_and_exceptions():
+    assert FL.rule_type("Ministerio de Ciencia, Innovación y Universidades") == "ministry_government"
+    for n in ["University Grants Commission", "Multidisciplinary University Research Initiative",
+              "Fundamental Research Funds for the Central Universities", "Changjiang Scholars Program",
+              "Texas Animal Health Commission", "Nature Foundation SA", "Syngenta Foundation for Sustainable Agriculture"]:
+        assert FL.rule_type(n) == "", n

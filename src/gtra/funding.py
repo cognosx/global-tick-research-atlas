@@ -14,7 +14,7 @@ Who pays for tick research: funders and grant numbers per paper, from three sour
                                                  cached; .lookup(ids), .by_crossref(dois)
     Dictionary(meta)                             funder names / acronyms -> funder id, for the text rules
     from_text(texts, dictionary)                 rows found in the text + status per paper
-    status(texts)                                funded / declared_unfunded / not_stated per paper
+    status(texts)                                funded / no_external_but_support / declared_unfunded / not_stated per paper
     combine(*row_tables, meta)                   one row per paper x funder (union of sources, country added)
     per_paper(rows, status, papers)              one row per paper: funded, n_funders, funder countries, sources
     coverage(pp)                                 how much each source adds
@@ -30,7 +30,17 @@ import pandas as pd
 from . import screen_llm as G
 
 COLS = ["oa_id", "funder_id", "funder_name", "award", "source"]
-FUND_SECTIONS = ("funding", "acknowledgements", "conflicts")
+FUND_SECTIONS = ("funding", "acknowledgements")          # conflicts left out: "X received fees from Bayer" is not funding
+SCAN_SECTIONS = ("other", "discussion", "conclusion", "conflicts", "author_contrib", "supplementary", "ethics",
+                 "consent", "data_availability", "appendix")
+# a funding sentence outside the funding sections (back matter merged into the last section by PDF / HTML parsers)
+STRONG = re.compile(r"(?i)\b(?:this|the|our|present) (?:work|study|research|project|survey|investigation|article|paper)"
+                    r"\b[^.;]{0,60}\b(?:was|were|is|has been|have been)\s+(?:\w+\s+){0,2}(?:supported|funded|financed|"
+                    r"sponsored)\b|\b(?:funded|financed) by\b|\bsupported (?:in part |partly |financially )?by (?:a |the )?"
+                    r"(?:grants?|funds?|fellowships?)\b|\bgrant (?:no|number|nr|#)\b|\bfinancial support (?:was )?"
+                    r"(?:provided|received|from)\b")
+_COI = re.compile(r"(?i)\b(?:consult\w*|honorari\w*|speaker\w*|employee|employed by|advisory board|shares|stock|"
+                  r"competing|conflict|patent)\b")
 
 
 def _split(x) -> list[str]:
@@ -86,15 +96,24 @@ def from_documents(documents: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=COLS)
 
 
-def funding_text_from_store(path, ids, kinds=FUND_SECTIONS) -> dict[str, str]:
-    """{work_id: funding + acknowledgement text}, streamed from sections.parquet."""
+def funding_text_from_store(path, ids, kinds=FUND_SECTIONS, scan=SCAN_SECTIONS) -> dict[str, str]:
+    """{work_id: funding + acknowledgement text}, streamed from sections.parquet, plus the strong funding sentences
+    ("This study was funded by ...", "supported by grant no ...") found in other sections: PDF and HTML parsers
+    often merge the back matter into the last section or lose its heading. Conflict-of-interest sentences
+    (consulting, honoraria, employment) are not taken."""
     import pyarrow.dataset as ds
     d = ds.dataset(str(path))
-    flt = ds.field("canonical").isin(list(kinds)) & ds.field("work_id").isin(list(set(ids)))
+    flt = ds.field("canonical").isin(list(kinds) + list(scan)) & ds.field("work_id").isin(list(set(ids)))
     out: dict[str, list] = {}
     for b in d.to_batches(columns=["work_id", "order", "canonical", "text"], filter=flt):
         for w, o, c, x in b.to_pandas().itertuples(index=False):
-            out.setdefault(w, []).append((o, G.S(x)))
+            x = G.S(x)
+            if c in kinds:
+                out.setdefault(w, []).append((o, x))
+            elif STRONG.search(x):
+                keep = [z for z in re.split(r"(?<=[.;])\s+(?=[A-Z(])", x) if STRONG.search(z) and not _COI.search(z)]
+                if keep:
+                    out.setdefault(w, []).append((o, " ".join(keep)))
     return {w: "\n".join(x for o, x in sorted(v)) for w, v in out.items()}
 
 
@@ -369,7 +388,8 @@ def recheck_openalex(rows: pd.DataFrame, meta: FunderMeta, countries: dict) -> p
         if not v or not here or not v.get("country") or v["country"] in here:
             continue
         others = set().union(set(), *[keys.get(n, set()) for n in fk.get(f, set())]) - {f}
-        local = [o for o in others if data[o].get("country") in here]
+        local = [o for o in others if data[o].get("country") in here
+                 and not re.search(r"(?i)\b(?:london|office|branch|representation|liaison)\b", data[o].get("name", ""))]
         if len(local) == 1:
             t.iat[i, t.columns.get_loc("reassigned")] = f
             t.iat[i, t.columns.get_loc("funder_id")] = local[0]
@@ -378,8 +398,8 @@ def recheck_openalex(rows: pd.DataFrame, meta: FunderMeta, countries: dict) -> p
 
 
 # ---------------------------------------------------------------- funders in the text
-_ACR_STOP = {"DNA", "RNA", "PCR", "USA", "UK", "MTA", "CI", "SD", "ID", "NA", "IT", "OR", "ITS", "WHO", "FAO", "OIE",
-             "PhD", "MSc", "BSc", "GIS", "GPS", "QC", "IRB", "SEM", "TEM", "ELISA", "IFA", "COI", "CDC", "AI"}
+_ACR_STOP = {"HPC", "NGS", "SNP", "BSL", "QPCR", "GPS", "DNA", "RNA", "PCR", "USA", "UK", "MTA", "CI", "SD", "ID", "NA", "IT", "OR", "ITS",
+             "PhD", "MSc", "BSc", "GIS", "GPS", "QC", "IRB", "SEM", "TEM", "ELISA", "IFA", "COI", "AI"}
 _STOP = {"the", "and", "for", "of", "national", "foundation", "ministry", "council", "university", "institute",
          "science", "research", "fund", "program", "programme", "agency", "center", "centre", "health"}
 
@@ -397,16 +417,22 @@ class Dictionary:
         self.meta = meta
         for fid, v in sorted(((k, v) for k, v in meta.items() if k.startswith("F") and isinstance(v, dict)),
                              key=lambda kv: -priority.get(kv[0], 0)):
+            official = re.sub(r"\s+", " ", G.S(v.get("name", ""))).strip()
             for n in [v.get("name", "")] + list(v.get("alt") or []):
                 n = re.sub(r"\s+", " ", G.S(n)).strip()
                 if not n:
+                    continue
+                words = n.lower().split()
+                # an alternate name of 1-2 words ("Global Health") is too generic; the official name is used
+                # when it has 3+ words or a word that is not generic ("National Science Foundation" is kept)
+                if n != official and len(words) <= 2 and not re.fullmatch(r"[A-Z][A-Za-z0-9&\-]{1,9}", n):
                     continue
                 if re.fullmatch(r"[A-Z][A-Za-z0-9&\-]{1,9}", n) and sum(ch.isupper() for ch in n) >= 2:
                     if n not in _ACR_STOP and len(n) >= 3:
                         acr.setdefault(n, [])
                         if fid not in acr[n]:
                             acr[n].append(fid)
-                elif len(n) >= 8 and not set(n.lower().split()) <= _STOP:
+                elif len(n) >= 8 and (len(words) >= 3 or not set(words) <= _STOP):
                     names.setdefault(n.lower(), [])
                     if fid not in names[n.lower()]:
                         names[n.lower()].append(fid)
@@ -442,23 +468,41 @@ class Dictionary:
 _GRANT = re.compile(r"(?<![\w/.-])((?=[A-Za-z0-9/.\-]*\d{3})[A-Z]{0,8}[\- ]?[A-Za-z0-9]*\d[A-Za-z0-9/.\-]{3,}[A-Za-z0-9])"
                     r"(?![\w/-])")
 _NOT_GRANT = re.compile(r"^(?:19|20)\d\d$|^10\.\d{4,}|^\d{1,3}(?:\.\d+)?$|^\d{1,2}/\d{1,2}/\d{2,4}$")
-UNFUNDED = re.compile(r"(?i)funding\W{0,6}(?:not applicable|none|n/?a)\b|\b(?:(?:this|the) (?:research|study|work) (?:has )?(?:received|was conducted without) no "
-                      r"(?:specific |external |financial )?(?:grant|funding|financial support)|"
-                      r"(?:received|receive) no (?:specific |external )?(?:grant|funding|financial support)|"
-                      r"no (?:specific |external )?(?:funding|financial support|grants?) (?:was|were|has been) "
-                      r"(?:received|obtained|provided)|not (?:supported by|funded by) any|without (?:any )?"
-                      r"(?:external )?funding|self[- ]funded|\bunfunded\b|no funding\b)")
-FUNDED = re.compile(r"(?i)\b(?:funded|supported|financed|sponsored|grants?|award(?:ed)?|fellowships?|financial "
+_ADJ = r"(?:(?:specific|external|financial|dedicated|particular|any|direct|extramural|outside)\s+){0,3}"
+UNFUNDED = re.compile(r"(?i)funding\W{0,6}(?:not applicable|none|n/?a)\b|\b(?:(?:this|the) (?:research|study|work|"
+                      r"article|project) (?:has )?(?:received|was conducted without|did not receive) (?:no )?" + _ADJ +
+                      r"(?:grants?|funding|financial support)|(?:received|receive|did not receive) (?:no|any) " + _ADJ +
+                      r"(?:grants?|funding|financial support)|no " + _ADJ + r"(?:funding|financial support|grants?) "
+                      r"(?:was|were|has been) (?:received|obtained|provided|used)|not (?:supported|funded) by any|"
+                      r"without (?:any )?" + _ADJ + r"funding|self[- ]funded|\bunfunded\b|\bno " + _ADJ + r"funding\b|"
+                      r"(?:funded|financed|provided) by the authors|authors? (?:themselves|personally) (?:funded|financed))")
+APC = re.compile(r"(?i)\b(?:APC|article processing charges?|publication (?:fee|costs?|charges?)|open access "
+                 r"(?:funding|fee|publication|charges?))\b")
+FUNDED = re.compile(r"(?i)\b(?:funded|supported|financed|sponsored|grants?|award(?:ed)?|fellowships?|scholarships?|"
+                    r"bursar(?:y|ies)|grant-in-aids?|financial "
                     r"(?:support|assistance)|funding)\b")
 
 
 def status(texts: dict) -> dict:
-    """funded / declared_unfunded / not_stated per paper (from the funding + acknowledgement text)."""
+    """Per paper, from the funding + acknowledgement text:
+      funded              a funding sentence
+      no_external_but_support   "no external funding", yet support is named (own university, scholarships, an
+                          internal programme), or only the open-access fee (APC) was paid
+      declared_unfunded   "received no funding", "Funding: not applicable", "self-funded", and nothing else
+      not_stated          text, but no funding statement."""
     out = {}
     for w, t in texts.items():
         t = G.S(t)
-        out[w] = "declared_unfunded" if UNFUNDED.search(t) and not re.search(
-            r"(?i)\b(?:funded|supported|financed) by\b", t) else "funded" if FUNDED.search(t) else "not_stated"
+        sents = sentences(t)
+        paid = [z for z in sents if (MONEY.search(z) or re.search(r"(?i)\b(?:funded|supported|financed|sponsored) by\b|"
+                                                                   r"\bfinancial (?:support|assistance)\b", z))
+                and not UNFUNDED.search(z) and not re.search(r"(?i)\bfunders? (?:had|have|played) no\b", z)]
+        if UNFUNDED.search(t):
+            out[w] = "no_external_but_support" if paid else "declared_unfunded"
+        elif paid and all(APC.search(z) for z in paid):
+            out[w] = "no_external_but_support"
+        else:
+            out[w] = "funded" if FUNDED.search(t) else "not_stated"
     return out
 
 
@@ -491,6 +535,53 @@ def _pick(cands: list, here: set, meta: dict, written: str = "") -> str:
 _SHARED: dict = {}
 
 
+_ABBR = re.compile(r"(?i)\b(?:no|nos|nr|n°|grant|e\.g|i\.e|et al|dr|prof|fig|vol|approx|ca|inc|ltd|co|st|mr|mrs|ms|"
+                   r"univ|dept|resp|incl)\.$|(?:^|\s)[A-Z]\.$")
+
+
+def sentences(text: str) -> list[str]:
+    """Sentences of a funding text; no cut after "No.", "Grant.", "et al.", "Dr.", initials ("M. J."), so that a
+    grant number or a person's initials do not split a funding sentence."""
+    parts = re.split(r"(?<=[.;])\s+(?=[A-Z(\d])", G.S(text))
+    out = []
+    for p in parts:
+        if out and (_ABBR.search(out[-1]) or len(out[-1]) < 4):
+            out[-1] += " " + p
+        else:
+            out.append(p)
+    return out
+
+
+FACILITY = re.compile(r"(?i)\b(?:facilit(?:y|ies)|computing|computational (?:resources|grant)|infrastructure|"
+                      r"high[- ]performance|providing (?:the )?(?:samples?|data|strains?|materials?|ticks|antibod\w+|"
+                      r"cells?|isolates?|access)|technical (?:support|assistance|help)|for (?:help|assistance|advice|"
+                      r"access|permission|hosting)|logistic\w* support|hospitality)\b")
+MONEY = re.compile(r"(?i)\b(?:fund(?:ed|ing|s)?|financ\w+|grants? (?:no|number|from|agreement)|award\w*|"
+                   r"fellowships?|scholarships?|bursar\w+|stipends?)\b")
+_CLAUSE = re.compile(r";|,\s+(?:and\s+)?(?:the|by|from|a|an)\s|\s+and\s+(?:the|by|from|a|an)\s|\.\s")
+
+
+_THANKS = re.compile(r"(?i)\b(?:thank\w*|grateful|gratitude|acknowledg\w*|indebted|appreciat\w*)\b")
+_PURPOSE = re.compile(r"(?i)\bfor (?:the |their |its |his |her |kindly |generously )?((?:\w+[\s-]?){1,4})")
+_NOT_MONEY_PURPOSE = re.compile(r"(?i)^(?:technical|assistance|help|helping|advice|access|providing|provision|"
+                                r"samples?|sampling|collect\w*|logistic\w*|hosting|hospitality|comments?|reading|"
+                                r"reviewing|editing|language|statistical|analys\w*|sequencing|laboratory|lab|field|"
+                                r"permission|permits?|use|the use|supplying|sharing|maps?|data|support with|"
+                                r"their (?:help|support)|valuable|useful|insightful|excellent|expert|kind)")
+
+
+def _thanked_not_paid(sent: str, end: int) -> bool:
+    """In a thanks sentence, the purpose that follows a name decides: "the McGill ... Centre for technical
+    assistance" is not funding, "the Ouranos Consortium ... for funding" is."""
+    if not _THANKS.search(sent):
+        return False
+    m = _PURPOSE.search(sent, end)
+    if not m:
+        return False
+    p = m.group(1)
+    return bool(_NOT_MONEY_PURPOSE.search(p)) and not MONEY.search(p)
+
+
 def from_text(texts: dict, dictionary: Dictionary, countries: dict | None = None) -> pd.DataFrame:
     """Funders named in the funding / acknowledgement text, with the grant numbers that follow them in the same
     sentence (before the next funder). Funders not in the dictionary are kept as written ('funded by the X
@@ -501,12 +592,14 @@ def from_text(texts: dict, dictionary: Dictionary, countries: dict | None = None
     countries = countries or {}
     for w, t in texts.items():
         here = countries.get(w, set())
-        for sent in re.split(r"(?<=[.;])\s+(?=[A-Z(])", G.S(t)):
-            if not FUNDED.search(sent):
+        for sent in sentences(t):
+            if not FUNDED.search(sent) or (FACILITY.search(sent) and not MONEY.search(sent)) or UNFUNDED.search(sent) \
+                    or (APC.search(sent) and not re.search(r"(?i)\b(?:research|study|work|project)\b", sent)):
                 continue
-            hits = [(a, b, _pick(c, here, dictionary.meta, sent[a:b])) for a, b, c in dictionary.find(sent)]
+            hits = [(a, b, _pick(c, here, dictionary.meta, sent[a:b])) for a, b, c in dictionary.find(sent)
+                    if not _thanked_not_paid(sent, b)]
             for m in _NAMED.finditer(sent):
-                if _BAD_NAME.match(m.group(1)) or len(m.group(1)) < 4:
+                if _BAD_NAME.match(m.group(1)) or len(m.group(1)) < 4 or _thanked_not_paid(sent, m.end(1)):
                     continue
                 if not any(h[0] < m.end(1) and m.start(1) < h[1] for h in hits):
                     hits.append((m.start(1), m.end(1), ""))
@@ -518,6 +611,8 @@ def from_text(texts: dict, dictionary: Dictionary, countries: dict | None = None
                 continue
             for i, (s, e, fid) in enumerate(hits):
                 seg = sent[e: hits[i + 1][0] if i + 1 < len(hits) else len(sent)]
+                cut = _CLAUSE.search(seg, 3)            # grants belong to the funder of their own clause
+                seg = seg[:cut.start()] if cut else seg
                 grants = [g.strip() for g in _GRANT.findall(seg) if not _NOT_GRANT.match(g.strip())]
                 for g in grants or [""]:
                     rows.append({"oa_id": w, "funder_id": fid, "funder_name": sent[s:e], "award": g, "source": "text"})
@@ -525,7 +620,10 @@ def from_text(texts: dict, dictionary: Dictionary, countries: dict | None = None
 
 
 def _award_key(a: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", G.S(a).upper())
+    """Upper-case letters and digits, without a leading 'No', 'Grant', 'Project', 'Code' ("No.31372431" =
+    "31372431")."""
+    k = re.sub(r"[^A-Z0-9]", "", G.S(a).upper())
+    return re.sub(r"^(?:NO|NR|NUMBER|GRANTNO|GRANT|PROJECTNO|PROJECT|CODE|AWARD|CONTRACT)(?=\d)", "", k)
 
 
 def combine(*tables: pd.DataFrame, meta: FunderMeta | None = None) -> pd.DataFrame:
@@ -543,15 +641,64 @@ def combine(*tables: pd.DataFrame, meta: FunderMeta | None = None) -> pd.DataFra
         t["funder_name"] = [info.get(f, {}).get("name") or n for f, n in zip(t.funder_id, t.funder_name)]
     else:
         t["funder_country"] = ""
+    if meta is not None and len(t):
+        t = _unify_names(t, meta)
     t["key"] = t.funder_id.where(t.funder_id.ne(""), t.funder_name.str.lower())
     t["award_key"] = t.award.map(_award_key)
+    # fragments: "CZ.02.1.01/0.0" next to "CZ.02.1.01/0.0/0.0/16_019/0000759" for the same funder and paper,
+    # "0914476" next to "EF-0914476": the shorter one is the same award
+    full = t.groupby(["oa_id", "key"]).award_key.agg(lambda a: sorted({x for x in a if x}, key=len)).to_dict()
+
+    def _whole(w, k, a):
+        if len(a) < 4:
+            return a
+        longer = [x for x in full.get((w, k), []) if len(x) > len(a) and a in x]
+        return longer[-1] if longer else a
+    t["award_key"] = [_whole(w, k, a) for w, k, a in zip(t.oa_id, t.key, t.award_key)]
     g = t.groupby(["oa_id", "key", "award_key"], as_index=False).agg(
-        funder_id=("funder_id", "first"), funder_name=("funder_name", "first"), award=("award", "first"),
+        funder_id=("funder_id", "first"), funder_name=("funder_name", "first"),
+        award=("award", lambda a: max(a, key=lambda x: len(G.S(x)))),
         funder_country=("funder_country", "first"), sources=("source", lambda s: "; ".join(sorted(set(s)))))
     # a funder row without award is dropped when the same funder has a grant number in that paper
     has = g.groupby(["oa_id", "key"]).award_key.transform(lambda a: a.ne("").any())
     g = g[~(g.award_key.eq("") & has)]
     return g.drop(columns=["key", "award_key"]).reset_index(drop=True)
+
+
+def _norm_name(x: str) -> str:
+    import unicodedata
+    x = unicodedata.normalize("NFKD", G.S(x)).encode("ascii", "ignore").decode().lower()
+    x = re.sub(r"\([^)]*\)", " ", x)
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", _strip_the(x))).strip()
+
+
+_ACR_RX = r"[A-Z][A-Za-z0-9&\-]{1,11}"
+
+
+def _unify_names(t: pd.DataFrame, meta: FunderMeta) -> pd.DataFrame:
+    """In each paper, a funder written in the text and not linked (funder_id "" or "L...") takes the id of a linked
+    funder of the same paper when the names agree (token-set >= 92 on 6+ characters, or an acronym in common):
+    "National Institute for Allergy and Infectious Disease" = NIAID of the OpenAlex row."""
+    from rapidfuzz import fuzz
+    t = t.copy()
+    linked = t[t.funder_id.str.startswith("F")]
+    names = {}
+    for f in linked.funder_id.unique():
+        m = meta.data.get(f, {})
+        names[f] = ({_norm_name(x) for x in [m.get("name", "")] + list(m.get("alt") or []) if x},
+                    {x for x in m.get("alt") or [] if re.fullmatch(_ACR_RX, x)})
+    by_paper = linked.groupby("oa_id").funder_id.agg(lambda s: sorted(set(s))).to_dict()
+    todo = ~t.funder_id.str.startswith("F") & t.funder_name.ne("")
+    for i in t.index[todo]:
+        w, n = t.at[i, "oa_id"], t.at[i, "funder_name"]
+        nn = _norm_name(n)
+        acr = set(re.findall(r"\((" + _ACR_RX + r")\)", n)) | ({n.strip()} if re.fullmatch(_ACR_RX, n.strip()) else set())
+        for f in by_paper.get(w, []):
+            full, acrs = names.get(f, (set(), set()))
+            if (len(nn) >= 6 and any(fuzz.token_set_ratio(nn, x) >= 92 for x in full if len(x) >= 6)) or acr & acrs:
+                t.at[i, "funder_id"] = f
+                break
+    return t
 
 
 def per_paper(rows: pd.DataFrame, stat: dict | None = None, papers=None) -> pd.DataFrame:
@@ -588,3 +735,57 @@ def coverage(rows: pd.DataFrame, pp: pd.DataFrame) -> pd.DataFrame:
     c = pd.DataFrame(out)
     c["share_of_papers"] = (c.papers / max(len(pp), 1)).round(3)
     return c
+
+
+def check_openalex(rows: pd.DataFrame, texts: dict, stat: dict, meta: FunderMeta) -> pd.DataFrame:
+    """For every funder row that comes ONLY from OpenAlex, what the paper's own funding text says:
+      confirmed      the funder (name, alternate name or acronym) is in a funding sentence of the paper
+      thanked_only   it is named in the acknowledgements, but not as a funder (facilities, samples, people)
+      not_in_text    the paper has a funding statement and the funder is not in it
+      contradicted   the paper says it received no funding at all
+      no_text        no funding / acknowledgement text for this paper (nothing to check against)
+    Rows found by the text or the structured funding are 'text'. OpenAlex adds the institutions of people thanked,
+    funders of other papers, and reads GenBank accessions as grants ("MH121148" -> NIMH): the column lets every
+    analysis keep or drop them."""
+    t = rows.copy()
+    only_oa = t.sources.fillna("").eq("openalex")
+    sents_of: dict = {}
+    cache: dict = {}
+    out = []
+    for i, w, f, n in zip(t.index, t.oa_id, t.funder_id, t.funder_name):
+        if not only_oa[i]:
+            out.append("text")
+            continue
+        if stat.get(w) == "declared_unfunded":
+            out.append("contradicted")
+            continue
+        txt = G.S(texts.get(w))
+        if not txt:
+            out.append("no_text")
+            continue
+        key = (w, f or n)
+        if key not in cache:
+            m = meta.data.get(f, {}) if isinstance(f, str) else {}
+            cand = [x for x in {n, m.get("name", ""), *(m.get("alt") or [])} if x and len(x) >= 3]
+            if w not in sents_of:
+                sents_of[w] = sentences(txt)
+            fund = thanks = False
+            ss = sents_of[w]
+            for k, z in enumerate(ss):
+                pos = [m.end() for c in cand for m in ([re.search(r"(?<![\w-])" + re.escape(c) + r"(?![\w-])", z)]
+                       if re.fullmatch(_ACR_RX, c) else [re.search(re.escape(c), z, re.I)]) if m]
+                hit = bool(pos)
+                if hit and all(_thanked_not_paid(z, e) for e in pos):
+                    thanks = True
+                    continue
+                if hit:
+                    # a numbered list ("This work was supported by: 1. ... 2. ...") keeps the cue of the line before
+                    ctx = z if FUNDED.search(z) else " ".join(ss[max(0, k - 2): k + 1])
+                    if FUNDED.search(ctx) and not (FACILITY.search(z) and not MONEY.search(z)):
+                        fund = True
+                        break
+                    thanks = True
+            cache[key] = "confirmed" if fund else "thanked_only" if thanks else "not_in_text"
+        out.append(cache[key])
+    t["oa_check"] = out
+    return t

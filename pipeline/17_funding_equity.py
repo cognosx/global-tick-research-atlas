@@ -274,6 +274,25 @@ print("funder types (papers):")
 display(FR.groupby("type").oa_id.nunique().sort_values(ascending=False).to_frame("papers"))
 
 # %%
+# 8e · OpenAlex vs the papers' own text. For every funder that ONLY OpenAlex gives, what the paper says:
+#      confirmed (in a funding sentence) / thanked_only (named for samples, facilities, help) / not_in_text /
+#      contradicted (the paper says it had no funding) / no_text (nothing to check against). 'text' = found in the text.
+#      A strict view keeps text + confirmed + no_text rows: use it for the main figures, the full view as a sensitivity test.
+FR = FU.check_openalex(FR, F_TXT_SRC, STAT2, META)
+FR.to_parquet(OUT / "funding_rows.parquet", index=False)
+print("rows by check:", FR.oa_check.value_counts().to_dict())
+k = FR[FR.oa_check.ne("text") & FR.oa_check.ne("no_text")]
+display(pd.crosstab(k.type.fillna(""), k.oa_check, margins=True).sort_values("All", ascending=False).head(10))
+STRICT = FR[FR.oa_check.isin(["text", "confirmed", "no_text"])]
+FP_STRICT = FU.per_paper(STRICT.drop(columns=["type", "public_private", "sector", "funder_key", "oa_check"]), STAT2, sorted(IDS))
+FP_STRICT.to_parquet(OUT / "funding_per_paper_strict.parquet", index=False)
+print(f"papers with a funder: full {FP.n_funders.gt(0).mean():.1%} | strict {FP_STRICT.n_funders.gt(0).mean():.1%}")
+print("funder types (papers), full vs strict:")
+display(pd.concat([FR.groupby("type").oa_id.nunique().rename("full"), STRICT.groupby("type").oa_id.nunique().rename("strict")],
+                  axis=1).fillna(0).astype(int).sort_values("full", ascending=False))
+print("paper statements:", pd.Series(STAT2).value_counts().to_dict())
+
+# %%
 # 9 · Funding x study place: who pays for research where; foreign-only funding by income group; top funders by continent
 X9 = EQ[["oa_id", "study_countries", "study_income", "study_continent", "decade", "local_any", "parachute"]].merge(
     FP[["oa_id", "n_funders", "funder_countries", "funded", "statement"]], on="oa_id", how="left")

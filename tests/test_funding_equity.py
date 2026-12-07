@@ -177,3 +177,25 @@ def test_failed_search_not_cached(tmp_path):
     M = FU.FunderMeta(tmp_path / "m.json", lambda url: None)
     assert M.candidates(["NSF"]) == {"NSF": []} and M.failed == 1
     assert "NSF" not in M.data["__candidates_v2__"]
+
+
+def test_sentences_keep_numbers_and_initials():
+    s = FU.sentences("Supported by NIH grant No. R01 AI123 to J. A. Smith et al. and the NSF. We thank Dr. B. Lee.")
+    assert len(s) == 2 and "R01 AI123" in s[0] and "NSF" in s[0]
+
+
+def test_thanked_not_paid():
+    z = "We thank the McGill University and Génome Québec Innovation Centre for technical assistance."
+    assert FU._thanked_not_paid(z, z.index("Centre") + 6)
+    z = "We thank the Ouranos Consortium for funding this work."
+    assert not FU._thanked_not_paid(z, z.index("Consortium") + 10)
+    z = "This study was supported by the Wellcome Trust for the field work."
+    assert not FU._thanked_not_paid(z, z.index("Trust") + 5)
+
+
+def test_status_no_external_but_support():
+    st = FU.status({"A": "Funding: This research received no external funding. The APC was funded by the University of X.",
+                    "B": "Funding: This research received no specific external funding.",
+                    "C": "No external funding. M.K. was supported by a PhD scholarship from the University of Y."})
+    assert st["A"] == "no_external_but_support" and st["B"] == "declared_unfunded"
+    assert st["C"] == "no_external_but_support"
