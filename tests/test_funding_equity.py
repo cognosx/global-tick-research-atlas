@@ -111,3 +111,36 @@ def test_statement_negations():
                            "W2": "The sampling of ectoparasites does not require formal ethical approval.",
                            "W3": "No collection permits were required for this study."}).set_index("oa_id")
     assert not f.ethics_approval.any() and not f.collection_permit.any()
+
+
+def test_shared_names_follow_author_countries(tmp_path):
+    meta = {"FPK": {"name": "Higher Education Commission, Pakistan", "country": "PK", "alt": ["HEC"], "crossref": ""},
+            "FMU": {"name": "Higher Education Commission Mauritius", "country": "MU",
+                    "alt": ["Higher Education Commission", "HEC"], "crossref": ""},
+            "FZA": {"name": "National Research Foundation", "country": "ZA", "alt": ["NRF"], "crossref": ""},
+            "FKR": {"name": "National Research Foundation of Korea", "country": "KR", "alt": ["NRF"], "crossref": ""}}
+    p = tmp_path / "m.json"
+    p.write_text(json.dumps(meta))
+    M = FU.FunderMeta(p)
+    D = FU.Dictionary(M.data)
+    texts = {"W1": "This work was supported by the HEC under grant 20-1234.", "W2": "Funded by the NRF (grant 98765).",
+             "W3": "Funded by the NRF (grant 98765)."}
+    t = FU.from_text(texts, D, {"W1": {"PK"}, "W2": {"ZA"}, "W3": {"KR", "ZA"}})
+    got = dict(zip(t.oa_id, t.funder_id))
+    assert got == {"W1": "FPK", "W2": "FZA", "W3": ""}               # W3: both countries -> left ambiguous
+    oa = pd.DataFrame({"oa_id": ["W1"], "funder_id": ["FMU"], "funder_name": ["Higher Education Commission Mauritius"],
+                       "award": [""], "source": ["openalex"]})
+    r = FU.recheck_openalex(oa, M, {"W1": {"PK"}})
+    assert r.funder_id.tolist() == ["FPK"] and r.reassigned.tolist() == ["FMU"]
+
+
+def test_search_uses_countries(tmp_path):
+    def fetch(url):
+        return {"results": [{"id": "FKR", "display_name": "National Research Foundation of Korea", "country_code": "KR",
+                             "alternate_titles": ["National Research Foundation", "NRF"], "ids": {}},
+                            {"id": "FZA", "display_name": "National Research Foundation", "country_code": "ZA",
+                             "alternate_titles": ["NRF"], "ids": {}}]}
+    p = tmp_path / "m.json"
+    M = FU.FunderMeta(p, fetch)
+    assert M.search(["National Research Foundation"], {"KR"}) == {"National Research Foundation": "FKR"}
+    assert M.search(["National Research Foundation"], set()) == {"National Research Foundation": ""}

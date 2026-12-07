@@ -138,8 +138,10 @@ display(one.groupby("income")[["local_any", "local_first", "local_last"]].mean()
 print("by continent and decade (single-continent studies):")
 S2 = Q.summary(EQ[~EQ.study_continent.str.contains(r"\|")], ["study_continent", "decade"]); S2.to_csv(OUT / "equity_by_continent_decade.csv")
 display(S2[["papers", "local_any", "local_first", "local_last", "parachute"]].unstack(0).round(2).tail(4))
+print(f"papers on dependent territories (New Caledonia, Réunion, Puerto Rico ...; often coded as the sovereign state, "
+      f"left out of the ranking): {EQ.territory.sum():,}")
 print("countries studied most often without a local author (single-country studies, all authors known):")
-display(one.groupby("country").agg(papers=("oa_id", "size"), local_share=("local_any", "mean")).query("papers >= 20")
+display(one[~one.territory].groupby("country").agg(papers=("oa_id", "size"), local_share=("local_any", "mean")).query("papers >= 20")
         .sort_values("local_share").head(20).round(3))
 
 # %%
@@ -152,7 +154,12 @@ F_TXT_SRC = FU.funding_text_from_store(PARSED / "sections.parquet", IDS)
 META = FU.FunderMeta(OUT / "funders_meta.json", fetch)
 META.lookup(F_OA.funder_id.unique())                                    # names, alternate names, countries
 DIC = FU.Dictionary(META.data, F_OA.groupby("funder_id").oa_id.nunique().to_dict())
-F_TXT = FU.resolve_names(FU.from_text(F_TXT_SRC, DIC), META)           # OpenAlex funder search for names as written
+C2 = Q.iso2_by_paper(A)                                               # author countries: choose between funders sharing a name
+F_TXT = FU.resolve_names(FU.from_text(F_TXT_SRC, DIC, C2), META, C2)  # OpenAlex funder search for names as written
+F_OA = FU.recheck_openalex(F_OA, META, C2)                            # OpenAlex links to the wrong "HEC", "MRC" ...
+print(f"OpenAlex rows moved to a funder of the authors' country: {F_OA.reassigned.ne('').sum():,}")
+display(F_OA[F_OA.reassigned.ne("")].assign(old=lambda d: d.reassigned.map(lambda f: META.data.get(f, {}).get("name", "")))
+        .groupby(["old", "funder_name"]).oa_id.nunique().sort_values(ascending=False).head(10))
 STAT = FU.status(F_TXT_SRC)
 FR = FU.combine(F_OA, F_JATS, F_TXT, meta=META)
 FR.to_parquet(OUT / "funding_rows.parquet", index=False)
@@ -180,15 +187,16 @@ S3 = k.groupby("study_income").agg(papers=("oa_id", "size"), domestic_funder=("d
 print("papers with a funder of known country, by income group of the study country:"); display(S3)
 print("foreign-only funding vs a local author (all income groups):")
 display(pd.crosstab(k.foreign_funded_only, k.local_any, normalize="index").round(3))
-FL9 = FR[FR.funder_country.ne("")].merge(SC, on="oa_id")
+NAMED = FR[FR.funder_name.ne("") & ~FR.funder_name.str.lower().isin(["unknown", "none"])]
+FL9 = NAMED[NAMED.funder_country.ne("")].merge(SC, on="oa_id")
 FL9 = FL9.assign(study=FL9.study_countries.str.split("|")).explode("study")
 FLOWS = FL9.groupby(["funder_country", "study"]).oa_id.nunique().rename("papers").reset_index().sort_values("papers", ascending=False)
 FLOWS["funder_country"] = FLOWS.funder_country.map(Q.to_iso3)
 FLOWS["foreign"] = FLOWS.funder_country.ne(FLOWS.study)
 FLOWS.to_csv(OUT / "funding_flows.csv", index=False)
 print("largest foreign flows (funder country -> study country, papers):"); display(FLOWS[FLOWS.foreign].head(20))
-TOP = FR.merge(EQ[["oa_id", "study_continent"]], on="oa_id")
-TOP = TOP[~TOP.study_continent.str.contains(r"\|") & TOP.study_continent.ne("")]
+TOP = NAMED.merge(EQ[["oa_id", "study_continent"]], on="oa_id")
+TOP = TOP[~TOP.study_continent.str.contains(r"\|") & ~TOP.study_continent.isin(["", "Antarctica"])]
 print("top funders by continent of the study:")
 display(TOP.groupby(["study_continent", "funder_name"]).oa_id.nunique().rename("papers").reset_index()
         .sort_values(["study_continent", "papers"], ascending=[True, False]).groupby("study_continent").head(5))
@@ -199,7 +207,7 @@ display(TOP.groupby(["study_continent", "funder_name"]).oa_id.nunique().rename("
 path = OUT / "equity_funding_review.xlsx"
 pool = X9[X9.oa_id.isin(FL.oa_id)]
 smp = pool.sample(min(40, len(pool)), random_state=17).oa_id
-au = A.groupby("oa_id").apply(lambda g: " | ".join(f"{p}:{n} [{c}]" for p, n, c in zip(g.author_position, g.author_name, g.iso3)))
+au = {w: " | ".join(f"{p}:{n} [{c}]" for p, n, c in zip(g.author_position, g.author_name, g.iso3)) for w, g in A.groupby("oa_id")}
 REV = (EQ[EQ.oa_id.isin(smp)][["oa_id", "study_countries", "study_source", "local_any", "local_first", "local_last",
                                 "parachute", "hic_lead_lmic", "research_abroad", "outsourced_abroad"]]
        .merge(FP[["oa_id", "funders", "funder_countries", "statement"]], on="oa_id", how="left")

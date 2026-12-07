@@ -108,6 +108,19 @@ def authors(auth: pd.DataFrame) -> pd.DataFrame:
     return a
 
 
+def iso2_by_paper(a: pd.DataFrame) -> dict:
+    """{oa_id: set of ISO2 author countries} (funder countries are ISO2)."""
+    import pycountry
+    m = {}
+    for c in {x for v in a.iso3 for x in G.S(v).split("|") if x}:
+        r = pycountry.countries.get(alpha_3=c)
+        m[c] = r.alpha_2 if r else ""
+    out = {}
+    for w, v in zip(a.oa_id, a.iso3):
+        out.setdefault(w, set()).update(m.get(x, "") for x in G.S(v).split("|") if x)
+    return {w: s - {""} for w, s in out.items()}
+
+
 def paper_authors(a: pd.DataFrame) -> pd.DataFrame:
     """One row per paper: n_authors, n_with_country, author / first / last / corresponding countries (ISO3, '|')."""
     a = a.sort_values(["oa_id", "author_order"])
@@ -145,6 +158,16 @@ def study_countries(abstract_places: pd.DataFrame | None = None, field: pd.DataF
     return pd.DataFrame(rows, columns=["oa_id", "study_countries", "study_source"])
 
 
+# dependent territories: their institutions are often given the country of the sovereign state in OpenAlex, so
+# "no local author" can mean "author coded as France / USA". Flagged, and left out of country rankings.
+TERRITORIES = {"NCL": "FRA", "PYF": "FRA", "REU": "FRA", "GUF": "FRA", "GLP": "FRA", "MTQ": "FRA", "MYT": "FRA",
+               "SPM": "FRA", "WLF": "FRA", "BLM": "FRA", "MAF": "FRA", "PRI": "USA", "GUM": "USA", "VIR": "USA",
+               "ASM": "USA", "MNP": "USA", "GRL": "DNK", "FRO": "DNK", "BMU": "GBR", "CYM": "GBR", "FLK": "GBR",
+               "GIB": "GBR", "MSR": "GBR", "TCA": "GBR", "VGB": "GBR", "SHN": "GBR", "AIA": "GBR", "IMN": "GBR",
+               "JEY": "GBR", "GGY": "GBR", "ABW": "NLD", "CUW": "NLD", "SXM": "NLD", "BES": "NLD", "HKG": "CHN",
+               "MAC": "CHN", "NFK": "AUS", "CXR": "AUS", "CCK": "AUS", "COK": "NZL", "NIU": "NZL", "TKL": "NZL",
+               "SJM": "NOR", "ALA": "FIN", "ATA": ""}
+
 _RANK = {"low": 0, "lower_middle": 1, "upper_middle": 2, "high": 3}
 
 
@@ -177,7 +200,7 @@ def per_paper(pa: pd.DataFrame, sc: pd.DataFrame, lab: pd.DataFrame | None = Non
         lead_inc = {income.get(c, "") for c in lead}
         out.append({
             "oa_id": r.oa_id, "study_countries": r.study_countries, "study_source": r.study_source,
-            "n_study_countries": len(S), "n_authors": r.n_authors, "n_with_country": r.n_with_country,
+            "n_study_countries": len(S), "territory": bool(S & set(TERRITORIES)), "n_authors": r.n_authors, "n_with_country": r.n_with_country,
             "author_countries": r.author_countries,
             "local_any": any(loc), "local_first": bool(first & S), "local_last": bool(last & S) if last else None,
             "local_corresponding": bool(corr & S) if corr else None,
@@ -196,7 +219,7 @@ def per_paper(pa: pd.DataFrame, sc: pd.DataFrame, lab: pd.DataFrame | None = Non
     if flags is not None and len(flags) and len(t):
         t = t.merge(flags, on="oa_id", how="left")
         if "local_thanked" in t:
-            t["local_thanked_not_author"] = t.local_thanked.fillna(False).astype(bool) & t.local_any.eq(False)
+            t["local_thanked_not_author"] = t.local_thanked.astype("boolean").fillna(False).astype(bool) & t.local_any.eq(False)
     return t
 
 
@@ -209,7 +232,7 @@ def per_country(pa: pd.DataFrame, sc: pd.DataFrame, income: dict | None = None) 
         first = set(r.first_countries.split("|")) - {""}
         last = set(r.last_countries.split("|")) - {""}
         for c in [x for x in r.study_countries.split("|") if x]:
-            rows.append({"oa_id": r.oa_id, "country": c, "income": income.get(c, ""),
+            rows.append({"oa_id": r.oa_id, "country": c, "income": income.get(c, ""), "territory": c in TERRITORIES,
                          "n_study_countries": len(r.study_countries.split("|")),
                          "local_any": any(c in s for s in r.author_sets), "local_first": c in first,
                          "local_last": c in last if last else None,

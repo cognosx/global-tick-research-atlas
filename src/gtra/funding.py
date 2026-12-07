@@ -155,31 +155,47 @@ class FunderMeta:  # noqa: D101
             self._save()
         return {n: self.crossref.get(G.S(n), "") for n in numbers}
 
-    def search(self, names) -> dict:
-        """{name as written: OpenAlex funder id or ""}: OpenAlex funder search, accepted only when the name or an
-        alternate name of the top hits matches (token-set similarity >= 90, or the acronym exactly). Cached."""
-        from rapidfuzz import fuzz
-        self.data.setdefault("__search__", {})
-        cache = self.data["__search__"]
+    def candidates(self, names) -> dict:
+        """{name as written: [candidate funder ids]}: OpenAlex funder search (5 hits), cached; the records are
+        added to the metadata."""
+        self.data.setdefault("__candidates__", {})
+        cache = self.data["__candidates__"]
         todo = sorted({G.S(n).strip() for n in names if G.S(n).strip()} - set(cache))
         sel = "id,display_name,country_code,alternate_titles,ids"
         for n in todo if self.fetch else []:
-            q = re.sub(r"\s*\([^)]*\)", "", n).strip()
-            acr = re.search(r"\(([A-Z][A-Za-z\-]{1,12})\)", n)
-            js = self.fetch(f"{self.API}?search={_quote(q)}&per-page=5&select={sel}&mailto={self.mailto}")
-            best = ""
+            q = re.sub(r"\s*\([^)]*\)", "", n).strip() or n
+            js = self.fetch(f"{self.API}?search={_quote(q)}&per-page=8&select={sel}&mailto={self.mailto}")
+            ids = []
             for r in (js or {}).get("results", []):
                 k, v = self._rec(r)
-                cand = [v["name"]] + v["alt"]
-                if any(fuzz.token_set_ratio(q.lower(), c.lower()) >= 90 and abs(len(q) - len(c)) <= 25 for c in cand) or (
-                        acr and acr.group(1) in v["alt"]):
-                    self.data[k] = v
-                    best = k
-                    break
-            cache[n] = best
+                self.data.setdefault(k, v)
+                ids.append(k)
+            cache[n] = ids
         if todo and self.fetch:
             self._save()
-        return {n: cache.get(G.S(n).strip(), "") for n in names}
+        return {n: cache.get(G.S(n).strip(), []) for n in names}
+
+    def search(self, names, countries=None) -> dict:
+        """{name as written: OpenAlex funder id or ""}. A hit is accepted when its name or an alternate name agrees
+        with the written name (token-sort similarity >= 88, or the acronym in brackets / the whole name equals an
+        alternate name); when several agree, the one based in the given countries (ISO2) wins; else "" (ambiguous:
+        "National Research Foundation" without a South African or Korean author)."""
+        from rapidfuzz import fuzz
+        countries = set(countries or ())
+        out = {}
+        for n, ids in self.candidates(names).items():
+            q = re.sub(r"\s*\([^)]*\)", "", n).strip().lower()
+            acr = re.search(r"\(([A-Z][A-Za-z\-]{1,12})\)", n)
+            ok = []
+            for k in ids:
+                v = self.data.get(k, {})
+                cand = [v.get("name", "")] + list(v.get("alt") or [])
+                if any(fuzz.token_sort_ratio(q, G.S(c).lower()) >= 88 for c in cand) or (
+                        acr and acr.group(1) in v.get("alt", [])) or n in v.get("alt", []):
+                    ok.append(k)
+            local = [k for k in ok if self.data.get(k, {}).get("country") in countries]
+            out[n] = ok[0] if len(ok) == 1 else local[0] if len(local) == 1 else ""
+        return out
 
 
 def _quote(x: str) -> str:
@@ -187,14 +203,49 @@ def _quote(x: str) -> str:
     return quote(x)
 
 
-def resolve_names(rows: pd.DataFrame, meta: FunderMeta) -> pd.DataFrame:
-    """Funders found by pattern in the text (funder_id empty, name as written) -> OpenAlex funder id when the
-    funder search agrees (FunderMeta.search)."""
+def resolve_names(rows: pd.DataFrame, meta: FunderMeta, countries: dict | None = None) -> pd.DataFrame:
+    """Funders written in the text but not identified (funder_id empty) -> OpenAlex funder id when the funder
+    search agrees, using the paper's author countries (ISO2) for names shared by several funders."""
     t = rows.copy()
+    countries = countries or {}
     todo = t.funder_id.eq("") & t.funder_name.ne("")
     if todo.any():
-        m = meta.search(t.loc[todo, "funder_name"].unique())
-        t.loc[todo, "funder_id"] = t.loc[todo, "funder_name"].map(m).fillna("")
+        meta.candidates(t.loc[todo, "funder_name"].unique())
+        t.loc[todo, "funder_id"] = [meta.search([n], countries.get(w, set())).get(n, "")
+                                    for w, n in zip(t.loc[todo, "oa_id"], t.loc[todo, "funder_name"])]
+    return t
+
+
+def recheck_openalex(rows: pd.DataFrame, meta: FunderMeta, countries: dict) -> pd.DataFrame:
+    """OpenAlex sometimes links a funder to the wrong one of several funders that share a name or acronym (the
+    Pakistani "HEC" linked to the Higher Education Commission of Mauritius). A row is moved to the other funder
+    when: its funder is based outside every author country, and a funder of the metadata with the same name or an
+    alternate name in common is based in an author country. Moved rows keep source 'openalex' and get
+    'reassigned' = the old funder id."""
+    t = rows.copy()
+    t["reassigned"] = ""
+    away = {f for w, f in zip(t.oa_id, t.funder_id) if countries.get(w)
+            and meta.data.get(f, {}).get("country") and meta.data[f]["country"] not in countries[w]}
+    if meta.fetch and away:                      # ask OpenAlex which other funders share their names (cached)
+        meta.candidates(sorted({n for f in away for n in [meta.data[f]["name"]] + list(meta.data[f].get("alt") or [])
+                                if G.S(n).strip()}))
+    data = {k: v for k, v in meta.data.items() if k.startswith("F") and isinstance(v, dict)}
+    keys = {}
+    for k, v in data.items():
+        for n in [v.get("name", "")] + list(v.get("alt") or []):
+            if G.S(n).strip():
+                keys.setdefault(G.S(n).strip().lower(), set()).add(k)
+    for i, (w, f) in enumerate(zip(t.oa_id, t.funder_id)):
+        v = data.get(f)
+        here = countries.get(w, set())
+        if not v or not here or not v.get("country") or v["country"] in here:
+            continue
+        others = set().union(*[keys.get(G.S(n).strip().lower(), set()) for n in [v["name"]] + v.get("alt", [])]) - {f}
+        local = [o for o in others if data[o].get("country") in here]
+        if len(local) == 1:
+            t.iat[i, t.columns.get_loc("reassigned")] = f
+            t.iat[i, t.columns.get_loc("funder_id")] = local[0]
+            t.iat[i, t.columns.get_loc("funder_name")] = data[local[0]].get("name", "")
     return t
 
 
@@ -215,6 +266,7 @@ class Dictionary:
         London branch), the more frequent one wins."""
         names, acr = {}, {}
         priority = priority or {}
+        self.meta = meta
         for fid, v in sorted(((k, v) for k, v in meta.items() if k.startswith("F") and isinstance(v, dict)),
                              key=lambda kv: -priority.get(kv[0], 0)):
             for n in [v.get("name", "")] + list(v.get("alt") or []):
@@ -223,18 +275,27 @@ class Dictionary:
                     continue
                 if re.fullmatch(r"[A-Z][A-Za-z0-9&\-]{1,9}", n) and sum(ch.isupper() for ch in n) >= 2:
                     if n not in _ACR_STOP and len(n) >= 3:
-                        acr.setdefault(n, fid)
+                        acr.setdefault(n, [])
+                        if fid not in acr[n]:
+                            acr[n].append(fid)
                 elif len(n) >= 8 and not set(n.lower().split()) <= _STOP:
-                    names.setdefault(n.lower(), fid)
+                    names.setdefault(n.lower(), [])
+                    if fid not in names[n.lower()]:
+                        names[n.lower()].append(fid)
         self.names, self.acronyms = names, acr
+        shared = set()                         # names / acronyms that are generic: the same words name another funder
+        for k, fids in list(names.items()) + list(acr.items()):
+            if len(fids) > 1:
+                shared.update(fids)
+        _SHARED.update({f: True for f in shared})
         parts = sorted(names, key=len, reverse=True)
         self._name_rx = [re.compile(r"\b" + "|".join(re.escape(p) for p in parts[i:i + 400]) + r"\b", re.I)
                          for i in range(0, len(parts), 400)] if parts else []
         self._acr_rx = re.compile(r"(?<![\w-])(" + "|".join(re.escape(a) for a in sorted(acr, key=len, reverse=True))
                                   + r")(?![\w-])") if acr else None
 
-    def find(self, text: str) -> list[tuple[int, int, str]]:
-        """(start, end, funder_id), longest match first, no overlaps."""
+    def find(self, text: str) -> list[tuple[int, int, list]]:
+        """(start, end, candidate funder ids, most frequent first), longest match first, no overlaps."""
         hits = []
         for rx in self._name_rx:
             hits += [(m.start(), m.end(), self.names[m.group(0).lower()]) for m in rx.finditer(text)
@@ -273,7 +334,7 @@ def status(texts: dict) -> dict:
     return out
 
 
-_LINK = r"(?:of|for|and|the|de|da|do|du|des|del|la|le|für|y|e|et|on|in|&)"
+_LINK = r"(?:of|for|and|the|de|da|do|dos|das|du|des|del|la|le|à|a|al|für|und|y|e|et|em|on|in|&)"
 _NAMED = re.compile(r"(?:funded|supported|financed|sponsored|granted)\s+(?:in part\s+|partly\s+|partially\s+)?"
                     r"(?:by|from)\s+(?:a\s+grant\s+from\s+|grants?\s+from\s+)?(?:the\s+)?"
                     r"([A-Z][\w’'\-]+(?:\s+(?:" + _LINK + r"\s+)*[A-Z][\w’'\-]+){0,9}(?:\s*\([A-Z][A-Za-z\-]{1,12}\))?)")
@@ -284,17 +345,38 @@ _BAD_NAME = re.compile(r"(?i)^(?:the\s+)?(?:dr|prof|professor|mr|mrs|ms|umr|cnrs
                        r"[A-Z]{1,3})\b(?:\s+(?:number|no|nos|n°))?\.?$|^(?:the\s+)?(?:dr|prof)\b")
 
 
-def from_text(texts: dict, dictionary: Dictionary) -> pd.DataFrame:
+def _pick(cands: list, here: set, meta: dict, written: str = "") -> str:
+    """One funder among the candidates of a name / acronym: the only one, else the one based in a country of the
+    paper's authors; "" when ambiguous (the name as written then goes to resolve_names, which searches OpenAlex
+    with the authors' countries). A single candidate based outside the authors' countries is kept only when the
+    text gives its full official name: an acronym or a short name ("HEC", "Higher Education Commission", "MRC")
+    may belong to another country's funder."""
+    if len(cands) == 1:
+        m = meta.get(cands[0], {})
+        c = m.get("country", "")
+        full = G.S(written).lower() == G.S(m.get("name")).lower()
+        return cands[0] if not here or not c or c in here or (full and not _SHARED.get(cands[0])) else ""
+    local = [f for f in cands if meta.get(f, {}).get("country", "") in here]
+    return local[0] if len(local) == 1 else ""
+
+
+_SHARED: dict = {}
+
+
+def from_text(texts: dict, dictionary: Dictionary, countries: dict | None = None) -> pd.DataFrame:
     """Funders named in the funding / acknowledgement text, with the grant numbers that follow them in the same
     sentence (before the next funder). Funders not in the dictionary are kept as written ('funded by the X
     Agency'), funder_id empty, for resolve_names(); grant numbers in a funding sentence with no funder are kept
-    with an empty funder."""
+    with an empty funder. countries: {oa_id: set of ISO2 author countries}, to choose between funders that share a
+    name or acronym ("HEC", "National Research Foundation", "MRC")."""
     rows = []
+    countries = countries or {}
     for w, t in texts.items():
+        here = countries.get(w, set())
         for sent in re.split(r"(?<=[.;])\s+(?=[A-Z(])", G.S(t)):
             if not FUNDED.search(sent):
                 continue
-            hits = dictionary.find(sent)
+            hits = [(a, b, _pick(c, here, dictionary.meta, sent[a:b])) for a, b, c in dictionary.find(sent)]
             for m in _NAMED.finditer(sent):
                 if _BAD_NAME.match(m.group(1)) or len(m.group(1)) < 4:
                     continue

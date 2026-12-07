@@ -846,3 +846,19 @@ Pilot (200 papers, OpenAlex API): funders found for 62% of papers (OpenAlex 59%,
 numbers); 15% of authors have no OpenAlex country, half of them recovered from the affiliation string; local author
 87%, parachute 7%; lower-middle-income study countries: local author 70%, 71% of funded papers funded only from
 abroad (small numbers).
+
+## 2026-12-06 · Notebook 17 first run: audit and fixes
+Run on 33,259 included papers: 182,273 authors (country: OpenAlex 80.2%, affiliation text 4.7%, none 15.1%);
+study countries for 20,015 papers (abstract layer; full-text Methods only for the 189 pilot papers until the full
+run); funders for 46.2% of papers (OpenAlex 44.4%; the full text adds 1,205 papers alone; 81% of funder rows with a
+country); 388 full texts declare no funding.
+Problems found: (1) funders that share a name or acronym across countries: "HEC" of Pakistani papers counted as
+the Higher Education Commission of Mauritius (49 Pakistani papers "funded from Mauritius"), "MRC", "NRF"; the
+mistake is in OpenAlex's own links and in our acronym matching. Fix: Dictionary keeps every candidate; a candidate
+based outside the authors' countries is used only when the text gives its full official name and the name is not
+shared; names left ambiguous go to an OpenAlex funder search that prefers the authors' countries; OpenAlex rows are
+moved to the funder of the same name in an author country (`recheck_openalex`, column `reassigned`).
+(2) funders written in Portuguese / French were cut at "à" / "dos" ("Fundação de Amparo"): more linking words.
+(3) dependent territories (New Caledonia, Réunion, Puerto Rico ...) look like parachute studies because their
+institutions are often coded as the sovereign state: flagged `territory`, left out of the country ranking.
+(4) empty / "unknown" funder names left out of the top-funder and flow tables.
