@@ -29,3 +29,9 @@ def test_validate_and_public():
 def test_regression_cases_load():
     assert len(RG.load_cases("gaps")) >= 4 and len(RG.records(RG.load_cases("gaps"))) >= 4
     assert {c["id"] for c in RG.load_cases("facts")} >= {"F13", "F14"}
+
+
+def test_should_sentences():
+    s = GP.snippets("T", "", "## Conclusion\nFarmers should be trained on correct acaricide dilution. "
+                    "It should be noted that only adults were sampled.")
+    assert "Farmers should be trained" in s and "should be noted" not in s
