@@ -126,7 +126,7 @@ for k in GP.KINDS:
 #     ethics statements of notebook 17). Each item True / False / not applicable; score = share of applicable items.
 SAMP = pd.read_parquet(OUT_X / "facts_sampling.parquet")
 RULES = pd.read_parquet(OUT_X / "facts_rules.parquet") if (OUT_X / "facts_rules.parquet").exists() else pd.DataFrame()
-coords = set(RULES.oa_id[RULES.coordinates.map(lambda v: v is not None and len(v) > 0)]) if "coordinates" in RULES else set()
+coords = set(RULES.work_id[RULES.n_coordinates.gt(0)]) if "n_coordinates" in RULES else set()   # store ids = oa ids
 LABW = pd.read_parquet(OUT_X / "facts_lab_work.parquet") if (OUT_X / "facts_lab_work.parquet").exists() else pd.DataFrame(columns=["oa_id", "step"])
 SP = pd.read_parquet(SEQ) if SEQ.exists() else pd.DataFrame(columns=["oa_id", "n_own", "n_cited", "n_unclear"])
 sequenced = set(LABW.oa_id[LABW.step.eq("sequencing")]) | set(SP.oa_id[SP.n_own.gt(0)])
