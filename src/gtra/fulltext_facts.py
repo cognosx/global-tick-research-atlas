@@ -1011,12 +1011,15 @@ def checklist(sampling: pd.DataFrame, coords: set | None = None, sequenced: set 
         if not any(k.startswith("rep_") for k in r) or pd.isna(r.get("rep_location_precision")):
             continue                                       # a v5 answer: no checklist
         meth = G.S(r.get("collection_methods"))
-        animals = bool(r.get("n_hosts_examined")) or bool(r.get("n_people")) or \
-            bool(re.search(r"from_hosts|from_humans", meth))
-        morph = G.S(r.get("identification")) in ("morphology", "morphology_and_molecular")
         n = lambda k: r.get(k) if not (isinstance(r.get(k), float) and pd.isna(r.get(k))) else None
-        it = {"location": r.get("rep_location_precision") in ("coordinates", "locality") or w in coords,
-              "dates": r.get("rep_date_precision") in ("exact_dates", "month_year"),
+        animals = bool(n("n_hosts_examined")) or bool(n("n_people")) or bool(re.search(r"from_hosts|from_humans", meth))
+        # field study: ticks, hosts or people sampled outside a lab (location, dates, specimens apply only then)
+        field = bool(re.search(r"from_hosts|from_humans|flagging|dragging|co2|trap|vegetation|burrow|nest|hand|"
+                               r"walking|questing|environment", meth)) or bool(n("n_hosts_examined")) or bool(n("n_people")) \
+            or (bool(n("n_ticks_collected")) and "lab_colony" not in meth)
+        morph = G.S(r.get("identification")) in ("morphology", "morphology_and_molecular")
+        it = {"location": (r.get("rep_location_precision") in ("coordinates", "locality") or w in coords) if field else None,
+              "dates": r.get("rep_date_precision") in ("exact_dates", "month_year") if field else None,
               "sample_size": any(n(k) for k in ("n_ticks_collected", "n_ticks_tested", "n_hosts_examined", "n_people"))
               or bool(G.S(r.get("counts_as_written"))),
               "sample_size_rationale": bool(r.get("rep_sample_size_rationale")),
@@ -1027,10 +1030,10 @@ def checklist(sampling: pd.DataFrame, coords: set | None = None, sequenced: set 
               "statistics": bool(r.get("rep_statistical_tests")),
               "sequences_shared": (w in shared) if w in sequenced else None,
               "ethics_statement": (w in ethics) if animals else None,
-              "specimens_deposited": bool(G.S(r.get("collections")))}
+              "specimens_deposited": bool(G.S(r.get("collections"))) if field else None}
         app = [v for v in it.values() if v is not None]
-        rows.append({"oa_id": w, **it, "n_items": len(app), "score": round(sum(bool(v) for v in app) / len(app), 3)
+        rows.append({"oa_id": w, "field_study": field, **it, "n_items": len(app), "score": round(sum(bool(v) for v in app) / len(app), 3)
                      if app else None, "negative_results": bool(r.get("rep_negative_results")),
                      "limitations_in_methods": bool(r.get("rep_limitations_in_methods"))})
-    return pd.DataFrame(rows, columns=["oa_id", *CHECKLIST, "n_items", "score", "negative_results",
+    return pd.DataFrame(rows, columns=["oa_id", "field_study", *CHECKLIST, "n_items", "score", "negative_results",
                                        "limitations_in_methods"])

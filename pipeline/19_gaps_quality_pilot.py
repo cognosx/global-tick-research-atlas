@@ -146,7 +146,8 @@ CL.to_parquet(OUT_G / "reporting_checklist.parquet", index=False)
 if CL.empty:
     print("no v6 facts yet: rerun notebook 12 (it asks the facts with the reporting block)")
 else:
-    print(f"papers with a checklist: {len(CL)} | mean score {CL.score.mean():.2f} | items per paper {CL.n_items.mean():.1f}")
+    print(f"papers with a checklist: {len(CL)} | field studies {CL.field_study.sum()} (location, dates, specimens and ethics "
+          f"apply to them) | mean score {CL.score.mean():.2f} | items per paper {CL.n_items.mean():.1f}")
     share = pd.DataFrame({c: [CL[c].dropna().astype(bool).mean(), CL[c].notna().sum()] for c in X.CHECKLIST},
                          index=["met", "applicable"]).T.round(3)
     display(share.sort_values("met"))

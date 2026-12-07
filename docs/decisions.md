@@ -1002,3 +1002,11 @@ went to "other" -> topic tick_biology_molecular; (3) gap vs research recommendat
 needed" vs "should be investigated"): analyses can merge gap + recommendation with audience researchers as
 "research needs"; (4) a country is named in only 51 % of items -> the paper's study countries (notebook 17) are
 added as country_paper / country_any. Regression G05.
+
+## 2026-12-07 (h) · Checklist evaluated on the pilot (facts v6, 200 papers)
+
+First checklist: mean score 0.45. Two errors: (1) the ethics item was applicable to all 200 papers because empty
+host / people counts (NaN) counted as "true"; (2) location, dates and specimens were scored for lab-colony,
+review-like and molecular papers. Now: `field_study` (ticks, hosts or people sampled outside a lab), and location,
+dates, specimens deposited and ethics apply only to field studies (158 of 200). Gaps v3 status works: 39 gaps
+"addressed_here", almost all from the abstract / introduction.

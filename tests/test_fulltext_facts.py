@@ -178,3 +178,12 @@ def test_v6_reporting_and_checklist():
     assert c.n_items == 12 and 0 < c.score < 1
     v5 = X.validate_facts({"sampling": {}})
     assert v5["reporting"] == {} and X.checklist(X.tables({"W2": v5})["sampling"]).empty
+
+
+def test_checklist_lab_study_and_nan_counts():
+    import pandas as pd
+    s = pd.DataFrame([{"oa_id": "W1", "collection_methods": "lab_colony", "n_hosts_examined": float("nan"),
+                       "n_people": float("nan"), "identification": "not_stated", "rep_location_precision": "not_stated",
+                       "rep_date_precision": "not_stated", "rep_statistical_tests": True}])
+    c = X.checklist(s).iloc[0]
+    assert not c.field_study and c.location is None and c.ethics_statement is None and c.specimens_deposited is None
