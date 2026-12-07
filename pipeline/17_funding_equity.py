@@ -23,15 +23,23 @@
 # `research_abroad` = a research lab step in a country where no sampling took place (commercial sequencing is
 # reported apart as `outsourced_abroad`); `foreign_funded_only` = all funders based outside the study countries.
 # 
+# **LLM help (cells 8b-8d; short inputs only: funder names and funding sentences):** funder type, public / private
+# and sector for every funder (rules settle the clear cases: "University", "Ministry", "Ltd", "European Commission");
+# names still unmatched linked by choosing among OpenAlex candidates (never invented); funders and grant numbers from
+# the funding sentences where the rules found none. Every row keeps how it was found (`basis`).
+# **Funder registry** (`funder_registry.parquet` / `.xlsx`): one row per funder with its name, acronyms, alternate
+# names, country, type, sector, OpenAlex / Crossref / ROR ids, homepage, names as written in the papers, papers, grants
+# and years; your corrections in the `review_*` columns are kept from run to run.
+# 
 # **Outputs** (`funding_equity/`): `equity_per_paper.parquet`, `equity_per_country.parquet`,
 # `funding_rows.parquet`, `funding_per_paper.parquet`, `funding_flows.csv` (funder country -> study country),
 # summaries, and `equity_funding_review.xlsx` (40 papers) for your check.
 
 # %%
 # 1 · Setup
-from google.colab import drive
+from google.colab import drive, userdata
 drive.mount('/content/drive')
-!pip -q install pandas pyarrow openpyxl requests rapidfuzz pycountry country_converter
+!pip -q install openai pandas pyarrow openpyxl requests rapidfuzz pycountry country_converter
 import os, sys, json, importlib
 if not os.path.exists('/content/gtra'):
     !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
@@ -41,8 +49,10 @@ sys.path.insert(0, '/content/gtra/src')
 import numpy as np, pandas as pd, requests
 from pathlib import Path
 import gtra.screen_llm as G, gtra.rescreen as R, gtra.dataset as D, gtra.fulltext_facts as X
-import gtra.funding as FU, gtra.equity as Q
-for mod in (G, R, D, X, FU, Q): importlib.reload(mod)
+import gtra.funding as FU, gtra.equity as Q, gtra.funding_llm as FL, gtra.llm_label as LL, gtra.regression as RG
+for mod in (G, R, D, X, FU, Q, FL, LL, RG): importlib.reload(mod)
+from gtra.secrets import load_keys
+KEYS = load_keys()
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 100)
 
 # %%
@@ -56,6 +66,8 @@ SCREEN = PRE / "screening"
 FT     = PRE / "fulltext_full"                                # notebook 13
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 OUT    = PRE / "funding_equity";  OUT.mkdir(parents=True, exist_ok=True)
+LLM_CACHE = PRE / "entities_pilot" / "llm_cache"              # same LLM cache as notebooks 06-16
+G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
 SESSION = requests.Session()
 def fetch(url):
     for _ in range(4):
@@ -173,6 +185,78 @@ print("names found in the text but not matched to an OpenAlex funder (most frequ
 display(F_TXT[F_TXT.funder_id.eq("") & F_TXT.funder_name.ne("")].funder_name.value_counts().head(20))
 
 # %%
+# 8b · LLM help for funding: regression checks (3 prompts, 15 short cases) and what would be sent
+RUN_REGRESSION = False                                     # True once per prompt version (15 small calls)
+REG = pd.concat([RG.run(k, cache_dir=LLM_CACHE, call=RUN_REGRESSION) for k in ("funder_type", "funder_pick", "funding_sentences")])
+REG_OK = len(REG) > 0 and bool(REG.passed.all())
+display(REG[~REG.passed][["case", "why", "check", "got"]])
+# pass 3 first: papers whose funding text says "funded" but where no funder was identified
+have = set(FR[FR.funder_id.ne("")].oa_id)
+SENT_REC = FL.sentence_records(F_TXT_SRC, C2, [w for w, s in STAT.items() if s == "funded" and w not in have])
+# pass 2: names written in the text, not matched (after the OpenAlex search)
+PAIRS, BYKEY = FL.sentence_index(F_TXT, F_TXT_SRC)
+print(f"pass 3 (funding sentences): {len(SENT_REC):,} papers, {SENT_REC.sentences.map(lambda x: sum(map(len, x))).sum() if len(SENT_REC) else 0:,} characters | "
+      f"pass 2 (names to link): {F_TXT.funder_id.eq('').mul(F_TXT.funder_name.ne('')).sum():,} rows | "
+      f"pass 1 (funders to type): about {FR.funder_id.replace('', None).nunique() + FR[FR.funder_id.eq('')].funder_name.nunique():,}")
+
+# %%
+# 8c · LLM runs (set RUN_FUNDER_LLM = True after reading 8b). Order: sentences -> names -> types. Cached; safe to rerun.
+RUN_FUNDER_LLM = False
+LL.WORKERS = 8
+if RUN_FUNDER_LLM:
+    assert REG_OK, "a funder prompt fails its regression checks (cell 8b)"
+    if len(SENT_REC):
+        LL.extract(SENT_REC, FL.SENT_PROMPT, FL.message_sent, FL.validate_sent, FL.SENT_VERSION, cache_dir=LLM_CACHE,
+                   providers=("gpt_6_luna",), batch=10)
+SENT_ANS = {w: FL.validate_sent(o) for w, o in LL.cached_answers(SENT_REC, FL.SENT_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(SENT_REC) else {}
+F_SENT = FU.resolve_names(FL.sentence_rows(SENT_ANS, SENT_REC), META, C2)       # OpenAlex search first
+TEXT_ROWS = pd.concat([F_TXT.assign(written=F_TXT.funder_name), F_SENT], ignore_index=True)
+TODO = TEXT_ROWS[TEXT_ROWS.funder_id.eq("") & TEXT_ROWS.funder_name.ne("")]
+CAND = META.candidates(TODO.funder_name.unique())
+PAIRS.update({(w, n): " ".join(SENT_REC.set_index("oa_id").sentences.get(w, []))[:500]
+              for w, n in zip(F_SENT.oa_id, F_SENT.funder_name)} if len(SENT_REC) else {})
+PICK_REC = FL.pick_records(TODO, CAND, META.data, C2, PAIRS)
+if RUN_FUNDER_LLM and len(PICK_REC):
+    LL.extract(PICK_REC, FL.PICK_PROMPT, FL.message_pick, FL.validate_pick, FL.PICK_VERSION, cache_dir=LLM_CACHE,
+               providers=("gpt_6_luna",), batch=10)
+PICKS = {k: FL.validate_pick(o) for k, o in LL.cached_answers(PICK_REC, FL.PICK_VERSION, LLM_CACHE)["gpt_6_luna"].items()} if len(PICK_REC) else {}
+TEXT_ROWS = FL.apply_picks(TEXT_ROWS, PICKS, PICK_REC, C2)
+TEXT_ROWS["source"] = TEXT_ROWS.source + TEXT_ROWS.basis.fillna("").map(lambda b: f"+{b}" if b in ("llm_pick", "llm_unlinked") else "")
+FR2 = FU.combine(F_OA, F_JATS, TEXT_ROWS.drop(columns=[c for c in ("basis", "written", "llm_country", "llm_type", "evidence_ok") if c in TEXT_ROWS]), meta=META)
+TYPE_REC = FL.type_records(FR2, META.data, BYKEY)
+if RUN_FUNDER_LLM and len(TYPE_REC):
+    LL.extract(TYPE_REC, FL.TYPE_PROMPT, FL.message_type, FL.validate_type, FL.TYPE_VERSION, cache_dir=LLM_CACHE,
+               providers=("gpt_6_luna",), batch=25)
+TYPE_ANS = {k: FL.validate_type(o) for k, o in LL.cached_answers(TYPE_REC, FL.TYPE_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
+print(f"answers: sentences {len(SENT_ANS):,} of {len(SENT_REC):,} | picks {len(PICKS):,} of {len(PICK_REC):,} | "
+      f"types {len(TYPE_ANS):,} of {len(TYPE_REC):,}")
+print("how the text names were linked:", TEXT_ROWS.basis.replace("", "rule / search").value_counts().to_dict())
+
+# %%
+# 8d · Funder registry (one row per funder, your review_* columns kept), funding rows and papers with the LLM help,
+#      funding by funder type
+BEFORE = FP.n_funders.gt(0).mean()
+TYPED = {r["oa_id"]: FL.settle_type(r, TYPE_ANS.get(r["oa_id"])) for r in TYPE_REC.to_dict("records")}
+REG_FILE = FL.registry_reviews(OUT)
+FREG = FL.build_registry(FR2.merge(TEXT_ROWS[["oa_id", "funder_name", "written", "llm_country"]].drop_duplicates(["oa_id", "funder_name"]),
+                                   on=["oa_id", "funder_name"], how="left"), META.data, TYPED, YEARS, REG_FILE)
+FL.save_registry(FREG, OUT)
+FR = FR2.assign(funder_key=FR2.funder_id.where(FR2.funder_id.ne(""), FR2.funder_name.map(FL.key)))
+FR = FR.merge(FREG[["funder_key", "type", "public_private", "sector"]], on="funder_key", how="left")
+FR.to_parquet(OUT / "funding_rows.parquet", index=False)
+STAT2 = {**STAT, **{w: "declared_unfunded" for w, o in SENT_ANS.items() if o.get("unfunded") and not o.get("funders")}}
+FP = FU.per_paper(FR.drop(columns=["type", "public_private", "sector", "funder_key"]), STAT2, sorted(IDS))
+FP = FP.merge(FR.groupby("oa_id").type.agg(lambda s: "; ".join(sorted(set(s.dropna()) - {""}))).rename("funder_types"),
+              on="oa_id", how="left").fillna({"funder_types": ""})
+FP.to_parquet(OUT / "funding_per_paper.parquet", index=False)
+print(f"registry: {len(FREG):,} funders ({FREG.openalex_id.ne('').sum():,} in OpenAlex) -> {OUT / 'funder_registry.xlsx'}")
+print("type basis:", FREG.type_basis.value_counts().to_dict(), "| to review (LLM and rule disagree):", int(FREG.type_basis.eq("llm_vs_rule").sum()))
+display(FREG.head(15)[["name", "acronyms", "country", "type", "public_private", "sector", "type_basis", "n_papers", "first_year", "last_year"]])
+print(f"papers with a funder: before the LLM {BEFORE:.1%} (cell 8) -> now {FP.n_funders.gt(0).mean():.1%}")
+print("funder types (papers):")
+display(FR.groupby("type").oa_id.nunique().sort_values(ascending=False).to_frame("papers"))
+
+# %%
 # 9 · Funding x study place: who pays for research where; foreign-only funding by income group; top funders by continent
 X9 = EQ[["oa_id", "study_countries", "study_income", "study_continent", "decade", "local_any", "parachute"]].merge(
     FP[["oa_id", "n_funders", "funder_countries", "funded", "statement"]], on="oa_id", how="left")
@@ -195,6 +279,11 @@ FLOWS["funder_country"] = FLOWS.funder_country.map(Q.to_iso3)
 FLOWS["foreign"] = FLOWS.funder_country.ne(FLOWS.study)
 FLOWS.to_csv(OUT / "funding_flows.csv", index=False)
 print("largest foreign flows (funder country -> study country, papers):"); display(FLOWS[FLOWS.foreign].head(20))
+if "funder_types" in FP:
+    TY = X9[["oa_id", "study_income"]].merge(FR[["oa_id", "type"]].dropna(), on="oa_id")
+    print("funder types by income group of the study country (share of funded papers with at least one funder of the type):")
+    display(pd.crosstab(TY.study_income, TY.type, values=TY.oa_id, aggfunc="nunique")
+            .div(TY.groupby("study_income").oa_id.nunique(), axis=0).round(3))
 TOP = NAMED.merge(EQ[["oa_id", "study_continent"]], on="oa_id")
 TOP = TOP[~TOP.study_continent.str.contains(r"\|") & ~TOP.study_continent.isin(["", "Antarctica"])]
 print("top funders by continent of the study:")

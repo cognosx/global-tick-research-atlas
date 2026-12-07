@@ -120,11 +120,13 @@ class FunderMeta:  # noqa: D101
         ids = r.get("ids") or {}
         return G.short_id(r.get("id")), {"name": G.S(r.get("display_name")), "country": G.S(r.get("country_code")),
                                          "alt": [G.S(a) for a in r.get("alternate_titles") or []],
-                                         "crossref": G.S(ids.get("crossref"))}
+                                         "crossref": G.S(ids.get("crossref")), "ror": G.short_id(ids.get("ror")),
+                                         "homepage": G.S(r.get("homepage_url")),
+                                         "description": G.S(r.get("description"))[:200]}
 
     def lookup(self, ids) -> dict:
         todo = sorted({G.short_id(i) for i in ids if G.S(i).startswith("F")} - set(self.data))
-        sel = "id,display_name,country_code,alternate_titles,ids"
+        sel = "id,display_name,country_code,alternate_titles,ids,homepage_url,description"
         for i in range(0, len(todo), 50) if self.fetch else []:
             js = self.fetch(f"{self.API}?filter=openalex:{'|'.join(todo[i:i + 50])}&per-page=50&select={sel}"
                             f"&mailto={self.mailto}")
@@ -142,7 +144,7 @@ class FunderMeta:  # noqa: D101
     def by_crossref(self, numbers) -> dict:
         """{crossref number: OpenAlex funder id} (asks OpenAlex for the ones not cached)."""
         todo = sorted({G.S(n) for n in numbers if G.S(n)} - set(self.crossref))
-        sel = "id,display_name,country_code,alternate_titles,ids"
+        sel = "id,display_name,country_code,alternate_titles,ids,homepage_url,description"
         for i in range(0, len(todo), 50) if self.fetch else []:
             js = self.fetch(f"{self.API}?filter=ids.crossref:{'|'.join(todo[i:i + 50])}&per-page=50&select={sel}"
                             f"&mailto={self.mailto}")
@@ -161,7 +163,7 @@ class FunderMeta:  # noqa: D101
         self.data.setdefault("__candidates__", {})
         cache = self.data["__candidates__"]
         todo = sorted({G.S(n).strip() for n in names if G.S(n).strip()} - set(cache))
-        sel = "id,display_name,country_code,alternate_titles,ids"
+        sel = "id,display_name,country_code,alternate_titles,ids,homepage_url,description"
         for n in todo if self.fetch else []:
             q = re.sub(r"\s*\([^)]*\)", "", n).strip() or n
             js = self.fetch(f"{self.API}?search={_quote(q)}&per-page=8&select={sel}&mailto={self.mailto}")

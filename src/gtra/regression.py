@@ -30,12 +30,15 @@ def load_cases(kind: str | None = None, path: Path | str = CASES) -> list[dict]:
 
 
 def _oa_id(c: dict) -> str:
-    h = hashlib.sha1((c["title"] + c["abstract"] + c["text"]).encode()).hexdigest()[:8]
+    body = json.dumps(c["record"], sort_keys=True) if "record" in c else c["title"] + c["abstract"] + c["text"]
+    h = hashlib.sha1(body.encode()).hexdigest()[:8]
     return f"REG-{c['id']}-{h}"                    # a changed snippet gets a new cache key
 
 
 def records(cases: list[dict]) -> pd.DataFrame:
-    return pd.DataFrame([{"oa_id": _oa_id(c), "case": c["id"], "oa_title": c["title"], "abstract": c["abstract"],
+    """One record per case; a case with a "record" (funder passes) gives its fields as they are."""
+    return pd.DataFrame([{"oa_id": _oa_id(c), "case": c["id"], **c["record"]} if "record" in c else
+                         {"oa_id": _oa_id(c), "case": c["id"], "oa_title": c["title"], "abstract": c["abstract"],
                           "kw_author": "", "full_text": c["text"]} for c in cases])
 
 
@@ -170,6 +173,12 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
     elif kind == "claims":
         from . import fulltext_claims as M
         prompt, msg, val, ver, score = M.CLAIMS_PROMPT, M.message_claims, M.validate_claims, version or M.CLAIMS_VERSION, score_facts
+    elif kind in ("funder_type", "funder_pick", "funding_sentences"):
+        from . import funding_llm as M
+        prompt, msg, val, ver = {"funder_type": (M.TYPE_PROMPT, M.message_type, M.validate_type, M.TYPE_VERSION),
+                                 "funder_pick": (M.PICK_PROMPT, M.message_pick, M.validate_pick, M.PICK_VERSION),
+                                 "funding_sentences": (M.SENT_PROMPT, M.message_sent, M.validate_sent, M.SENT_VERSION)}[kind]
+        ver, score = version or ver, score_facts
     else:
         from . import fulltext_occurrence as M
         prompt, msg, val, ver, score = M.OCC_PROMPT, M.message_occ, M.validate_occ, version or M.OCC_VERSION, score_facts
@@ -180,7 +189,7 @@ def run(kind: str, cache_dir=None, provider: str = "gpt_6_luna", version: str | 
         LL.extract(recs, prompt, msg, val, key, cache_dir=cache_dir, providers=(provider,), batch=1, local_cache=local_cache)
     ans = LL.cached_answers(recs, key, cache_dir, provider=provider, local_cache=local_cache)[provider]
     ans = {r.oa_id: ans.get(G.short_id(r.oa_id)) or ans.get(r.oa_id) for r in recs.itertuples()}
-    if kind in ("facts", "occurrence", "claims"):          # cached answers get today's validator rules (no cost)
+    if kind in ("facts", "occurrence", "claims", "funder_type", "funder_pick", "funding_sentences"):          # cached answers get today's validator rules (no cost)
         ans = {k: val(v) for k, v in ans.items() if v}
     if kind == "entities":                       # same clean-up and second look as notebook 11 cell 7 (no cost)
         ans = {k: M.clean(v) for k, v in ans.items() if v}

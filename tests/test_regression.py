@@ -9,13 +9,13 @@ def test_cases_are_well_formed():
     assert len(RG.load_cases("entities")) >= 20 and len(RG.load_cases("facts")) >= 10
     assert len({c["id"] for c in cs}) == len(cs)
     for c in cs:
-        assert c["text"] and c["checks"] and c["why"]
+        assert (c.get("text") or c.get("record")) and c["checks"] and c["why"]
         for ch in c["checks"]:
             if c["kind"] == "entities":
                 assert ch["field"] in F.FIELDS and (ch.get("include") or ch.get("exclude"))
             else:
                 assert "path" in ch or ch.get("in") in ("prevalence", "infestation", "lab_work", "strains", "control",
-                                                        "occurrences", "claims")
+                                                        "occurrences", "claims", "funders")
     r = RG.records(cs)
     assert r.oa_id.is_unique and r.oa_id.str.startswith("REG-").all()
 

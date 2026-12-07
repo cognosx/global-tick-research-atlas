@@ -868,3 +868,18 @@ JSPS, NSTC Taiwan) but a few moves came from shared ACRONYMS only (USDA "ARS" ->
 Research Foundation of Korea" = "National Research Foundation"). The funder search now prefers the first agreeing
 funder of the authors' country and, for generic names ("Ministry of Education", "NSF"), asks again with the
 country name; a leading "the" is dropped.
+
+## 2026-12-06 · LLM help for funding + the funder registry (notebook 17, cells 8b-8d)
+`src/gtra/funding_llm.py`, three short-input prompts with 15 regression cases (FT01-08, FP01-04, FS01-03):
+type (`gtra-funder-type-v1`: research_council, ministry_government, university_institute, foundation_charity,
+industry, international_multilateral, military_defence, ngo_other; public / private; sector), pick among OpenAlex
+candidates (`gtra-funder-pick-v1`: the choice must be a candidate; a candidate based outside the authors'
+countries, when the written name gives no country, stays a suggestion), and funding sentences without an identified
+funder (`gtra-funding-sentences-v1`: quoted evidence and grant numbers must be in the sentences; facilities thanked
+are not funders). Rules on the OFFICIAL name settle clear types (University, Ministry, Ltd / GmbH, European
+Commission, military); when the LLM disagrees the rule's type is kept and the funder is marked llm_vs_rule for
+review (alternate names are not used by the rules: OpenAlex lists routes such as "NIHR (via University of Oxford)").
+Registry `funder_registry.parquet/.xlsx`: one row per funder (OpenAlex id, or a key for names not in OpenAlex),
+name, acronyms, alternate names, country, type, public / private, sector, type basis, Crossref id, ROR, homepage,
+description, names as written in the papers, papers, grants, first / last year, sources; review_type /
+review_country / review_name / review_note are kept from run to run and win over computed values.

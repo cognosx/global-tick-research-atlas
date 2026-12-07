@@ -1214,6 +1214,416 @@
      }
     }
    ]
+  },
+  {
+   "id": "FT01",
+   "kind": "funder_type",
+   "why": "national research council",
+   "record": {
+    "name": "Conselho Nacional de Desenvolvimento Científico e Tecnológico",
+    "alt": [
+     "CNPq"
+    ],
+    "country": "BR",
+    "description": "Brazilian federal research funding agency",
+    "sentences": [],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "research_council"
+    },
+    {
+     "path": "public_private",
+     "equals": "public"
+    }
+   ]
+  },
+  {
+   "id": "FT02",
+   "kind": "funder_type",
+   "why": "a charity, not a council",
+   "record": {
+    "name": "Wellcome Trust",
+    "alt": [
+     "Wellcome"
+    ],
+    "country": "GB",
+    "description": "Biomedical research charity",
+    "sentences": [],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "foundation_charity"
+    },
+    {
+     "path": "public_private",
+     "equals": "private"
+    }
+   ]
+  },
+  {
+   "id": "FT03",
+   "kind": "funder_type",
+   "why": "animal-health company",
+   "record": {
+    "name": "Zoetis",
+    "alt": [],
+    "country": "US",
+    "description": "",
+    "sentences": [
+     "This study was funded by Zoetis."
+    ],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "industry"
+    },
+    {
+     "path": "public_private",
+     "equals": "private"
+    }
+   ]
+  },
+  {
+   "id": "FT04",
+   "kind": "funder_type",
+   "why": "military research command",
+   "record": {
+    "name": "Armed Forces Health Surveillance Division",
+    "alt": [
+     "AFHSD"
+    ],
+    "country": "US",
+    "description": "",
+    "sentences": [
+     "Funded by the Armed Forces Health Surveillance Division, Global Emerging Infections Surveillance (GEIS) Branch."
+    ],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "military_defence"
+    }
+   ]
+  },
+  {
+   "id": "FT05",
+   "kind": "funder_type",
+   "why": "multilateral",
+   "record": {
+    "name": "European Commission",
+    "alt": [
+     "EC"
+    ],
+    "country": "BE",
+    "description": "Executive of the European Union",
+    "sentences": [],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "international_multilateral"
+    }
+   ]
+  },
+  {
+   "id": "FT06",
+   "kind": "funder_type",
+   "why": "government health authority",
+   "record": {
+    "name": "Centers for Disease Control and Prevention",
+    "alt": [
+     "CDC"
+    ],
+    "country": "US",
+    "description": "",
+    "sentences": [],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "ministry_government"
+    },
+    {
+     "path": "sector",
+     "equals": "health"
+    }
+   ]
+  },
+  {
+   "id": "FT07",
+   "kind": "funder_type",
+   "why": "agricultural research centre of the CGIAR",
+   "record": {
+    "name": "International Livestock Research Institute",
+    "alt": [
+     "ILRI"
+    ],
+    "country": "KE",
+    "description": "CGIAR research centre",
+    "sentences": [],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "international_multilateral"
+    }
+   ]
+  },
+  {
+   "id": "FT08",
+   "kind": "funder_type",
+   "why": "university funding its staff",
+   "record": {
+    "name": "University of Pretoria",
+    "alt": [],
+    "country": "ZA",
+    "description": "",
+    "sentences": [
+     "Funded by the University of Pretoria Research Development Programme."
+    ],
+    "n_papers": 3
+   },
+   "checks": [
+    {
+     "path": "type",
+     "equals": "university_institute"
+    }
+   ]
+  },
+  {
+   "id": "FP01",
+   "kind": "funder_pick",
+   "why": "HEC of a Pakistani paper is Pakistan's",
+   "record": {
+    "name": "Higher Education Commission",
+    "sentence": "This work was supported by the Higher Education Commission (grant 20-1234).",
+    "countries": [
+     "PK"
+    ],
+    "candidates": [
+     {
+      "n": 1,
+      "id": "FMU",
+      "name": "Higher Education Commission Mauritius",
+      "country": "MU",
+      "alt": [
+       "HEC"
+      ]
+     },
+     {
+      "n": 2,
+      "id": "FPK",
+      "name": "Higher Education Commission, Pakistan",
+      "country": "PK",
+      "alt": [
+       "HEC"
+      ]
+     }
+    ]
+   },
+   "checks": [
+    {
+     "path": "choice",
+     "equals": 2
+    }
+   ]
+  },
+  {
+   "id": "FP02",
+   "kind": "funder_pick",
+   "why": "NRF of a Korean paper",
+   "record": {
+    "name": "National Research Foundation",
+    "sentence": "Supported by the Basic Science Research Program through the National Research Foundation funded by the Ministry of Education (NRF-2019R1A2C1).",
+    "countries": [
+     "KR"
+    ],
+    "candidates": [
+     {
+      "n": 1,
+      "id": "FZA",
+      "name": "National Research Foundation",
+      "country": "ZA",
+      "alt": [
+       "NRF"
+      ]
+     },
+     {
+      "n": 2,
+      "id": "FKR",
+      "name": "National Research Foundation of Korea",
+      "country": "KR",
+      "alt": [
+       "NRF"
+      ]
+     }
+    ]
+   },
+   "checks": [
+    {
+     "path": "choice",
+     "equals": 2
+    }
+   ]
+  },
+  {
+   "id": "FP03",
+   "kind": "funder_pick",
+   "why": "no candidate fits: unlinked name with its country",
+   "record": {
+    "name": "Programa Nacional de Becas de Postgrado",
+    "sentence": "M.S. received a scholarship from the Programa Nacional de Becas de Postgrado of CONICYT, Chile.",
+    "countries": [
+     "CL"
+    ],
+    "candidates": [
+     {
+      "n": 1,
+      "id": "FX",
+      "name": "National Scholarship Program",
+      "country": "US",
+      "alt": []
+     }
+    ]
+   },
+   "checks": [
+    {
+     "path": "choice",
+     "equals": 0
+    },
+    {
+     "path": "country",
+     "equals": "CL"
+    }
+   ]
+  },
+  {
+   "id": "FP04",
+   "kind": "funder_pick",
+   "why": "foreign funder named as such",
+   "record": {
+    "name": "National Science Foundation",
+    "sentence": "Funded by the US National Science Foundation (DEB-1234567).",
+    "countries": [
+     "KE"
+    ],
+    "candidates": [
+     {
+      "n": 1,
+      "id": "FUS",
+      "name": "U.S. National Science Foundation",
+      "country": "US",
+      "alt": [
+       "NSF"
+      ]
+     },
+     {
+      "n": 2,
+      "id": "FLK",
+      "name": "National Science Foundation",
+      "country": "LK",
+      "alt": [
+       "NSF"
+      ]
+     }
+    ]
+   },
+   "checks": [
+    {
+     "path": "choice",
+     "equals": 1
+    }
+   ]
+  },
+  {
+   "id": "FS01",
+   "kind": "funding_sentences",
+   "why": "funders and grant numbers, a fellowship, a facility thanked (not a funder)",
+   "record": {
+    "countries": [
+     "BR"
+    ],
+    "sentences": [
+     "This work was supported by FAPESP (grant 2018/02521-1) and CNPq (fellowship 313118/2018-3 to M.B.L.).",
+     "We thank the University of São Paulo for laboratory facilities."
+    ]
+   },
+   "checks": [
+    {
+     "in": "funders",
+     "has": {
+      "name~": "FAPESP"
+     }
+    },
+    {
+     "in": "funders",
+     "has": {
+      "name~": "CNPq"
+     }
+    },
+    {
+     "in": "funders",
+     "none": {
+      "name~": "University of São Paulo"
+     }
+    }
+   ]
+  },
+  {
+   "id": "FS02",
+   "kind": "funding_sentences",
+   "why": "no funding",
+   "record": {
+    "countries": [
+     "NG"
+    ],
+    "sentences": [
+     "This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors."
+    ]
+   },
+   "checks": [
+    {
+     "path": "unfunded",
+     "equals": true
+    },
+    {
+     "path": "funders",
+     "nonempty": false
+    }
+   ]
+  },
+  {
+   "id": "FS03",
+   "kind": "funding_sentences",
+   "why": "Portuguese funding sentence",
+   "record": {
+    "countries": [
+     "BR"
+    ],
+    "sentences": [
+     "Este trabalho foi financiado pela Fundação de Amparo à Pesquisa do Estado de Minas Gerais (FAPEMIG, processo APQ-01234-18)."
+    ]
+   },
+   "checks": [
+    {
+     "in": "funders",
+     "has": {
+      "name~": "Minas Gerais",
+      "country": "BR"
+     }
+    }
+   ]
   }
  ]
 }
