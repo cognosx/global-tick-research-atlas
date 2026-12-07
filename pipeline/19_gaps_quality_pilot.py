@@ -9,10 +9,10 @@
 # 
 # **Design (cheap).** Gaps: a rule-based finder keeps the candidate sentences ("further studies are needed", "little
 # is known", "we recommend", "a limitation"), the LLM reads only those, five papers per call, prompt
-# `gtra-gaps-ft-pilot-v2`. Checklist: the facts prompt of notebook 12 now has a `reporting` block (facts v6); the
+# `gtra-gaps-ft-pilot-v3`. Checklist: the facts prompt of notebook 12 now has a `reporting` block (facts v6); the
 # checklist joins it with the rules (coordinates), notebook 18 (sequences deposited) and notebook 17 (ethics
 # statements). **Run notebook 12 first** (it asks the v6 facts for the 200 papers, cached as before).
-# Regression sets first: 4 gap cases (G01-G04), 2 new facts cases (F13-F14).
+# Regression sets first: 5 gap cases (G01-G05), 2 new facts cases (F13-F14).
 # 
 # **Outputs** (`entities_pilot/gaps_quality_pilot/`): `gaps_private.parquet` (with the sentence), `gaps_public.csv`
 # (the LLM's own short summary, no text from the papers), `reporting_checklist.parquet`, and `gaps_review.xlsx`
@@ -75,7 +75,7 @@ print(f"{len(S)} papers | with discussion / conclusion text: {S.full_text.ne('')
 display(ASK[["oa_id", "oa_title", "snippets"]].head(5))
 
 # %%
-# 4 · Regression checks: gaps (4 cases: gap vs recommendation, audience, own vs cited limitation, boilerplate,
+# 4 · Regression checks: gaps (5 cases: gap vs recommendation, open vs addressed here, audience, own vs cited limitation, boilerplate,
 #     detection limit, farmers) and the two new facts cases (reporting block). Small calls, cached.
 RUN_REGRESSION = False                         # True once per prompt version
 REG = RG.run("gaps", cache_dir=LLM_CACHE, call=RUN_REGRESSION)
@@ -111,13 +111,21 @@ print(f"answers: {len(ANS)} of {len(ASK)} papers asked | papers with at least on
 assert ANS, "No answers yet: run cell 6 with RUN_LLM = True."
 TEXTS = dict(zip(S.oa_id, S.oa_title.fillna("") + "\n" + S.abstract + "\n" + S.full_text))
 T = GP.checks(GP.table(ANS, S), TEXTS)
+EQP = EQF / "equity_per_paper.parquet"                    # notebook 17: study countries, for items without a place
+if EQP.exists():
+    SC = dict(pd.read_parquet(EQP, columns=["oa_id", "study_countries"]).values)
+    T["country_paper"] = T.oa_id.map(SC).fillna("")
+    T["country_any"] = T.country.where(T.country.ne(""), T.country_paper)
 T.to_parquet(OUT_G / "gaps_private.parquet", index=False)
 GP.public(T).to_csv(OUT_G / "gaps_public.csv", index=False)
 print(f"items: {len(T)} from {T.oa_id.nunique()} papers ({T.oa_id.nunique() / len(S):.0%} of the sample) | "
       f"evidence in the text {T.evidence_in_text.mean():.1%} | summary copied from the paper {T.summary_copied.mean():.1%}")
 display(pd.crosstab(T.topic, T.kind, margins=True).sort_values("All", ascending=False))
+print("gaps open after the paper / addressed by it:", T[T.kind.eq("gap")].status.value_counts().to_dict(),
+      "| country named in the item:", f"{T.country.ne('').mean():.0%}",
+      f"| with the paper's study country: {T.country_any.ne('').mean():.0%}" if "country_any" in T else "")
 print("audience of recommendations:", T[T.kind.eq("recommendation")].audience.value_counts().to_dict())
-cols = ["oa_id", "kind", "topic", "audience", "organism", "country", "summary", "section", "evidence"]
+cols = ["oa_id", "kind", "status", "topic", "audience", "organism", "country", "summary", "section", "evidence"]
 for k in GP.KINDS:
     print(f"\n== {k}"); display(T[T.kind.eq(k)][cols].head(8))
 

@@ -25,13 +25,15 @@ from . import screen_llm as G
 from . import fulltext_facts as X
 from . import fulltext_claims as C
 
-GAPS_VERSION = "gtra-gaps-ft-pilot-v2"            # v2: wider "should / must / need to" candidates (2026-12-07)
+GAPS_VERSION = "gtra-gaps-ft-pilot-v3"            # v3: "status" (open / addressed_here), topic tick_biology_molecular
+# v2 (2026-12-07): wider "should / must / need to" candidates
 GAP_SECTIONS = ("discussion", "results_discussion", "conclusion", "limitations", "introduction")
 
 KINDS = ["gap", "recommendation", "limitation"]
 TOPICS = ["surveillance_distribution", "pathogen_detection_diagnostics", "vector_competence_transmission",
           "ecology_climate_environment", "hosts_reservoirs_wildlife", "human_health_clinical",
-          "animal_health_livestock", "control_acaricides_vaccines", "genomics_taxonomy", "awareness_education_policy",
+          "animal_health_livestock", "control_acaricides_vaccines", "genomics_taxonomy", "tick_biology_molecular",
+          "awareness_education_policy",
           "methods_sampling", "other"]
 AUDIENCES = ["researchers", "public_health", "veterinary_services", "policy_makers", "farmers_public", "clinicians",
              "not_stated"]
@@ -123,6 +125,9 @@ when nothing qualifies. Each item:
     recommendation  an action proposed to someone (surveillance, control, awareness, a policy, a practice)
     limitation      a limitation of THIS study (small sample, one season, no molecular confirmation, ...)
 - "topic": one of {TOPICS}.
+- "status" (gaps only; "" for the other kinds): "addressed_here" when the gap is the one THIS paper sets out to fill
+  (typical in the abstract or introduction: "little is known about X; here we ..."), "open" when it is still open
+  after this paper (typical in the discussion or conclusion).
 - "audience": who should act, one of {AUDIENCES} (researchers for research gaps unless the sentence names others).
 - "organism": the tick, pathogen or host concerned AS WRITTEN, or "" (no pronouns: use the name given elsewhere).
 - "place": AS WRITTEN or ""; "country": ISO 3166 alpha-3 of that place, or "".
@@ -130,6 +135,8 @@ when nothing qualifies. Each item:
   CCHFV in Spain"), never a copied phrase.
 - "section": the bracketed section, lower case.
 - "evidence": the sentence shortened to <= 30 words, copied as written.
+Topic tick_biology_molecular = tick physiology, saliva, immunity, genes and proteins of the tick itself; use
+"other" only when no topic fits.
 Rules: only statements about ticks, tick-borne pathogens, their hosts, diseases or control. Not items: generic
 boilerplate ("more studies are always needed" with no subject), statements about other papers' limitations,
 detection limits of an assay. Merge repeats: one item per distinct need. At most 6 items per record, the most
@@ -151,7 +158,9 @@ def validate_gaps(o: dict) -> dict | None:
     for c in X._list(o.get("items")):
         if not isinstance(c, dict) or not G.S(c.get("summary")).strip():
             continue
-        out.append({"kind": X._enum(c.get("kind"), KINDS, "gap"), "topic": X._enum(c.get("topic"), TOPICS, "other"),
+        kind = X._enum(c.get("kind"), KINDS, "gap")
+        st = G.S(c.get("status")).strip().lower()
+        out.append({"kind": kind, "status": (st if st in ("open", "addressed_here") else "open") if kind == "gap" else "", "topic": X._enum(c.get("topic"), TOPICS, "other"),
                     "audience": X._enum(c.get("audience"), AUDIENCES, "not_stated"),
                     "organism": G.S(c.get("organism")).strip(), "place": G.S(c.get("place")).strip(),
                     "country": C._country(c.get("country")),
@@ -161,7 +170,7 @@ def validate_gaps(o: dict) -> dict | None:
     return {"items": out[:8]}
 
 
-COLS = ["oa_id", "n", "kind", "topic", "audience", "organism", "place", "country", "summary", "section", "evidence"]
+COLS = ["oa_id", "n", "kind", "status", "topic", "audience", "organism", "place", "country", "summary", "section", "evidence"]
 
 
 def table(answers: dict, sample: pd.DataFrame | None = None) -> pd.DataFrame:

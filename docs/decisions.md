@@ -991,3 +991,14 @@ NOT in the facts input, so gaps get their own sentence finder + prompt (like the
 recommendation / limitation), topic, audience, organism, place, country, and a summary in the LLM's own words
 (<= 15 words) that is the only text released; a summary copying 8+ words of the paper is dropped from the public file.
 Regression: F13-F14 (reporting), G01-G04 (gaps).
+
+## 2026-12-07 (g) · Gaps pilot evaluated (v2 -> v3)
+
+v2 on the 200-paper pilot: 164 papers with candidate sentences (720 sentences), 415 items from 148 papers; evidence
+found in the text 100 %, summary copying 8+ words 2.4 %. Read 45 items: almost all correct and specific. Issues:
+(1) introduction / abstract gaps are often the gap the paper itself fills ("little is known about X; here we") -
+mixed with gaps still open -> new field `status` (open / addressed_here); (2) tick physiology / saliva / immunity
+went to "other" -> topic tick_biology_molecular; (3) gap vs research recommendation overlap ("further studies are
+needed" vs "should be investigated"): analyses can merge gap + recommendation with audience researchers as
+"research needs"; (4) a country is named in only 51 % of items -> the paper's study countries (notebook 17) are
+added as country_paper / country_any. Regression G05.

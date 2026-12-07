@@ -1794,6 +1794,31 @@
      }
     }
    ]
+  },
+  {
+   "id": "G05",
+   "kind": "gaps",
+   "why": "motivating gap addressed here vs open gap; tick biology topic",
+   "title": "Salivary serpins of Haemaphysalis longicornis",
+   "abstract": "Little is known about the function of serpins in Haemaphysalis longicornis saliva. Here we characterized HlSerpin-a.",
+   "text": "## Discussion\nHow HlSerpin-a reaches the host bloodstream remains unknown and should be investigated.",
+   "checks": [
+    {
+     "in": "items",
+     "has": {
+      "kind": "gap",
+      "status": "addressed_here",
+      "topic": "tick_biology_molecular"
+     }
+    },
+    {
+     "in": "items",
+     "has": {
+      "kind": "gap",
+      "status": "open"
+     }
+    }
+   ]
   }
  ]
 }
