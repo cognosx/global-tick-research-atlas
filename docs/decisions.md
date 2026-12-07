@@ -945,3 +945,19 @@ WHO, World Bank) are neither domestic nor foreign. Notebook 17 cell 9 gives ever
 domestic (a funder from a study country, whatever else), foreign_only, foreign_and_international,
 international_only; written to `funding_origin_by_income{_strict}.csv`. International funders are also left out of
 the country-to-country flows (a European Commission grant is not a Belgian flow).
+
+## 2026-12-07 (d) · Sequences deposited and acaricide resistance map (notebook 18, no LLM)
+
+`gtra/genbank.py`: INSDC nucleotide accessions (1+5, 2+6, 2+8, WGS) plus BioProject / BioSample / SRA ids, read from
+every full-text section except funding / acknowledgements (grant numbers look like accessions), from tables and
+figure captions; only next to a cue (GenBank, accession, deposited, sequence...); ranges expanded (max 2,000).
+Own vs cited by sentence cues, table rows ("this study" vs a reference) and data availability sections; unclear ones
+settled by the NCBI create date (> 3 years before the paper: cited; 2 before to 1 after: own_likely); an own record
+created long before the paper is own_old. NCBI esummary (nuccore) + taxonomy lineages, cached; groups: tick,
+bacteria, virus, protozoa, host, other. Per paper: own / cited counts, groups, GenBank countries vs study countries.
+Check on 78 EuropePMC papers: 99.7 % of nucleotide accessions found in NCBI; 35 papers with accessions; most
+"unclear" ones were settled by date.
+`gtra/resistance.py`: acaricide classes (multilingual names), tick names to binomials, status from resistance
+ratio (RR50 < 1.4 susceptible, 1.4-5 low, 5-25 moderate, > 25 high), efficacy < 95 % for synthetic acaricides
+(reduced_efficacy), mutation named (resistance_allele); other metrics reported, not classified. Country from the
+place (every country named; "Georgia, USA" is not Georgia), else the single study country. Map: country x tick x class.
