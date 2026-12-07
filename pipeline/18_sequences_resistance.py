@@ -109,7 +109,7 @@ display(ROWS.groupby("section").role.value_counts().unstack(fill_value=0))
 # %%
 # 5 · NCBI: nucleotide summaries (own + unclear accessions; cited too if LOOKUP_CITED) and taxonomy lineages, cached
 NC = GB.Ncbi(NCBI_CACHE, ncbi_fetch, api_key=NCBI_KEY)
-want = ROWS[ROWS.kind.eq("nucleotide") & (ROWS.role.ne("cited") | LOOKUP_CITED)].accession
+want = ROWS[ROWS.kind.isin(["nucleotide", "refseq"]) & (ROWS.role.ne("cited") | LOOKUP_CITED)].accession
 t0 = time.time()
 asked = NC.nucleotides(want)
 tax = NC.taxa([v.get("taxid") for v in NC.data["nuc"].values() if v])
@@ -119,12 +119,14 @@ print(f"accessions found in NCBI: {known:,} of {want.nunique():,} ({known / max(
 
 # %%
 # 6 · Own sequences per paper: groups, GenBank country vs study country, years from collection to deposit to paper
-A = GB.settle_roles(GB.annotate(ROWS, NC), YEARS)
+A = GB.settle_roles(GB.annotate(ROWS, NC), YEARS, STUDY)
 A.to_parquet(OUT / "accession_rows.parquet", index=False)
 SP = GB.per_paper(A, STUDY, sorted(n_txt))
 SP["year"] = SP.oa_id.map(YEARS); SP["decade"] = (SP.year // 10 * 10).astype("Int64"); SP["study_income"] = SP.oa_id.map(INC).fillna("")
 SP.to_parquet(OUT / "sequences_per_paper.parquet", index=False)
-print("roles after the NCBI dates:", A.role_final.value_counts().to_dict())
+print("roles after the NCBI dates:", A.role_final.value_counts().to_dict(), "| by kind:", A.kind.value_counts().to_dict())
+print("not in NCBI (own / unclear nucleotide):", int(A[A.kind.eq("nucleotide") & A.in_ncbi.eq(False)].shape[0]),
+      "- mostly accessions released after the lookup (new prefixes) or typos in the paper")
 own = A[A.role_final.isin(["own", "own_likely"]) & A.kind.eq("nucleotide")]
 print(f"own sequences: {len(own):,} in {own.oa_id.nunique():,} papers | in NCBI {own.in_ncbi.mean():.1%} | "
       f"with a country in GenBank {own.genbank_country.ne('').mean():.1%} | with a host {own.host.ne('').mean():.1%} | "
@@ -136,6 +138,9 @@ display(SP.groupby("decade").agg(papers=("oa_id", "size"), deposit=("deposits", 
 display(SP[SP.study_income.ne("")].groupby("study_income").agg(papers=("oa_id", "size"), deposit=("deposits", "mean")).round(3).T)
 print("GenBank country vs study country (papers with own sequences):")
 display(SP[SP.country_check.ne("")].country_check.value_counts(normalize=True).round(3).to_frame("share"))
+MM = SP[SP.country_check.eq("mismatch")].assign(study=lambda d: d.oa_id.map(STUDY))
+MM[["oa_id", "study", "genbank_countries", "n_own", "own_groups"]].to_csv(OUT / "sequences_country_mismatch.csv", index=False)
+print(f"mismatches -> sequences_country_mismatch.csv ({len(MM)} papers; few sequences = usually cited ones read as own)")
 o = own.assign(py=own.oa_id.map(YEARS))
 o["collect_to_deposit"] = o.create_year - o.collection_year; o["deposit_to_paper"] = o.py - o.create_year
 print("years from collection to deposit / deposit to paper (median, per sequence):",

@@ -31,7 +31,7 @@ import pandas as pd
 from . import screen_llm as G
 
 # INSDC nucleotide accessions: 1 letter + 5 digits, 2 letters + 6 or 8 digits, WGS 4-6 letters + 8-10 digits
-_ACC = r"(?:[A-Z]\d{5}|[A-Z]{2}\d{6}|[A-Z]{2}\d{8}|[A-Z]{4}\d{8,10}|[A-Z]{6}\d{9,10})"
+_ACC = r"(?:[A-NR-Z]\d{5}|[A-Z]{2}\d{6}|[A-Z]{2}\d{8}|[A-Z]{4}\d{8,10}|[A-Z]{6}\d{9,10})"
 ACC_RX = re.compile(r"(?<![A-Za-z0-9/_-])(" + _ACC + r")(?:\.\d{1,2})?(?![A-Za-z0-9])")
 RANGE_RX = re.compile(r"(?<![A-Za-z0-9/_-])(" + _ACC + r")(?:\.\d)?\s*(?:[-–—‒]|to|through|until)\s*(" + _ACC +
                       r"|\d{2,10})(?:\.\d)?(?![A-Za-z0-9])")
@@ -48,6 +48,8 @@ OWN = re.compile(r"(?i)(?:\b(?:were|was|have been|has been|are|is|been) (?:depos
                  r"\bsequences? (?:obtained|generated|reported) (?:in|here)\b|\baccession numbers? (?:of|for) the "
                  r"(?:sequences|isolates|samples) (?:obtained|generated|reported))")
 CITED = re.compile(r"(?i)\b(?:retrieved|downloaded|obtained) from (?:the )?(?:gen ?bank|ncbi|ena|ddbj|database)|"
+                   r"\bdeposited (?:\w+ ){0,5}by [A-Z]|\b(?:had |have |has )?previously (?:been )?(?:deposited|published|"
+                   r"reported|described)\b|\b\d+(?:\.\d+)?\s?% (?:nucleotide |sequence )?(?:identity|similarity)\b|"
                    r"\breference (?:sequences?|strains?)\b|\bpreviously (?:published|reported|described|deposited|"
                    r"sequenced)|\b(?:identical|similar|homologous|closest|related) (?:to|with)\b|\bidentity (?:to|with)\b|"
                    r"\bet al\b|\bas outgroups?\b|\boutgroup\b|\bincluded in the (?:phylogenetic )?analys|"
@@ -55,9 +57,21 @@ CITED = re.compile(r"(?i)\b(?:retrieved|downloaded|obtained) from (?:the )?(?:ge
                    r"\b(?:searched|performed|blast\w*|aligned|mapped) against\b|\bavailable (?:at|in|from) the ncbi\b|"
                    r"\b(?:reference )?genome (?:assembly )?\(?PRJ")
 SKIP_SECTIONS = {"funding", "acknowledgements", "conflicts", "author_contrib", "references"}
+_BLAST_TABLE = re.compile(r"(?i)\b(?:blast\w*|% ?identity|identity \(%\)|similarity|closest|best (?:blast )?hit|"
+                          r"query cover|reference (?:sequences?|strains?)|homolog\w*|comparison)\b")
 _REF_ROW = re.compile(r"(?i)\bet al\b|\(\s*(?:19|20)\d\d\s*\)|\[\s*\d+(?:[,–-]\s*\d+)*\s*\]|\b(?:19|20)\d\d[a-z]?\b\s*$")
 _OWN_ROW = re.compile(r"(?i)\b(?:this|present|current) (?:study|work)\b|\bnewly\b|\bthis paper\b")
-_NOT_ACC = re.compile(r"^(?:CC999999|[A-Z]{2}0{6}|ISO\d+|PMC\d+|COI\d+|ITS\d+)$")
+_NOT_ACC = re.compile(r"^(?:CC999999|[A-Z]{2}0{6}|ISO\d+|PMC\d+|COI\d+|ITS\d+|SAM[NED]\w*|BDBM\d+|GI\d+|PRJ\w+)$")
+# RefSeq: curated reference records ("NC_002971", often printed without the underscore): never a paper's own
+# deposit. Nucleotide ones are looked up in NCBI; protein ones (NP_, XP_, WP_, YP_) are only counted.
+REFSEQ_NUC, REFSEQ_PROT = {"NC", "NG", "NM", "NR", "NT", "NW", "NZ", "XM", "XR"}, {"NP", "XP", "WP", "YP"}
+REFSEQ_RX = re.compile(r"(?<![A-Za-z0-9])((?:N[CGMRTWZP]|X[MRP]|WP|YP)_\d{6,9})(?:\.\d{1,2})?(?![A-Za-z0-9])")
+
+
+def _refseq(a: str) -> str | None:
+    """'NC002971' / 'NC_002971' -> 'NC_002971'; None when not a RefSeq accession."""
+    m = re.fullmatch(r"([A-Z]{2})_?(\d{6,9})", a)
+    return f"{m.group(1)}_{m.group(2)}" if m and m.group(1) in REFSEQ_NUC | REFSEQ_PROT else None
 MAX_RANGE = 2000
 
 
@@ -84,6 +98,9 @@ def _expand(a: str, b: str) -> list[str]:
 
 def _role(sent: str, context: str, section: str) -> tuple[str, str]:
     own, cited = OWN.search(sent), CITED.search(sent)
+    if section == "data_availability" and re.search(r"(?i)publicly available datasets? (?:were|was) analy[sz]ed", sent) \
+            and not own:
+        return "cited", "publicly available datasets were analysed"
     if section == "data_availability" and not own and cited and not re.search(r"(?i)retrieved|downloaded|et al|previous", sent):
         cited = None
     if own and not cited:
@@ -116,13 +133,28 @@ def find(text: str, section: str = "") -> list[dict]:
         seen, spans = set(), []
         for m in RANGE_RX.finditer(z):
             spans.append(m.span())
+            if _NOT_ACC.match(m.group(1)) or _refseq(m.group(1)):
+                continue
             for a in _expand(m.group(1), m.group(2)):
                 seen.add(a)
                 out.append({"accession": a, "kind": "nucleotide", "role": role, "section": section, "cue": cue,
                             "range": f"{m.group(1)}-{m.group(2)}"})
+        for m in REFSEQ_RX.finditer(z):
+            a = m.group(1)
+            if a not in seen:
+                seen.add(a)
+                out.append({"accession": a, "kind": "refseq" if a[:2] in REFSEQ_NUC else "refseq_protein",
+                            "role": "cited", "section": section, "cue": "RefSeq", "range": ""})
         for m in ACC_RX.finditer(z):
             a = m.group(1)
             if a in seen or _NOT_ACC.match(a) or any(s <= m.start() < e for s, e in spans):
+                continue
+            r = _refseq(a)
+            if r:
+                if r not in seen:
+                    seen.add(r)
+                    out.append({"accession": r, "kind": "refseq" if r[:2] in REFSEQ_NUC else "refseq_protein",
+                                "role": "cited", "section": section, "cue": "RefSeq", "range": ""})
                 continue
             seen.add(a)
             out.append({"accession": a, "kind": "nucleotide", "role": role, "section": section, "cue": cue, "range": ""})
@@ -139,16 +171,24 @@ def find_in_table(caption: str, tsv: str) -> list[dict]:
     A table without an accession cue in its caption or header is not read."""
     caption, tsv = G.S(caption), G.S(tsv)
     head = tsv.split("\n", 1)[0]
-    if not (CUE.search(caption) or CUE.search(head)):
-        return []
+    if not (CUE.search(caption) or CUE.search(head)) and len(set(ACC_RX.findall(tsv))) < 3:
+        return []                     # no cue: read only a table that lists several accessions
     cap_role = "own" if OWN.search(caption) and not CITED.search(caption) else \
         "cited" if CITED.search(caption) and not OWN.search(caption) else "unclear"
+    if cap_role == "unclear" and _BLAST_TABLE.search(caption + " " + head):
+        cap_role = "cited"                      # BLAST / identity tables list the closest database sequences
     out = []
     for row in tsv.split("\n"):
         accs = []
         for m in RANGE_RX.finditer(row):
             accs += _expand(m.group(1), m.group(2))
-        accs += [m.group(1) for m in ACC_RX.finditer(row) if not _NOT_ACC.match(m.group(1))]
+        accs = [a for a in accs if not _NOT_ACC.match(a) and not _refseq(a)]
+        accs += [m.group(1) for m in ACC_RX.finditer(row) if not _NOT_ACC.match(m.group(1)) and not _refseq(m.group(1))]
+        ref = [_refseq(m.group(1)) for m in ACC_RX.finditer(row) if _refseq(m.group(1))] + \
+              [m.group(1) for m in REFSEQ_RX.finditer(row)]
+        for a in dict.fromkeys(ref):
+            out.append({"accession": a, "kind": "refseq" if a[:2] in REFSEQ_NUC else "refseq_protein", "role": "cited",
+                        "section": "table", "cue": "RefSeq", "range": ""})
         if not accs:
             continue
         role = "own" if _OWN_ROW.search(row) else "cited" if _REF_ROW.search(row) else cap_role
@@ -283,11 +323,18 @@ class Ncbi:
         return len(todo)
 
 
+# INSDC country names that the country table does not know (oceans and seas stay empty)
+_GB_PLACES = {"kosovo": "XKX", "west bank": "PSE", "gaza strip": "PSE", "cape verde": "CPV", "reunion": "REU",
+              "swaziland": "SWZ", "europa island": "ATF", "czech republic": "CZE", "turkey": "TUR",
+              "democratic republic of the congo": "COD", "republic of the congo": "COG", "cote d'ivoire": "CIV",
+              "micronesia, federated states of": "FSM", "viet nam": "VNM", "usa": "USA", "macedonia": "MKD"}
+
+
 def annotate(rows: pd.DataFrame, ncbi: Ncbi) -> pd.DataFrame:
     """+ in_ncbi, organism, group, genbank_country (ISO3 when it can be read), host, collection_year, create_year."""
     from . import equity as Q
     t = rows.copy()
-    nuc = [ncbi.data["nuc"].get(a) if k == "nucleotide" else None for a, k in zip(t.accession, t.kind)]
+    nuc = [ncbi.data["nuc"].get(a) if k in ("nucleotide", "refseq") else None for a, k in zip(t.accession, t.kind)]
     t["in_ncbi"] = [bool(v) if v is not None else None for v in nuc]
     t["organism"] = [G.S((v or {}).get("organism")) for v in nuc]
     t["taxid"] = [G.S((v or {}).get("taxid")) for v in nuc]
@@ -295,8 +342,8 @@ def annotate(rows: pd.DataFrame, ncbi: Ncbi) -> pd.DataFrame:
                   for x, v in zip(t.taxid, nuc)]
     gc = [G.S((v or {}).get("country")) for v in nuc]
     t["genbank_country_text"] = gc
-    t["genbank_country"] = [(Q._names().get(c.split(":")[0].strip().lower()) or Q.to_iso3(c.split(":")[0].strip()) or "")
-                            if c else "" for c in gc]
+    t["genbank_country"] = [(_GB_PLACES.get(c.split(":")[0].strip().lower()) or Q._names().get(c.split(":")[0].strip().lower())
+                             or Q.to_iso3(c.split(":")[0].strip()) or "") if c else "" for c in gc]
     t["host"] = [G.S((v or {}).get("host")) for v in nuc]
     t["collection_year"] = [_year((v or {}).get("collection_date")) for v in nuc]
     t["create_year"] = [_year((v or {}).get("create")) for v in nuc]
@@ -304,10 +351,23 @@ def annotate(rows: pd.DataFrame, ncbi: Ncbi) -> pd.DataFrame:
     return t
 
 
-def settle_roles(rows: pd.DataFrame, pub_year: dict, before: int = 3) -> pd.DataFrame:
-    """An 'unclear' accession whose NCBI record was created more than `before` years before the paper is cited;
-    one created from 2 years before to 1 year after the paper is 'own_likely'. An 'own' record created long
-    before the paper is flagged own_old (often a re-use of the authors' earlier sequences)."""
+def _num(a: str):
+    m = re.fullmatch(r"([A-Z]+)(\d+)", G.S(a))
+    return (m.group(1), int(m.group(2))) if m else (None, None)
+
+
+def settle_roles(rows: pd.DataFrame, pub_year: dict, study_countries: dict | None = None, before: int = 3,
+                 block: int = 200, late: int = 8) -> pd.DataFrame:
+    """Final role, using the NCBI create date:
+      unclear, created > `before` years before the paper                      -> cited
+      unclear, created 2 years before to 1 year after the paper, and either in the same block as an explicit own
+        accession (same prefix, within `block` numbers) or, in a paper without explicit own accessions, with a
+        GenBank country among the study countries (or none)                  -> own_likely; else unclear
+      own, created > `before` years before the paper, in a paper that also has new own sequences
+                                                                              -> own_old (re-used earlier data)
+      own, created long before the paper, and the paper has no new ones: own (published late) up to `late` years,
+        own_old beyond."""
+    study_countries = study_countries or {}
     t = rows.copy()
     py = t.oa_id.map(pub_year)
     cy = pd.to_numeric(t.create_year, errors="coerce")
@@ -315,9 +375,29 @@ def settle_roles(rows: pd.DataFrame, pub_year: dict, before: int = 3) -> pd.Data
     near = cy.notna() & py.notna() & (cy >= py - 2) & (cy <= py + 1)
     t["role_final"] = t.role
     t.loc[t.role.eq("unclear") & old, "role_final"] = "cited"
-    t.loc[t.role.eq("unclear") & near, "role_final"] = "own_likely"
-    t.loc[t.role.eq("own") & old, "role_final"] = "own_old"
-    t.loc[t.role.eq("cited") & near & t.section.eq("table"), "role_final"] = "cited"
+    own_new = t.role.eq("own") & ~old & cy.notna()
+    blocks: dict = {}
+    for w, a in zip(t.oa_id[own_new], t.accession[own_new]):
+        p, n = _num(a)
+        if p:
+            blocks.setdefault((w, p), []).append(n)
+    has_own = set(t.oa_id[t.role.eq("own")])
+    gcol = t["genbank_country"] if "genbank_country" in t else pd.Series("", index=t.index)
+    cand = t.role.eq("unclear") & near
+    # many GenBank countries among the candidates of one paper = a reference compilation (phylogeography tables)
+    n_c = gcol[cand & gcol.ne("")].groupby(t.oa_id[cand & gcol.ne("")]).nunique()
+    for i in t.index[cand]:
+        w = t.at[i, "oa_id"]
+        p, n = _num(t.at[i, "accession"])
+        in_block = p is not None and any(abs(n - x) <= block for x in blocks.get((w, p), []))
+        sc = set(G.S(study_countries.get(w)).split("|")) - {""}
+        gc = G.S(gcol.at[i])
+        if in_block or (w not in has_own and (gc in sc if sc and gc else n_c.get(w, 0) <= 2)):
+            t.at[i, "role_final"] = "own_likely"
+    has_new = set(t.oa_id[own_new | t.role_final.eq("own_likely")])
+    gap = py - cy
+    t.loc[t.role.eq("own") & old & t.oa_id.isin(has_new), "role_final"] = "own_old"
+    t.loc[t.role.eq("own") & old & ~t.oa_id.isin(has_new) & (gap > late), "role_final"] = "own_old"
     return t
 
 

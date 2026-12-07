@@ -74,3 +74,29 @@ def test_resistance():
 def test_georgia_usa():
     assert RS.countries_in("Boehringer Ingelheim Animal Health Inc., Athens, Georgia, USA") == "USA"
     assert RS.countries_in("Tbilisi, Georgia") == "GEO"
+
+
+def test_not_nucleotide_ids_and_refseq():
+    r = GB.find("Reads are in GenBank BioSample SAMN12345678; RefSeq NC_002971 and NC002974; UniProt P01971.", "methods")
+    k = {x["accession"]: x["kind"] for x in r}
+    assert k.get("NC_002971") == "refseq" and k.get("NC_002974") == "refseq"
+    assert "SAMN12345678" not in k or k["SAMN12345678"] == "biosample"
+    assert "P01971" not in k
+
+
+def test_deposited_by_others_and_blast_tables():
+    r = GB.find("The sequence JN211118 deposited by Barta et al. clusters here.", "discussion")
+    assert r[0]["role"] == "cited"
+    tsv = "Strain (accession no.)\tHost\tSimilarity (%)\nMN100001\tRat\t99"
+    assert GB.find_in_table("Novel genogroups based on a BLAST analysis", tsv)[0]["role"] == "cited"
+
+
+def test_settle_blocks_and_late_deposits():
+    rows = pd.DataFrame([
+        {"oa_id": "W1", "accession": "MN100001", "kind": "nucleotide", "role": "own", "section": "methods", "create_year": 2019, "genbank_country": "FRA"},
+        {"oa_id": "W1", "accession": "MN100050", "kind": "nucleotide", "role": "unclear", "section": "table", "create_year": 2019, "genbank_country": "FRA"},
+        {"oa_id": "W1", "accession": "KX900000", "kind": "nucleotide", "role": "unclear", "section": "table", "create_year": 2019, "genbank_country": "CHN"},
+        {"oa_id": "W2", "accession": "JX441089", "kind": "nucleotide", "role": "own", "section": "methods", "create_year": 2012, "genbank_country": ""},
+    ])
+    t = GB.settle_roles(rows, {"W1": 2020, "W2": 2017}, {"W1": "FRA"}).set_index("accession").role_final
+    assert t["MN100050"] == "own_likely" and t["KX900000"] == "unclear" and t["JX441089"] == "own"

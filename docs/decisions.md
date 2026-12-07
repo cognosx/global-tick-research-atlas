@@ -961,3 +961,18 @@ Check on 78 EuropePMC papers: 99.7 % of nucleotide accessions found in NCBI; 35 
 ratio (RR50 < 1.4 susceptible, 1.4-5 low, 5-25 moderate, > 25 high), efficacy < 95 % for synthetic acaricides
 (reduced_efficacy), mutation named (resistance_allele); other metrics reported, not classified. Country from the
 place (every country named; "Georgia, USA" is not Georgia), else the single study country. Map: country x tick x class.
+
+## 2026-12-07 (e) · Sequences: evaluation of the first full run and fixes
+
+First run: 14,064 full texts, 4,039 papers with accessions, 117,135 rows; 97.6 % of looked-up accessions in NCBI.
+Checked against EuropePMC JATS of 31 papers (store = JATS text: same accessions found) and by pattern:
+- Not nucleotide ids read as accessions: BioSample SAMN... (1,343 rows), UniProt P/O/Q + 5 digits, RefSeq printed
+  without underscore (NC002971), BindingDB, GI numbers -> excluded or typed (refseq / refseq_protein, always cited).
+- Cited read as own: "deposited by Barta et al.", "had previously been deposited", "% identity" sentences; BLAST /
+  identity tables -> cited cues. Unclear table rows are own_likely only in the block of an explicit own accession
+  (same prefix, +-200) or, without explicit own ones, when the GenBank country is a study country; a paper whose
+  candidates come from > 2 GenBank countries is a reference compilation.
+- Own read as re-used (own_old): an own record created > 3 years before the paper stays own when the paper has no
+  newer own sequences (late publication), up to 8 years.
+- Missed: tables listing accessions without "accession" in caption / header (now read when >= 3 accessions).
+- GenBank places not in the country table (Kosovo, West Bank, Cape Verde, Reunion...) mapped.
