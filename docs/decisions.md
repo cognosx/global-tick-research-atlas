@@ -1158,3 +1158,13 @@ offices filed in (any LMIC office), granted, topics (CPC + words: vaccine, diagn
 repellent, biocontrol, device, therapeutic, molecular). Links to the corpus from DOIs / PMIDs in the cited non-patent
 literature. The BigQuery query is dry-run first and refuses above `MAX_GB` (free tier 1 TB / month). Not run
 here (no token / project in the sandbox); tested with simulated records.
+
+## 2026-12-08 (u) · Extractor validation (notebook 26)
+
+`gtra/extraction_validation.py` (the screening keeps its own `validation.py`, notebook 05): reads every check sheet
+(notebooks 11, 12, 14, 16, 17, 18, 19, 20, 25; column `correct`, patents `is_tick_patent` compared with `kept`),
+maps answers to yes / no / unsure (French too), and gives per extractor and stratum: rows checked, precision with a
+Wilson and a paper-level bootstrap 95 % interval (rows of one paper are not independent; the bootstrap is the one to
+report), papers, missed items noted in `fix`, and "too few" below 50 rows. Also accuracy by study income group and
+continent (the tools must work as well on LMIC papers before any equity claim), the error list (private, Drive
+only), progress per sheet, and one methods sentence per extractor. Precision only: recall needs papers read in full.
