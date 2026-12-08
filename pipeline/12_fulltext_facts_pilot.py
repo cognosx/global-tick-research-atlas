@@ -92,6 +92,9 @@ def top(col, k=20):
     return s.value_counts().head(k).rename("papers")
 for c in ("software", "vendors", "stats", "data_where"):
     print(f"\n{c}"); display(top(c).to_frame().T)
+if "genes" in RULES:                                  # marker genes named in the Methods (rules)
+    g = RULES.genes.fillna("").str.split("; ").explode().loc[lambda x: x.ne("")]
+    print("\nmarker genes (papers)"); display(g.value_counts().head(25).rename("papers").to_frame().T)
 
 # %%
 # 4 · B · The 200-paper sample of notebook 11, with Methods + Results + tables (nothing cut)
@@ -222,6 +225,18 @@ display(st.head(10))
 print(f"control results: {len(ct)} from {ct.oa_id.nunique() if len(ct) else 0} papers")
 if len(ct):
     display(ct.kind.value_counts().to_frame("records").T); display(ct.head(10))
+# facts v8: environment of the sampling sites, risk factors (measures of association)
+sp = T["sampling"]
+if "env_habitats" in sp:
+    h = sp.env_habitats.fillna("").str.split("; ").explode().loc[lambda x: x.ne("")]
+    print("habitats (papers):", h.value_counts().to_dict())
+    print({c: f"{sp[c].fillna('').ne('').mean():.0%}" for c in ("env_altitude", "env_temperature", "env_humidity", "env_season")},
+          "| climate / weather data used:", f"{sp.env_climate_data_used.fillna(False).astype(bool).mean():.0%}")
+rf = T.get("risk_factors", pd.DataFrame())
+print(f"risk factors: {len(rf)} from {rf.oa_id.nunique() if len(rf) else 0} papers")
+if len(rf):
+    print("measures:", rf.measure.value_counts().to_dict(), "| adjusted:", int(rf.adjusted.sum()), "| significant:", int(rf.significant.sum()))
+    display(rf[["oa_id", "outcome", "population", "factor", "measure", "value", "ci_low", "ci_high", "p_value", "adjusted", "evidence"]].head(20))
 
 # %%
 # 12 · Your check (30 papers): fill 'correct' (yes / no / unsure) and 'fix' in each sheet, save, send it back.

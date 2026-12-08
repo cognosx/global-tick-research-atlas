@@ -122,7 +122,7 @@ def test_facts_v3_sampling():
     assert sp["n_ticks_collected"] == 1054 and sp["n_ticks_tested"] == 167 and sp["identification_key"] == ""
     assert sp["counts_as_written"] == ["369 bird-feeding I. ricinus"]
     assert X.validate_facts({"sampling": {"identification_key": "Walker et al. 2003"}})["sampling"]["identification_key"] == "Walker et al. 2003"
-    assert "never add up sub-counts" in X.FACTS_PROMPT and X.FACTS_VERSION.endswith("v7")
+    assert "never add up sub-counts" in X.FACTS_PROMPT and X.FACTS_VERSION.endswith("v8")
 
 
 def test_v3_dupes_split_cross():
@@ -187,3 +187,22 @@ def test_checklist_lab_study_and_nan_counts():
                        "rep_date_precision": "not_stated", "rep_statistical_tests": True}])
     c = X.checklist(s).iloc[0]
     assert not c.field_study and c.location is None and c.ethics_statement is None and c.specimens_deposited is None
+
+
+def test_v8_environment_risk_factors_genes():
+    o = X.validate_facts({"environment": {"habitats": ["forest", "pasture"], "altitude": "450-1,200 m",
+                                          "climate_data_used": "true"},
+                          "risk_factors": [{"outcome": "anti-CCHFV IgG", "population": "farmers", "factor": "slaughtering",
+                                            "measure": "odds_ratio", "value": 3.4, "ci_low": "1.6", "ci_high": 7.2,
+                                            "p_value": "0.001", "adjusted": "true", "significant": True},
+                                           {"factor": "sex", "p_value": "0.62"},
+                                           {"factor": "no numbers"},
+                                           {"factor": "bad CI", "value": 2.0, "ci_low": 3.0, "ci_high": 5.0}]})
+    assert o["environment"]["habitats"] == ["forest", "other"] and o["environment"]["climate_data_used"] is True
+    r = o["risk_factors"]
+    assert len(r) == 3 and r[0]["ci_low"] == 1.6 and r[0]["adjusted"] is True and r[1]["p_value"] == 0.62
+    assert r[2]["ci_low"] is None
+    t = X.tables({"W1": o})
+    assert len(t["risk_factors"]) == 3 and t["sampling"].env_habitats[0] == "forest; other"
+    assert X.genes("We amplified the 16S rRNA and gltA genes and a fragment of COI; MLST was not done.") == \
+        ["16S rRNA", "COI / cox1", "MLST", "gltA"]

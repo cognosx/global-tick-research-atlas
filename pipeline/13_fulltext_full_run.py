@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 13 · Full-text extraction, full run: entities (v8), facts (v7), occurrence records, novelty claims, research gaps and clinical cases, then the host–tick–pathogen network
+# # 13 · Full-text extraction, full run: entities (v8), facts (v8), occurrence records, novelty claims, research gaps and clinical cases, then the host–tick–pathogen network
 # 
 # **What it does.** The prompts tested in notebooks 11 and 12 (four audits against the papers' text, regression set
 # passed) run on every included paper whose full text has Methods or Results sections (notebook 10). Same inputs as in
@@ -25,7 +25,8 @@
 # Introduction to Conclusion), five papers per call; papers without full text are covered by their title and abstract.
 # Each "first record" claim is checked against EARLIER papers of the corpus (records and abstract mentions).
 # 
-# **Facts v7** (notebooks 12, 19, 20): + the reporting-quality block (checklist) and co-infections.
+# **Facts v8** (notebooks 12, 19, 20): + the reporting-quality block (checklist), co-infections, the environment of the
+# sampling sites and risk factors (measures of association).
 # **Research gaps** (notebook 19, `gtra-gaps-ft-pilot-v3`): gaps, recommendations, limitations from the candidate
 # sentences of the abstract, Introduction, Discussion and Conclusion, five papers per call.
 # **Clinical cases** (notebook 20, `gtra-clinical-ft-pilot-v4`): case reports and series selected without cost; one
@@ -74,7 +75,7 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
-ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v7, as validated in notebooks 11, 12, 19, 20
+ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v8, as validated in notebooks 11, 12, 19, 20
 OCC_VERSION = O.OCC_VERSION                                         # v1, as validated in notebook 14
 CLAIMS_VERSION = C.CLAIMS_VERSION                                   # as validated in notebook 16
 GAPS_VERSION, CLIN_VERSION = GPS.GAPS_VERSION, CL.CLIN_VERSION       # notebooks 19 and 20
@@ -417,6 +418,13 @@ if len(KT):
           f"{int(pd.to_numeric(KT.n_died, errors='coerce').fillna(0).sum()):,} | imported "
           f"{int((KT.home_country.ne('') & KT.home_country.ne(KT.country)).sum()):,} | conditions {KT.condition.value_counts().to_dict()}")
     display(CL.summary(KT).head(15))
+RF = T.get("risk_factors", pd.DataFrame())
+print(f"risk factors: {len(RF):,} from {RF.oa_id.nunique() if len(RF) else 0:,} papers"
+      + (f" | adjusted {int(RF.adjusted.sum()):,} | measures {RF.measure.value_counts().to_dict()}" if len(RF) else ""))
+SPL = T["sampling"]
+if "env_habitats" in SPL:
+    print("habitats (papers):", SPL.env_habitats.fillna("").str.split("; ").explode().loc[lambda x: x.ne("")].value_counts().head(8).to_dict(),
+          "| climate data used:", f"{SPL.env_climate_data_used.fillna(False).astype(bool).mean():.0%}")
 K = T.get("coinfections", pd.DataFrame())
 print(f"co-infections: {len(K):,} records from {K.oa_id.nunique() if len(K) else 0:,} papers")
 

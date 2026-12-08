@@ -1950,6 +1950,45 @@
      }
     }
    ]
+  },
+  {
+   "id": "F16",
+   "kind": "facts",
+   "why": "environment: habitats, altitude, temperature, climate data",
+   "title": "Ixodes ricinus along an altitude gradient",
+   "abstract": "",
+   "text": "## Methods\nTicks were collected by flagging in mixed deciduous forest and adjacent pastures between 450 and 1,200 m a.s.l. from April to October 2019. Air temperature and relative humidity were recorded with data loggers at each site (mean 16.2 °C, 74% RH).",
+   "checks": [
+    {
+     "path": "environment.altitude~",
+     "equals": "1,200"
+    },
+    {
+     "path": "environment.climate_data_used",
+     "equals": true
+    }
+   ]
+  },
+  {
+   "id": "F17",
+   "kind": "facts",
+   "why": "risk factors with adjusted OR and CI",
+   "title": "CCHFV seroprevalence in farmers",
+   "abstract": "",
+   "text": "## Results\nOf 412 farmers, 37 (9.0%) had anti-CCHFV IgG. In the multivariable model, slaughtering animals (OR 3.4; 95% CI 1.6-7.2; p = 0.001) and age over 50 years (OR 2.1; 95% CI 1.0-4.4; p = 0.04) were associated with seropositivity; sex was not (p = 0.62).",
+   "checks": [
+    {
+     "in": "risk_factors",
+     "has": {
+      "factor~": "slaughter",
+      "measure": "odds_ratio",
+      "value": 3.4,
+      "ci_low": 1.6,
+      "ci_high": 7.2,
+      "adjusted": true
+     }
+    }
+   ]
   }
  ]
 }

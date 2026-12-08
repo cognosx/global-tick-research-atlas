@@ -300,6 +300,25 @@ def _primers(text: str) -> list[str]:
     return sorted(set(seqs))
 
 
+# marker genes named in Methods (rules, no LLM): which loci studies use, how comparable they are
+GENES = {"16S rRNA": r"16S(?:\s*r(?:RNA|DNA))?", "12S rRNA": r"12S(?:\s*r(?:RNA|DNA))?", "18S rRNA": r"18S(?:\s*r(?:RNA|DNA))?",
+         "28S rRNA": r"28S", "ITS": r"\bITS[-\s]?[12]?\b|internal transcribed spacer", "COI / cox1": r"\bCOI\b|\bcox[-\s]?1\b|cytochrome c oxidase subunit I\b",
+         "cytb": r"\bcyt\s?b\b|cytochrome b\b", "gltA": r"\bgltA\b|citrate synthase", "ompA": r"\bompA\b", "ompB": r"\bompB\b",
+         "sca4 / gene D": r"\bsca4\b|\bgene D\b", "17 kDa": r"17[-\s]?kDa", "groEL / groESL": r"\bgroE(?:L|SL)\b|\bgroESL\b",
+         "msp (Anaplasma)": r"\bmsp[1-5][ab]?\b", "flaB / fla": r"\bfla[AB]?\b|flagellin", "ospA / ospC": r"\bosp[ABC]\b",
+         "IGS (rrs-rrlA)": r"\bIGS\b|rrs[-\s]rrl[aA]|5S[-\s]23S", "MLST": r"\bMLST\b|multilocus sequence typing",
+         "glpQ": r"\bglpQ\b", "dsb": r"\bdsb\b", "p44 / msp2": r"\bp44\b", "ankA": r"\bankA\b", "gp36 / trp": r"\bgp36\b|\btrp(?:32|36|19)\b",
+         "S segment": r"\bS[-\s]segment\b|\bnucleoprotein gene\b", "NS5 / E (flavivirus)": r"\bNS5\b|\benvelope (?:protein )?gene\b",
+         "kdr / sodium channel": r"\bkdr\b|sodium channel", "Bm86": r"\bBm86\b|\bBm95\b", "IS1111 (Coxiella)": r"\bIS1111\b",
+         "whole genome": r"whole[-\s]genome|\bWGS\b", "metagenomics / 16S amplicon NGS": r"metagenom|amplicon sequencing|metabarcod"}
+_GENES_RX = {k: re.compile(v, re.I if k not in ("ITS", "COI / cox1", "IGS (rrs-rrlA)", "MLST", "S segment") else 0) for k, v in GENES.items()}
+
+
+def genes(text: str) -> list[str]:
+    t = G.S(text)
+    return sorted(k for k, rx in _GENES_RX.items() if rx.search(t))
+
+
 def _software(text: str) -> list[dict]:
     out = {}
     for m in _SOFT_RX.finditer(text):
@@ -334,7 +353,7 @@ def scan_text(text: str, data_text: str = "") -> dict:
     t = G.S(text)
     d = G.S(data_text)
     acc = _accessions(t + "\n" + d)
-    return {**acc, "coordinates": _coords(t), "altitude": _altitude(t), "primers": _primers(t),
+    return {**acc, "coordinates": _coords(t), "altitude": _altitude(t), "primers": _primers(t), "genes": genes(t),
             "software": _software(t), **_kits(t), "stats": _stats(t),
             "data_statement": bool(d.strip()), "data_where": sorted(k for k, rx in _REPOS_RX.items() if rx.search(d))}
 
@@ -360,7 +379,7 @@ def scan_store(sections: pd.DataFrame, objects: pd.DataFrame | None = None, docs
     for w in ids:
         f = scan_text(G.S(body.get(w, "")) + "\n\n" + G.S(tabs.get(w, "")), G.S(data.get(w, "")))
         rows.append({"work_id": w, "n_accessions": f["n_accessions"], "n_deposited": f["n_deposited"],
-                     "n_coordinates": len(f["coordinates"]), "n_primers": len(f["primers"]),
+                     "n_coordinates": len(f["coordinates"]), "n_primers": len(f["primers"]), "genes": "; ".join(f["genes"]),
                      "n_software": len(f["software"]), "has_data_statement": f["data_statement"],
                      **{k: json.dumps(f[k], ensure_ascii=False) for k in
                         ("accessions", "deposited", "ranges", "accession_kinds", "coordinates", "altitude", "primers",
@@ -378,7 +397,8 @@ def explode(scan: pd.DataFrame, col: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------- B · LLM
-FACTS_VERSION = "gtra-facts-ft-pilot-v7"            # v7 = v6 + "coinfections"
+FACTS_VERSION = "gtra-facts-ft-pilot-v8"            # v8 = v7 + "environment" + "risk_factors"
+# v7 (2026-12-07): "coinfections"
 # v6 (2026-12-07): "reporting": what the methods report (checklist)
 # v5 (run 2026-12-06): "source": host the tested ticks came from
 # v4 (run 2026-12-06): split_by, every table row, other_arthropod, once
@@ -397,6 +417,9 @@ SETTINGS = ["field", "experimental", "clinical", "compilation"]
 PROVIDERS = ["research_institution", "public_health_agency", "commercial_service", "other"]
 CONTROL_KINDS = ["acaricide_bioassay", "resistance_genotyping", "vaccine", "field_intervention", "biocontrol",
                  "repellent", "botanical", "other"]
+HABITATS = ["forest", "woodland_savanna", "grassland_pasture", "shrubland", "wetland", "agricultural", "urban_periurban",
+            "household_kennel_farm_buildings", "desert_arid", "mountain", "coastal", "other"]
+RISK_MEASURES = ["odds_ratio", "risk_ratio", "prevalence_ratio", "hazard_ratio", "incidence_rate_ratio", "other"]
 LOCATION_PRECISION = ["coordinates", "locality", "region", "country_only", "not_stated"]
 DATE_PRECISION = ["exact_dates", "month_year", "year_only", "not_stated"]
 METRICS = ["lc50", "lc90", "lc99", "ld50", "resistance_ratio", "mortality_pct", "efficacy_pct", "reduction_pct",
@@ -481,6 +504,19 @@ Return ONLY a JSON array, one object per record, same order, with keys:
     "statistical_tests": true if statistical tests or models are used (chi-square, regression, ...), else false;
     "negative_results": true if the paper reports a test, pathogen or site with no positive result, else false;
     "limitations_in_methods": true if the methods or results state a limitation of the data or methods, else false }}
+- environment: {{ conditions of the sampling sites as reported by THIS study: "habitats": list from {HABITATS};
+    "land_use": as written or ""; "altitude": range as written (e.g. "450-1,200 m") or ""; "temperature": as
+    written (e.g. "mean 18 °C", "15-27 °C during sampling") or ""; "humidity": as written or "";
+    "season": sampling season(s) as written or ""; "climate_data_used": true if weather / climate variables were
+    measured or analysed (loggers, station data, WorldClim, NDVI), else false }}
+- risk_factors: list, one record per factor tested for an association with infection, seropositivity,
+  infestation or disease, ONLY when a measure of association or a p-value is reported: {{"outcome": what (e.g.
+  "anti-CCHFV IgG", "Theileria infection", "tick infestation"), "population": tested population as written
+  ("cattle", "farmers", "dogs"), "factor": the factor as written ("age > 5 years", "contact with livestock",
+  "acaricide use"), "measure": one of {RISK_MEASURES}, "value": number or null, "ci_low": number or null,
+  "ci_high": number or null, "p_value": number or null (as written; "<0.001" -> 0.001), "adjusted": true for a
+  multivariable / adjusted estimate, false for crude, "significant": true / false as the paper reports,
+  "evidence": <= 25 words or "Table n"}}. [] when no association is tested.
 - citizen_science: true if the public collected or reported ticks or data, else false.
 - collections: list of museum, biobank or reference collections used or where specimens were deposited, as written.
 Empty list / null / "" when the paper does not report it.
@@ -658,8 +694,38 @@ def validate_facts(o: dict) -> dict | None:
                       "n_coinfected": nc, "n_tested": nt, "place": G.S(c.get("place")).strip(),
                       "country": _iso3(c.get("country")),
                       "evidence": G.S(c.get("evidence")).strip()})
+    env = o.get("environment") if isinstance(o.get("environment"), dict) else {}
+    environment = {"habitats": sorted({_enum(h, HABITATS, "other") for h in _list(env.get("habitats"))}),
+                   **{k: G.S(env.get(k)).strip() for k in ("land_use", "altitude", "temperature", "humidity", "season")},
+                   "climate_data_used": bool(env.get("climate_data_used")) if not isinstance(env.get("climate_data_used"), str)
+                   else env.get("climate_data_used").strip().lower() == "true"} if env else {}
+    risks = []
+    for r in _list(o.get("risk_factors")):
+        if not isinstance(r, dict) or not G.S(r.get("factor")).strip():
+            continue
+        def f(k):
+            try:
+                return float(re.sub(r"[<≤>≥=\s]", "", G.S(r.get(k))).replace(",", ".")) if r.get(k) not in (None, "") else None
+            except ValueError:
+                return None
+        val, lo, hi, pv = f("value"), f("ci_low"), f("ci_high"), f("p_value")
+        val, lo, hi, pv = [None if (x != x if isinstance(x, float) else False) else x for x in (val, lo, hi, pv)]
+        if pv is not None and not 0 <= pv <= 1:
+            pv = None
+        if val is None and pv is None:
+            continue                                            # no measure, no p-value: not a tested association
+        if lo is not None and hi is not None and val is not None and not (lo <= val <= hi):
+            lo = hi = None                                      # interval that does not hold the estimate
+        risks.append({"outcome": G.S(r.get("outcome")).strip(), "population": G.S(r.get("population")).strip(),
+                      "factor": G.S(r.get("factor")).strip(), "measure": _enum(r.get("measure"), RISK_MEASURES, "other"),
+                      "value": val, "ci_low": lo, "ci_high": hi, "p_value": pv,
+                      "adjusted": G.S(r.get("adjusted")).strip().lower() == "true" if isinstance(r.get("adjusted"), str)
+                      else bool(r.get("adjusted")),
+                      "significant": G.S(r.get("significant")).strip().lower() == "true" if isinstance(r.get("significant"), str)
+                      else bool(r.get("significant")),
+                      "evidence": G.S(r.get("evidence")).strip()})
     return {"sampling": sampling, "prevalence": prev, "infestation": inf, "lab_work": lab, "strains": strains, "control": control,
-            "coinfections": coinf, "reporting": reporting,
+            "coinfections": coinf, "reporting": reporting, "environment": environment, "risk_factors": risks,
             "citizen_science": bool(o.get("citizen_science")) if not isinstance(o.get("citizen_science"), str)
             else o.get("citizen_science").strip().lower() == "true",
             "collections": [G.S(x).strip() for x in _list(o.get("collections")) if G.S(x).strip()]}
@@ -669,16 +735,19 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
     """Flat tables from the validated answers: sampling (one row per paper), prevalence, lab_work, strains,
     control (one row per item). A 'parser' column is added from the sample when given."""
     par = sample.set_index("oa_id")["parser"].to_dict() if sample is not None and "parser" in sample else {}
-    t = {"sampling": [], "prevalence": [], "infestation": [], "lab_work": [], "strains": [], "control": [], "coinfections": []}
+    t = {"sampling": [], "prevalence": [], "infestation": [], "lab_work": [], "strains": [], "control": [], "coinfections": [],
+         "risk_factors": []}
     for w, o in answers.items():
         sp = dict(o.get("sampling") or {})
         sp["collection_methods"] = "; ".join(sp.get("collection_methods") or [])
         sp["counts_as_written"] = " | ".join(sp.get("counts_as_written") or [])
         t["sampling"].append({"oa_id": w, "parser": par.get(w, ""), **sp,
                               **{f"rep_{k}": v for k, v in (o.get("reporting") or {}).items()},
+                              **{f"env_{k}": ("; ".join(v) if isinstance(v, list) else v)
+                                 for k, v in (o.get("environment") or {}).items()},
                               "citizen_science": o.get("citizen_science", False),
                               "collections": "; ".join(o.get("collections") or [])})
-        for k in ("prevalence", "infestation", "lab_work", "strains", "control", "coinfections"):
+        for k in ("prevalence", "infestation", "lab_work", "strains", "control", "coinfections", "risk_factors"):
             for i, it in enumerate(o.get(k) or []):
                 t[k].append({"oa_id": w, "parser": par.get(w, ""), "n": i + 1, **it})
     cols = {"sampling": ["oa_id", "parser"], "prevalence": ["oa_id", "parser", "n", "pathogen", "n_tested", "n_positive",
@@ -686,6 +755,8 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
             "strains": ["oa_id", "parser", "n", "organism", "strain", "marker"],
             "control": ["oa_id", "parser", "n", "kind", "agent", "metric", "value"],
             "infestation": ["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"],
+            "risk_factors": ["oa_id", "parser", "n", "outcome", "population", "factor", "measure", "value", "ci_low", "ci_high",
+                             "p_value", "adjusted", "significant", "evidence"],
             "coinfections": ["oa_id", "parser", "n", "pathogens", "n_pathogens", "of_positive", "organism", "unit", "n_coinfected",
                              "n_tested", "place", "country", "evidence"]}
     out = {k: pd.DataFrame(v) if v else pd.DataFrame(columns=cols[k]) for k, v in t.items()}

@@ -1056,3 +1056,12 @@ claims, gaps v3 (candidate sentences of every included paper) and clinical v4 (c
 cost). `LIMIT = 1000` (cell 5) takes the same 1,000 full-text papers for every prompt: the 200 pilot papers first
 (already answered), then a stable random order (md5 of the id, the same in every session). New cell 9e: gaps table,
 reporting checklist, clinical cases, co-infections. Audit after this run, then LIMIT = None.
+
+## 2026-12-07 (l) · Facts v8 (environment, risk factors) and marker genes (rules), before the 1,000-paper run
+
+Facts v8 (`gtra-facts-ft-pilot-v8`): `environment` (habitats from a fixed list, land use, altitude, temperature,
+humidity, season as written, climate_data_used) and `risk_factors` (outcome, population, factor, measure OR / RR /
+PR / HR / IRR, value, CI, p-value, adjusted, significant; only when a measure or a p-value is reported; an interval
+that does not hold the estimate is dropped). Marker genes by rules in scan_text / scan_store (16S, 12S, 18S, ITS,
+COI, cytb, gltA, ompA/B, sca4, 17 kDa, groEL, msp, fla, osp, IGS, MLST, glpQ, kdr, Bm86, whole genome, metagenomics
+...). Regression F16-F17. The 200 pilot papers must be asked again (v8) in notebook 12 before the run.
