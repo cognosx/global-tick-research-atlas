@@ -588,11 +588,16 @@ WB_URL = "https://api.worldbank.org/v2/country?format=json&per_page=400"
 WB_LEVEL = {"LIC": "low", "LMC": "lower_middle", "UMC": "upper_middle", "HIC": "high"}
 
 
+# Not in the World Bank API country list: Taiwan ("Taiwan, China", high income in the World Bank classification file)
+# and French overseas departments (part of France, high income).
+INCOME_EXTRA = {"TWN": "high", "GUF": "high", "REU": "high", "GLP": "high", "MTQ": "high", "MYT": "high"}
+
+
 def wb_income_groups(cache: str | Path | None = None) -> dict:
     """ISO3 -> World Bank income group (low, lower_middle, upper_middle, high); cached as csv."""
     if cache and Path(cache).exists():
         d = pd.read_csv(cache, dtype=str).fillna("")
-        return dict(zip(d["iso3"], d["income_group"]))
+        return {**INCOME_EXTRA, **{k: v for k, v in zip(d["iso3"], d["income_group"]) if v}}
     try:
         import requests
         js = requests.get(WB_URL, timeout=60).json()[1]
@@ -602,7 +607,7 @@ def wb_income_groups(cache: str | Path | None = None) -> dict:
     m = {c["id"]: WB_LEVEL.get(c["incomeLevel"]["id"], "") for c in js if c.get("incomeLevel", {}).get("id") in WB_LEVEL}
     if cache:
         pd.DataFrame({"iso3": list(m), "income_group": list(m.values())}).to_csv(cache, index=False)
-    return m
+    return {**INCOME_EXTRA, **m}
 
 
 def build_countries(iso3s, income: dict | None = None) -> pd.DataFrame:

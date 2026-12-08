@@ -31,6 +31,7 @@ import pandas as pd
 from . import screen_llm as G
 
 _ISO2_EXTRA = {"UK": "GBR", "EL": "GRC", "XK": "XKX", "KV": "XKX"}
+_OLD3 = {"CSK": "CZE", "YUG": "SRB", "SCG": "SRB", "ANT": "CUW", "ZAR": "COD", "TMP": "TLS", "ROM": "ROU"}   # retired codes
 
 
 def to_iso3(code: str) -> str:
@@ -38,7 +39,7 @@ def to_iso3(code: str) -> str:
     if not c:
         return ""
     if len(c) == 3:
-        return c
+        return _OLD3.get(c, c)
     if c in _ISO2_EXTRA:
         return _ISO2_EXTRA[c]
     try:

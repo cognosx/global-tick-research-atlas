@@ -338,8 +338,9 @@ if len(GT):
         g2["pi_in_study_country"] = [bool(p) and p in G.S(s).split("|") for p, s in zip(g2.pi_country, g2.study_countries)]
         print("lead investigator based in a study country (grants with a PI country), by income group:")
         display(g2[g2.pi_country.ne("")].groupby("study_income").pi_in_study_country.agg(["size", "mean"]).round(3))
-    for cur in GT.currency.dropna().value_counts().head(3).index:
-        print(f"amounts in {cur}:", GT[GT.currency.eq(cur)].amount.describe()[["count", "50%", "max"]].round(0).to_dict())
+    for cur in GT.currency.fillna("").loc[lambda s: s.ne("")].value_counts().head(3).index:
+        print(f"award totals in {cur} (whole award, not per paper):", GT[GT.currency.eq(cur)].amount.describe()[["count", "50%", "max"]].round(0).to_dict())
+    print("note: PI countries come mostly from funders that publish them (NIH, NSF, EU, JSPS...): the shares above describe those grants, not all")
 
 # %%
 # 9 · Funding x study place: who pays for research where; foreign-only funding by income group; top funders by continent
@@ -365,6 +366,9 @@ X9["funding_origin"] = ["domestic" if d else "foreign_and_international" if f an
                         else "international_only" if i else "" for d, f, i in
                         zip(X9.domestic_funder, X9.foreign_funder, X9.international_funder)]
 X9.drop(columns="funder_iso3").to_parquet(OUT / f"equity_funding_per_paper{SFX}.parquet", index=False)
+X9["funded_any"] = X9.oa_id.isin(set(FP[FP.funded].oa_id))
+print("share of papers with any funding sign, by income group of the study country (the denominator of the table below):",
+      X9[X9.study_income.ne("")].groupby("study_income").funded_any.mean().round(3).to_dict())
 k = X9[X9.funding_origin.ne("") & X9.study_income.ne("")]
 S3 = pd.crosstab(k.study_income, k.funding_origin, normalize="index").round(3)[
     [c for c in ["domestic", "foreign_only", "foreign_and_international", "international_only"] if c in set(k.funding_origin)]]

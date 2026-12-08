@@ -80,7 +80,7 @@ def access(works: pd.DataFrame) -> pd.DataFrame:
     st = w.get("oa_oa_status", w.get("oa_status", pd.Series("", index=w.index))).fillna("").astype(str).str.lower()
     apc = pd.to_numeric(w.get("oa_apc_list_usd", pd.Series(index=w.index, dtype=float)), errors="coerce")
     paid = pd.to_numeric(w.get("oa_apc_paid_usd", pd.Series(index=w.index, dtype=float)), errors="coerce")
-    doaj = w.get("oa_source_in_doaj", pd.Series(False, index=w.index)).fillna(False).astype(bool)
+    doaj = w.get("oa_source_in_doaj", pd.Series(False, index=w.index)).map(lambda x: x is True or str(x).lower() in ("true", "1"))
     route = st.replace("", "closed")
     route = route.where(~(route.eq("gold") & doaj & (apc.isna() | apc.eq(0))), "diamond")
     return pd.DataFrame({"oa_id": w.oa_id.values, "oa_route": route.values, "apc_list_usd": apc.values,

@@ -1182,3 +1182,16 @@ corpus estimate; weights do not fix differences inside cells.
 Cleanup: the 14 notebooks of the first build moved (not deleted) to `notebooks/legacy_v1_build/`; new
 `docs/PIPELINE.md` (notebooks 01–27: what, cost, output, state, run order); `REPRODUCIBILITY.md`, `README.md` and
 `notebooks/README.md` now say they describe the first build and point to it.
+
+## 2026-12-08 (w) · Review of notebooks 17, 26, 27 outputs: fixes
+
+- Income groups: the World Bank API list has no Taiwan and no French overseas departments; `INCOME_EXTRA` adds TWN
+  and GUF / REU / GLP / MTQ / MYT as high income (World Bank classification file; France). Most of the 115 papers
+  with a blank income group in notebook 17 were Taiwanese studies.
+- `to_iso3`: retired ISO3 codes (CSK, YUG, SCG, ANT, ZAR, TMP, ROM) mapped to current ones.
+- Notebook 17: share of papers with any funding sign by income group printed before the funding-origin table (its
+  denominator); grant amounts labelled as whole-award totals; PI-country shares flagged as describing funders that
+  publish PI countries.
+- Notebook 27: `POPULATION = "open_access"` option (closed papers: 40 % of the corpus, 3 % with full text, weights ~34,
+  effective sample size 2,873 of 14,064 with "all"); main full-text estimates on the open literature, whole-corpus
+  weighted figures as sensitivity. Coverage detail tables show levels with 50+ papers only.
