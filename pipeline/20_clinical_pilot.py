@@ -134,7 +134,10 @@ if not CO.exists():
 else:
     K = pd.read_parquet(CO)
     print(f"co-infection records: {len(K)} from {K.oa_id.nunique()} papers | with counts: {K.n_coinfected.notna().mean():.0%}")
-    display(K[["oa_id", "pathogens", "organism", "unit", "n_coinfected", "n_tested", "of_positive", "country", "evidence"]].head(25))
+    if "of_positive" not in K:
+        print("(rebuild the tables of notebook 12, cell 7, to get of_positive: no LLM cost)")
+    display(K[[c for c in ["oa_id", "pathogens", "organism", "unit", "n_coinfected", "n_tested", "of_positive", "country",
+                           "evidence"] if c in K]].head(25))
 
 # %%
 # 9 · Your check: every case of 20 papers -> clinical_review.xlsx (correct: yes / no / unsure; fix)
