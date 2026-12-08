@@ -1123,3 +1123,14 @@ number, with and without spaces). Per paper x award: years from grant start to p
 timing (before_start - often a wrong link or a continuation grant; during; 0-2 years after; 3+ years after).
 Per paper: number of awards, amounts summed per currency (not converted), earliest start. Lead-investigator names
 stay private. Coverage depends on the funder (NIH exporter records are rich; Crossref grants are often bare).
+
+## 2026-12-07 (r) · Research that reached policy (notebook 23)
+
+`gtra/policy.py`. Overton is the reference source for policy citations (free for non-commercial academic research
+on request; API key as the Colab secret OVERTON_API_KEY; documents citing each DOI, 1 call / s, cached). Until a key
+exists, an OpenAlex proxy: reports / books / other documents published by WHO or PAHO, and reports / other
+documents by staff of WHO, FAO, WOAH, ECDC, EFSA or CDC, that cite our papers (journal articles of WHO journals and
+book chapters by CDC staff are excluded: not policy). OpenAlex holds few policy documents (about 1,300 WHO / PAHO
+reports and books), so the proxy is a floor. Altmetric's policy counts are free only for university scientometric
+researchers, so they are not used. Per paper: cited in policy, number of documents, organisations, first policy
+year, lag; summaries by study income, continent, decade and subfield.
