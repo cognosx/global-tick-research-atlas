@@ -358,7 +358,41 @@ def scan_text(text: str, data_text: str = "") -> dict:
             "data_statement": bool(d.strip()), "data_where": sorted(k for k, rx in _REPOS_RX.items() if rx.search(d))}
 
 
+# permits, data / code links, figure kinds (rules, no LLM)
+PERMITS = {"field_permit": r"(?:collection|collecting|sampling|research|field(?:work)?|scientific) permits?|permits? (?:no\.?|number|#)|"
+                           r"permission (?:was|were) (?:granted|obtained) (?:from|by) (?:the )?(?:\w+ ){0,4}(?:wildlife|park|forest|authorit)",
+           "export_import": r"export permit|import permit|Nagoya|access and benefit[- ]sharing|\bABS\b permit|\bCITES\b|"
+                            r"material transfer agreement|\bMTA\b|veterinary (?:import|export) permit",
+           "landowner_consent": r"(?:landowners?|farmers?|owners?) (?:gave|provided|granted) (?:their )?(?:verbal |written |oral )?"
+                                r"(?:consent|permission)|(?:informed )?consent (?:was|were) obtained from (?:the )?(?:animal |dog |livestock )?owners"}
+_PERMITS_RX = {k: re.compile(v, re.I) for k, v in PERMITS.items()}
+LINKS = {"github": r"github\.com/", "gitlab": r"gitlab\.", "zenodo": r"zenodo", "dryad": r"datadryad|\bdryad\b",
+         "figshare": r"figshare", "osf": r"osf\.io", "gbif": r"gbif\.org|\bGBIF\b", "vectorbase": r"vectorbase|veupathdb",
+         "dataverse": r"dataverse", "mendeley_data": r"data\.mendeley", "protocols_io": r"protocols\.io"}
+_LINKS_RX = {k: re.compile(v, re.I) for k, v in LINKS.items()}
+FIGURES = {"map": r"\bmaps?\b|study (?:area|site)s?|sampling (?:sites?|locations?|localities)|location of",
+           "phylogeny": r"phylogen|\btree\b|maximum[- ]likelihood|neighbou?r[- ]joining|bayesian inference",
+           "distribution_model": r"maxent|habitat suitability|(?:species )?distribution model|predicted (?:distribution|occurrence)|"
+                                 r"risk map|ecological niche",
+           "photo_tick": r"(?:dorsal|ventral) view|scutum|capitulum|photomicrograph|\bSEM\b|scanning electron"}
+_FIG_RX = {k: re.compile(v, re.I) for k, v in FIGURES.items()}
+
+
+def permits(text: str) -> list[str]:
+    return sorted(k for k, rx in _PERMITS_RX.items() if rx.search(G.S(text)))
+
+
+def data_links(text: str) -> list[str]:
+    return sorted(k for k, rx in _LINKS_RX.items() if rx.search(G.S(text)))
+
+
+def figure_kinds(captions) -> list[str]:
+    c = "\n".join(map(G.S, captions))
+    return sorted(k for k, rx in _FIG_RX.items() if rx.search(c))
+
+
 METHODS_RESULTS = ("methods", "results", "results_discussion", "case_report")
+ETHICS_SECTIONS = ("ethics", "declarations", "acknowledgements")
 DATA_SECTIONS = ("data_availability", "code_availability")
 
 
@@ -369,11 +403,13 @@ def scan_store(sections: pd.DataFrame, objects: pd.DataFrame | None = None, docs
     s = sections.sort_values(["work_id", "order"])
     body = s[s["canonical"].isin(kinds)].groupby("work_id")["text"].agg(lambda x: "\n\n".join(map(G.S, x)))
     data = s[s["canonical"].isin(DATA_SECTIONS)].groupby("work_id")["text"].agg(lambda x: "\n".join(map(G.S, x)))
+    eth = s[s["canonical"].isin(ETHICS_SECTIONS)].groupby("work_id")["text"].agg(lambda x: "\n".join(map(G.S, x)))
     if objects is not None and len(objects):
         o = objects.assign(t=objects["caption"].fillna("").astype(str) + "\n" + objects["text"].fillna("").astype(str))
         tabs = o.groupby("work_id")["t"].agg("\n\n".join)
+        figs = objects[objects["kind"].ne("table")].groupby("work_id")["caption"].agg(list) if "kind" in objects else pd.Series(dtype=object)
     else:
-        tabs = pd.Series(dtype=str)
+        tabs, figs = pd.Series(dtype=str), pd.Series(dtype=object)
     ids = sorted(set(sections["work_id"]) | set(tabs.index))          # every work, zeros when nothing is found
     rows = []
     for w in ids:
@@ -381,6 +417,9 @@ def scan_store(sections: pd.DataFrame, objects: pd.DataFrame | None = None, docs
         rows.append({"work_id": w, "n_accessions": f["n_accessions"], "n_deposited": f["n_deposited"],
                      "n_coordinates": len(f["coordinates"]), "n_primers": len(f["primers"]), "genes": "; ".join(f["genes"]),
                      "n_software": len(f["software"]), "has_data_statement": f["data_statement"],
+                     "permits": "; ".join(permits(G.S(body.get(w, "")) + "\n" + G.S(eth.get(w, "")))),
+                     "data_links": "; ".join(data_links(G.S(body.get(w, "")) + "\n" + G.S(data.get(w, "")))),
+                     "figure_kinds": "; ".join(figure_kinds(figs.get(w, []) if isinstance(figs.get(w, []), list) else [])),
                      **{k: json.dumps(f[k], ensure_ascii=False) for k in
                         ("accessions", "deposited", "ranges", "accession_kinds", "coordinates", "altitude", "primers",
                          "software", "vendors", "kits", "stats", "data_where")}})

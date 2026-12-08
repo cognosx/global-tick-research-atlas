@@ -1,0 +1,123 @@
+# %% [markdown]
+# # 21 · Publication profile: open access and fees, journals, language, citations and reach, retractions, open data,
+# #      permits, figures, tested-absent records (no LLM, no cost)
+# 
+# **Why.** Who can read tick research, where it is published, in which language, who cites whom, and how open its
+# data are, by study region and income group. These are equity questions the atlas can answer from metadata and
+# rules alone.
+# 
+# **Inputs.** OpenAlex metadata of the included papers (harvest), study countries and income groups (notebook 17),
+# the rules of notebook 12 (permits, data / code links, figure kinds: rerun its cell 3 once), prevalence and
+# occurrence records of notebook 13 (tested-absent).
+# 
+# **Outputs** (`publication_profile/`): `profile_per_paper.parquet`, summaries by income group, `internal_citations
+# .csv` (who cites whom inside the corpus), `tested_absent_private.parquet` and a public table without places.
+# Retracted papers are listed for removal from the analyses.
+
+# %%
+# 1 · Setup
+from google.colab import drive
+drive.mount('/content/drive')
+!pip -q install pandas pyarrow openpyxl pycountry country_converter
+import os, sys, json, importlib
+if not os.path.exists('/content/gtra'):
+    !git clone -q https://github.com/cognosx/global-tick-research-atlas /content/gtra
+else:
+    !git -C /content/gtra fetch -q && git -C /content/gtra reset -q --hard origin/main   # read-only copy: always = GitHub
+sys.path.insert(0, '/content/gtra/src')
+import numpy as np, pandas as pd
+from pathlib import Path
+import gtra.screen_llm as G, gtra.rescreen as R, gtra.metadata_profile as M, gtra.fulltext_facts as X
+for mod in (G, R, M, X): importlib.reload(mod)
+pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 80)
+
+# %%
+# 2 · Configuration
+ROOT   = "/content/drive/Othercomputers/My laptop/D:/COGNOS X bon/TICKS/ticks_research"
+RUN    = "openalex_2026-11-26"
+PRE    = Path(f"{ROOT}/preprocessing_data/{RUN}")
+HARV   = Path(f"{ROOT}/data_raw/{RUN}/A_ticks/works.parquet")
+SCREEN = PRE / "screening"
+EQP    = PRE / "funding_equity" / "equity_per_paper.parquet"         # notebook 17
+RULES  = PRE / "entities_pilot" / "fulltext_facts" / "facts_rules.parquet"   # notebook 12, cell 3
+FT     = PRE / "fulltext_full"                                         # notebook 13
+OUT    = PRE / "publication_profile";  OUT.mkdir(parents=True, exist_ok=True)
+
+# %%
+# 3 · Included papers: OpenAlex metadata + study countries / income groups
+scr = pd.read_parquet(SCREEN / R.FINAL_NAME); scr["oa_id"] = scr.oa_id.map(G.short_id)
+IDS = set(scr[scr.gtra_include.fillna(False).astype(bool)].oa_id)
+W = pd.read_parquet(HARV); W["oa_id"] = W.oa_id.map(G.short_id)
+W = W[W.oa_id.isin(IDS)].drop_duplicates("oa_id").reset_index(drop=True)
+EQ = pd.read_parquet(EQP) if EQP.exists() else pd.DataFrame(columns=["oa_id", "study_countries", "study_income"])
+P = M.profile(W).merge(EQ[[c for c in ("oa_id", "study_countries", "study_income", "study_continent") if c in EQ]],
+                       on="oa_id", how="left")
+P["study_income"] = P.study_income.fillna("")
+P["decade"] = (P.year // 10 * 10).astype("Int64")
+P.to_parquet(OUT / "profile_per_paper.parquet", index=False)
+print(f"{len(P):,} included papers | with study income group: {P.study_income.ne('').sum():,} | retracted: {int(P.retracted.sum())}")
+
+# %%
+# 4 · Open access and fees by income group of the study country and by decade
+INC = ["low", "lower_middle", "upper_middle", "high"]
+k = P[P.study_income.isin(INC)]
+display(pd.crosstab(k.study_income, k.oa_route, normalize="index").round(3).reindex(INC))
+print("APC list price (USD) of papers in journals with an APC, median by income group:")
+display(k[k.apc_list_usd.gt(0)].groupby("study_income").apc_list_usd.agg(["size", "median"]).round(0).reindex(INC))
+display(pd.crosstab(P.decade, P.oa_route, normalize="index").round(3))
+OA = pd.crosstab(P.study_income, P.oa_route); OA.to_csv(OUT / "open_access_by_income.csv")
+
+# %%
+# 5 · Journals: kind, regional journals, language
+display(pd.crosstab(k.study_income, k.journal_kind, normalize="index").round(3).reindex(INC))
+print("regional journals / non-English papers by income group:")
+display(k.groupby("study_income")[["regional_journal", "non_english"]].mean().round(3).reindex(INC))
+print("languages:", P.language.value_counts().head(12).to_dict())
+print("top journals:"); display(P.journal.value_counts().head(20).rename("papers").to_frame())
+P.groupby(["journal", "journal_kind", "regional_journal"]).size().rename("papers").reset_index() \
+ .sort_values("papers", ascending=False).to_csv(OUT / "journals.csv", index=False)
+
+# %%
+# 6 · Citations and reach: by income group; who cites whom inside the corpus (study income group of citing and
+#     cited paper); retracted papers to remove
+display(k.groupby("study_income")[["cited_by", "fwci", "citation_pct"]].median().round(2).reindex(INC))
+grp = dict(zip(P.oa_id, P.study_income.replace("", None)))
+IC = M.internal_citations(W, grp); IC.to_csv(OUT / "internal_citations.csv", index=False)
+display(IC.pivot(index="citing", columns="cited", values="share_of_citing").reindex(index=INC, columns=INC).round(3))
+RET = P[P.retracted][["oa_id", "year", "journal"]]; RET.to_csv(OUT / "retracted.csv", index=False)
+print(f"retracted papers: {len(RET)} -> retracted.csv (remove from the analyses)")
+
+# %%
+# 7 · Permits, data / code links, figure kinds (rules of notebook 12, papers with full text)
+if not RULES.exists():
+    print("rerun notebook 12, cell 3 (rules)")
+else:
+    RU = pd.read_parquet(RULES).rename(columns={"work_id": "oa_id"})
+    RU = RU[RU.oa_id.isin(IDS)]
+    if "permits" not in RU:
+        print("old rules file: rerun notebook 12, cell 3 (it adds permits, data links, figure kinds)")
+    else:
+        RU = RU.merge(P[["oa_id", "study_income", "decade"]], on="oa_id", how="left")
+        for c in ("permits", "data_links", "figure_kinds"):
+            e = RU[["oa_id", c]].assign(v=RU[c].fillna("").str.split("; ")).explode("v").loc[lambda d: d.v.ne("")]
+            print(f"\n{c} (share of {len(RU):,} full texts):", (e.v.value_counts() / len(RU)).round(3).to_dict())
+        RU["export_permit"] = RU.permits.fillna("").str.contains("export_import")
+        RU["field_permit"] = RU.permits.fillna("").str.contains("field_permit")
+        RU["any_link"] = RU.data_links.fillna("").ne("")
+        RU["map"] = RU.figure_kinds.fillna("").str.contains("map")
+        display(RU[RU.study_income.isin(INC)].groupby("study_income")[["field_permit", "export_permit", "any_link", "map"]]
+                .mean().round(3).reindex(INC))
+        display(RU.groupby("decade")[["field_permit", "export_permit", "any_link", "map"]].mean().round(3))
+
+# %%
+# 8 · Tested-absent records (notebook 13): pathogens tested with no positive, ticks searched and not found
+PV = FT / "facts_prevalence_private.parquet"; OC = FT / "occurrences_checked_private.parquet"
+if not PV.exists():
+    print("no notebook 13 facts yet")
+else:
+    TA = M.tested_absent(pd.read_parquet(PV), pd.read_parquet(OC) if OC.exists() else None)
+    TA.to_parquet(OUT / "tested_absent_private.parquet", index=False)
+    TA.drop(columns=["place"]).to_csv(OUT / "tested_absent_public.csv", index=False)
+    print(f"tested-absent records: {len(TA):,} from {TA.oa_id.nunique():,} papers | by source: {TA.source.value_counts().to_dict()}")
+    display(TA[TA.source.eq("prevalence")].groupby(["pathogen", "country"]).n_tested.agg(["size", "sum"])
+            .sort_values("sum", ascending=False).head(20))

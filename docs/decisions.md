@@ -1065,3 +1065,16 @@ PR / HR / IRR, value, CI, p-value, adjusted, significant; only when a measure or
 that does not hold the estimate is dropped). Marker genes by rules in scan_text / scan_store (16S, 12S, 18S, ITS,
 COI, cytb, gltA, ompA/B, sca4, 17 kDa, groEL, msp, fla, osp, IGS, MLST, glpQ, kdr, Bm86, whole genome, metagenomics
 ...). Regression F16-F17. The 200 pilot papers must be asked again (v8) in notebook 12 before the run.
+
+## 2026-12-07 (m) · Publication profile (notebook 21) and new rules (permits, data links, figures)
+
+Where the lab work was done was already in facts (lab_work steps with a country, `lab_vs_field`: research step
+abroad vs commercial service abroad); notebook 13 now writes lab_vs_field.parquet. No new prompt field needed.
+Rules (scan_store, free, every full text): permits (field permit, export / import incl. Nagoya, CITES, MTA,
+landowner consent; read in Methods + ethics / declarations / acknowledgements), data / code links (GitHub, Zenodo,
+Dryad, Figshare, OSF, GBIF, VectorBase...), figure kinds from figure captions (map, phylogeny, distribution model,
+tick photographs). `gtra/metadata_profile.py`: open-access route (diamond = gold in DOAJ without APC), APC list /
+paid, journal kind from the title, regional journals, language, citations (count, FWCI, percentile), retractions,
+citations inside the corpus by group (study income), tested-absent records (prevalence with 0 positive; occurrence
+absences). Notebook 21 runs it all; not yet: policy citations (no open source), predatory-journal lists, received /
+accepted dates (front matter is not in the store).

@@ -418,6 +418,10 @@ if len(KT):
           f"{int(pd.to_numeric(KT.n_died, errors='coerce').fillna(0).sum()):,} | imported "
           f"{int((KT.home_country.ne('') & KT.home_country.ne(KT.country)).sum()):,} | conditions {KT.condition.value_counts().to_dict()}")
     display(CL.summary(KT).head(15))
+LVF = X.lab_vs_field(T, ENT)                     # where the lab work was done vs where the ticks were collected
+LVF.to_parquet(OUT / "lab_vs_field.parquet", index=False)
+print(f"papers saying where lab work was done: {len(LVF):,} | a research step abroad: {int(LVF.research_abroad.sum()):,} | "
+      f"only a commercial service abroad: {int((LVF.outsourced_abroad & ~LVF.research_abroad).sum()):,}")
 RF = T.get("risk_factors", pd.DataFrame())
 print(f"risk factors: {len(RF):,} from {RF.oa_id.nunique() if len(RF) else 0:,} papers"
       + (f" | adjusted {int(RF.adjusted.sum()):,} | measures {RF.measure.value_counts().to_dict()}" if len(RF) else ""))

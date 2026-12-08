@@ -65,10 +65,10 @@ PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / o
 
 # %%
 # 3 · A · Rule-based facts for EVERY paper in the store (free; a few minutes)
-KINDS = list(X.METHODS_RESULTS) + list(X.DATA_SECTIONS)
+KINDS = list(X.METHODS_RESULTS) + list(X.DATA_SECTIONS) + list(X.ETHICS_SECTIONS)
 secs_all = pd.read_parquet(PARSED / "sections.parquet", columns=["work_id", "order", "canonical", "text"],
                            filters=[("canonical", "in", KINDS)])
-objs_all = pd.read_parquet(PARSED / "objects.parquet", columns=["work_id", "caption", "text"])
+objs_all = pd.read_parquet(PARSED / "objects.parquet", columns=["work_id", "kind", "caption", "text"])
 RULES = X.scan_store(secs_all, objs_all)
 RULES.to_parquet(OUT_X / "facts_rules.parquet", index=False)
 for col in ("coordinates", "altitude", "software", "accessions"):
@@ -83,6 +83,9 @@ display(pd.DataFrame({
            "primer sequences", "software named", "commercial kits", "statistical methods", "data-availability statement"]
 ).assign(share=lambda d: (d.papers / n).round(3)))
 print(f"sequences deposited: {int(RULES.n_deposited.sum()):,} accessions | coordinates: {int(RULES.n_coordinates.sum()):,} points")
+for c in ("permits", "data_links", "figure_kinds"):
+    e = RULES[c].fillna("").str.split("; ").explode().loc[lambda x: x.ne("")]
+    print(f"{c}:", (e.value_counts() / n).round(3).to_dict())
 
 # %%
 # 3b · What is used: software, vendors, statistics, data statements (top 20 each)
