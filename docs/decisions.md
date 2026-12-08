@@ -1168,3 +1168,17 @@ Wilson and a paper-level bootstrap 95 % interval (rows of one paper are not inde
 report), papers, missed items noted in `fix`, and "too few" below 50 rows. Also accuracy by study income group and
 continent (the tools must work as well on LMIC papers before any equity claim), the error list (private, Drive
 only), progress per sheet, and one methods sentence per extractor. Precision only: recall needs papers read in full.
+
+## 2026-12-08 (v) · Full-text representativeness (notebook 27) and repo cleanup
+
+`gtra/coverage_weights.py` + notebook 27: coverage of parsed full texts on the final corpus (not the v11 list of
+notebook 09) by decade, OA route, language, journal kind, regional journal, study income group, continent and
+subfield (share, ratio, chi-square, Cramer's V); post-stratification weights (default study income x decade x OA
+route; cells with < 20 full texts merged by dropping the last variable; trimmed at the 99th percentile; rescaled to
+the corpus size), balance before / after (standardised differences), Kish effective sample size, and weighted vs
+unweighted full-text results. Rule: report full-text results with and without weights; the weighted one is the
+corpus estimate; weights do not fix differences inside cells.
+
+Cleanup: the 14 notebooks of the first build moved (not deleted) to `notebooks/legacy_v1_build/`; new
+`docs/PIPELINE.md` (notebooks 01–27: what, cost, output, state, run order); `REPRODUCIBILITY.md`, `README.md` and
+`notebooks/README.md` now say they describe the first build and point to it.

@@ -1,5 +1,7 @@
 # Notebooks
 
+> **Current build: see [`docs/PIPELINE.md`](../docs/PIPELINE.md)** (notebooks 01–27 in `01_corpus/` and `05_fulltext/`, run order, cost, state). The first build's notebooks moved to `legacy_v1_build/` on 2026-12-08. The table below describes the first build.
+
 These are the Colab notebooks that built the GTRA data, copied from Google Drive on 2026-11-25. Before publishing:
 - **outputs were cleared**
 - **paths now point to** `/content/drive/MyDrive/COGNOSX/…` (change to your own)

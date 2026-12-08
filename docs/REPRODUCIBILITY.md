@@ -1,4 +1,6 @@
-# Reproducibility guide — how the GTRA data was built
+# Reproducibility guide — how the GTRA data was built (first build)
+
+> **This page records the first build (2026-11-25, 56,051-paper gold set).** The current build (OpenAlex run `openalex_2026-11-26`, notebooks 01–27) is described in [`PIPELINE.md`](PIPELINE.md). The first build's notebooks are in `notebooks/legacy_v1_build/`.
 
 Reconstructed on 2026-11-25 from 42 Colab notebooks, the `sosci-pipeline` package, the Drive folder `ticks/` and the link list "save link from scholcommlab computer". Counts are copied from the notebooks' saved outputs. Items marked **FLAG** could not be found or need a decision.
 

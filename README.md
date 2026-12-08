@@ -28,12 +28,12 @@ config/                gtra.yaml (broad corpus), legacy climate config, example
 src/sosci_pipeline/    the engine: dedup, enrichment, LLM screening, topics, provenance
 pipeline/reference/    original per-stage Colab scripts (stages/ and analysis/)
 pipeline/fulltext/     tick_sections.py — multilingual section detection in full texts
-notebooks/             Colab runner, exploration only
+notebooks/             Colab notebooks: 01_corpus/ and 05_fulltext/ = current build (docs/PIPELINE.md); legacy_v1_build/ = first build
 data/sample/           small sample to run everything end to end
 data/lookups/          topic_taxonomy.csv (46 topics, theme groups, noise topics, SSA odds ratios)
 validation/            blind validation sample, labels, agreement metrics
 papers/                one folder per paper: analysis, figures, tables
-docs/                  REPRODUCIBILITY.md (step-by-step build), data dictionary, decision log, engine docs
+docs/                  PIPELINE.md (current build, run order), REPRODUCIBILITY.md (first build), data dictionary, decision log
 tests/                 engine tests (pytest)
 explorer/              static web explorer
 ```
@@ -46,7 +46,7 @@ pytest tests                 # engine tests
 sosci --help                 # stage runner, reads config/gtra.yaml
 ```
 
-In Colab, open `notebooks/00_sosci_pipeline_runner.ipynb` and set `base_dir` in `config/gtra.yaml`.
+In Colab, run the numbered notebooks in the order of [`docs/PIPELINE.md`](docs/PIPELINE.md) (open them from GitHub). The older engine runner is `notebooks/00_sosci_pipeline_runner.ipynb`.
 API keys are read from environment variables or Colab secrets, never from files in this repository.
 
 ## Data
