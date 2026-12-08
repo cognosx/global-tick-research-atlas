@@ -1144,3 +1144,17 @@ UMIN, jRCT, KCT, TCTR, NTR, SLCTR, ReBEC, RPCEC) from abstracts and full texts; 
 the NCT number, or the trial record lists the paper's PMID (result / background). Q fever and tularemia kept apart
 (mostly not tick-borne). Live test 2026-12-07: 244 trials (Lyme 130, TBE 57, Q fever 11, tick bite 9, CCHF 8,
 babesiosis 7, alpha-gal 6...); results posted 13 %; sites mostly USA and Europe. WHO ICTRP has no open API.
+
+## 2026-12-07 (t) · Patents (notebook 25)
+
+`gtra/patents.py`: works with Lens.org (secret `LENS_TOKEN`), Google Patents on BigQuery (secret `GCP_PROJECT`), or
+both. Search on title + abstract (claims optional for Lens) with tick genera, tick-borne, acaricide, Lyme / Borrelia,
+Babesia, Theileria, Anaplasma, Ehrlichia, CCHF, SFTS... Each hit gets a relevance label: core, pathogen,
+ticks_context (the word tick near flea / parasite / animal / repellent) are kept; acaricide_only (mostly crop mites)
+and none are moved apart. Lens and Google records are merged by a shared publication key (US pre-grant numbers
+normalised) and grouped into families by union of both family ids. Per family: earliest priority year, first
+applicant and its type (university / public research / company / individual), applicant country and income group,
+offices filed in (any LMIC office), granted, topics (CPC + words: vaccine, diagnostic, ectoparasiticide,
+repellent, biocontrol, device, therapeutic, molecular). Links to the corpus from DOIs / PMIDs in the cited non-patent
+literature. The BigQuery query is dry-run first and refuses above `MAX_GB` (free tier 1 TB / month). Not run
+here (no token / project in the sandbox); tested with simulated records.
