@@ -50,7 +50,8 @@ import numpy as np, pandas as pd, requests
 from pathlib import Path
 import gtra.screen_llm as G, gtra.rescreen as R, gtra.dataset as D, gtra.fulltext_facts as X
 import gtra.funding as FU, gtra.equity as Q, gtra.funding_llm as FUL, gtra.llm_label as LL, gtra.regression as RG
-for mod in (G, R, D, X, FU, Q, FUL, LL, RG): importlib.reload(mod)
+import gtra.awards as AWD
+for mod in (AWD, G, R, D, X, FU, Q, FUL, LL, RG): importlib.reload(mod)
 from gtra.secrets import load_keys
 KEYS = load_keys()
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 100)
@@ -291,6 +292,54 @@ print("funder types (papers), full vs strict:")
 display(pd.concat([FR.groupby("type").oa_id.nunique().rename("full"), STRICT.groupby("type").oa_id.nunique().rename("strict")],
                   axis=1).fillna(0).astype(int).sort_values("full", ascending=False))
 print("paper statements:", pd.Series(STAT2).value_counts().to_dict())
+
+# %%
+# 8f · Grant details and timing (OpenAlex awards): title, funder, scheme, type, amount, currency, start / end
+#      years, lead investigator country; awards of the harvest + awards found from the award numbers in the text.
+#      Timing = publication year vs grant years: before_start (often a wrong link or a continuation grant),
+#      during, 0-2 years after the end, 3+ years after (a grant thanked long after it ended).
+def aw_fetch(url, params):
+    from urllib.parse import urlencode
+    r = fetch(url + "?" + urlencode({k: v for k, v in params.items() if k != "api_key"}))
+    if r is None:
+        raise RuntimeError("OpenAlex call failed")
+    return r
+AC = AWD.AwardCache(OUT / "openalex_awards_cache.json", aw_fetch)
+PA_ = AW[["oa_id", "award_id"]].assign(oa_id=lambda d: d.oa_id.map(G.short_id), source="openalex").dropna()
+PA_ = PA_[PA_.award_id.fillna("").ne("")]
+n1 = AC.by_ids(PA_.award_id)
+txt = FR[FR.sources.fillna("").str.contains("text|jats") & FR.award.fillna("").ne("") & FR.funder_id.fillna("").str.startswith("F")]
+pairs = [(f, a) for f, aw in zip(txt.funder_id, txt.award) for a in str(aw).split("; ") if a.strip()]
+n2 = AC.by_funder_award(pairs)
+found = [(w, AC.data["pairs"].get(f"{f}|{AWD.norm_number(a)}", "")) for w, f, aw in zip(txt.oa_id, txt.funder_id, txt.award)
+         for a in str(aw).split("; ") if a.strip()]
+PT = pd.DataFrame([(w, g) for w, g in found if g], columns=["oa_id", "award_id"]).assign(source="text")
+PAW = pd.concat([PA_, PT]).drop_duplicates(["oa_id", "award_id"])
+YRS = dict(zip(W.oa_id, W.oa_year))
+GT = AWD.table(PAW, AC, YRS)
+GT.to_parquet(OUT / "grants_private.parquet", index=False); AWD.public(GT).to_parquet(OUT / "grants_public.parquet", index=False)
+GPP = AWD.per_paper(GT); GPP.to_parquet(OUT / "grants_per_paper.parquet", index=False)
+print(f"asked OpenAlex: {n1:,} awards by id, {n2:,} (funder, number) pairs from the text | failed calls: {AC.failed}")
+print(f"grant records: {len(GT):,} for {GT.oa_id.nunique():,} papers ({GT.award_id.nunique():,} awards) | by source: "
+      f"{GT.source.value_counts().to_dict()} | text numbers matched to an award: {len(PT):,} of {len(found):,}")
+if len(GT):
+    print("filled:", {c: f"{GT[c].notna().mean() if c in ('amount', 'start_year', 'end_year') else GT[c].fillna('').ne('').mean():.0%}"
+                      for c in ("amount", "start_year", "end_year", "funding_type", "funder_scheme", "pi_country")})
+    print("timing (paper vs grant):", GT.timing.value_counts().to_dict())
+    print("years from grant start to paper (median):", GT.years_from_start.median(), "| years after the end (median, papers after it):",
+          GT[GT.years_after_end.gt(0)].years_after_end.median())
+    display(GT.groupby("funder_name").agg(awards=("award_id", "nunique"), papers=("oa_id", "nunique"),
+                                          median_years_from_start=("years_from_start", "median"),
+                                          before_start=("timing", lambda s: int(s.eq("before_start").sum())))
+            .sort_values("papers", ascending=False).head(15))
+    E = EQ[["oa_id", "study_countries", "study_income"]] if "study_income" in EQ else None
+    if E is not None:
+        g2 = GT.merge(E, on="oa_id", how="left")
+        g2["pi_in_study_country"] = [bool(p) and p in G.S(s).split("|") for p, s in zip(g2.pi_country, g2.study_countries)]
+        print("lead investigator based in a study country (grants with a PI country), by income group:")
+        display(g2[g2.pi_country.ne("")].groupby("study_income").pi_in_study_country.agg(["size", "mean"]).round(3))
+    for cur in GT.currency.dropna().value_counts().head(3).index:
+        print(f"amounts in {cur}:", GT[GT.currency.eq(cur)].amount.describe()[["count", "50%", "max"]].round(0).to_dict())
 
 # %%
 # 9 · Funding x study place: who pays for research where; foreign-only funding by income group; top funders by continent

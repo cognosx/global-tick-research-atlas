@@ -1113,3 +1113,13 @@ country agrees); first / last author gender and women's share of authors with kn
 continent and decade, always with coverage. Private folder; only *_AGGREGATE.csv tables are meant for release.
 The cache was built for the earlier corpus: authors not in it stay unknown (a fill-in run with notebook 05 is
 possible later).
+
+## 2026-12-07 (q) · Grant details and grant-to-paper timing (notebook 17 cell 8f)
+
+`gtra/awards.py`: OpenAlex award records (title, funder, scheme, funding type, amount + currency, start / end
+years, provenance, lead investigator and the country of their institution), cached. Awards come from the harvest
+(works.awards) and from award numbers read in the papers' text when the funder is linked (lookup by funder id +
+number, with and without spaces). Per paper x award: years from grant start to publication, years after the end,
+timing (before_start - often a wrong link or a continuation grant; during; 0-2 years after; 3+ years after).
+Per paper: number of awards, amounts summed per currency (not converted), earliest start. Lead-investigator names
+stay private. Coverage depends on the funder (NIH exporter records are rich; Crossref grants are often bare).
