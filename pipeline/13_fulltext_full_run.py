@@ -167,7 +167,7 @@ LIMIT = 1000
 def first(S):
     if LIMIT is None or len(S) <= LIMIT:
         return S
-    pilot = set(LL.cached_answers(SX, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"])
+    pilot = set(pd.read_parquet(OUT_E / "fulltext_pilot" / "pilot_sample.parquet", columns=["oa_id"]).oa_id)
     import hashlib                                   # stable order across sessions (Python's hash() is not)
     rnd = lambda w: int(hashlib.md5(f"gtra-{w}".encode()).hexdigest()[:8], 16)
     order = S.assign(_p=~S.oa_id.isin(pilot), _r=S.oa_id.map(rnd)).sort_values(["_p", "_r"])
