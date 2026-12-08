@@ -1037,3 +1037,8 @@ Co-infections (facts v7, 200 papers): 131 records from 24 papers, evidence in th
 records read. One denominator error type: "3 of 34" B. afzelii-positive ticks stored with n_tested = all ticks ->
 `of_positive` taken from the evidence when it differs from n_tested. Zero-count records (combination tested, none
 found) are kept as negative results.
+Clinical v2 rerun: 60 records, 450 patients from 51 papers; conditions infection 35, tick attachment / bite 18,
+ectoparasite 4, paralysis 2, alpha-gal 1; pathogen named in the paper for 100 % of infections. 365 of the 450
+patients are from 9 clinical-survey records (e.g. 274 sick dogs in one prevalence study) -> left out of the case
+summary by default. False cases: bovine warts and a seven-legged tick specimen given as "tick attachment", a cell
+culture isolate as a clinical survey -> v3 prompt says what is not a case; regression CL06.

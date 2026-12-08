@@ -1933,6 +1933,28 @@
      }
     }
    ]
+  },
+  {
+   "id": "CL06",
+   "kind": "clinical",
+   "why": "non-tick disease and a tick specimen note are not cases",
+   "title": "Bovine papillomatosis in a cow; and a seven-legged tick",
+   "abstract": "",
+   "text": "## case_report\nA 4-year-old Holstein cow in Kerala, India, had cutaneous warts caused by bovine papillomavirus; a few ticks were also seen on the animal. Autohaemotherapy cured the warts. We also describe an anomalous seven-legged Ixodes ricinus female collected from vegetation.",
+   "checks": [
+    {
+     "in": "cases",
+     "none": {
+      "condition": "tick_attachment_or_bite_reaction"
+     }
+    },
+    {
+     "in": "cases",
+     "none": {
+      "pathogen~": "papilloma"
+     }
+    }
+   ]
   }
  ]
 }

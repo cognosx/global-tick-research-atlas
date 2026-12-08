@@ -24,7 +24,8 @@ from . import screen_llm as G
 from . import fulltext_facts as X
 from . import fulltext_claims as C
 
-CLIN_VERSION = "gtra-clinical-ft-pilot-v2"   # v2: condition (infection, tick attachment, paralysis, alpha-gal...), design
+CLIN_VERSION = "gtra-clinical-ft-pilot-v3"   # v3: not a case = tick specimen notes, non-tick diseases, lab isolates
+# v2: condition (infection, tick attachment, paralysis, alpha-gal...), design
 PATIENTS = ["human", "dog", "cat", "horse", "cattle", "sheep_goat", "pig", "camel", "wildlife", "other_animal"]
 OUTCOMES = ["recovered", "recovered_with_sequelae", "chronic_or_relapse", "died", "euthanised", "unknown"]
 DIAGNOSIS = ["pcr", "sequencing", "serology", "blood_smear", "culture", "histology", "antigen_test",
@@ -62,6 +63,9 @@ animals) and extract one record per patient, or per group when a series reports 
 individual details. It feeds a global atlas of tick-borne disease cases. Each paper has TITLE, ABSTRACT and TEXT
 (case report, methods, results, discussion). Report only cases described by THIS paper, never cases cited from the
 literature (in the discussion or a literature table).
+
+Not a case: a description of a tick specimen (an anomaly, a new record) without a patient; a disease not caused
+by ticks or tick-borne agents (warts, worms, mange...) even when ticks are mentioned; isolates grown in the lab.
 
 Return ONLY a JSON array, one object per paper, same order: {{"i": paper number, "cases": [...]}}; cases = [] when
 the paper describes no clinical case (e.g. a survey, an experiment). Each case:
@@ -173,7 +177,11 @@ def public(t: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
-def summary(t: pd.DataFrame) -> pd.DataFrame:
+def summary(t: pd.DataFrame, surveys: bool = False) -> pd.DataFrame:
+    """Cases by condition, patient and pathogen; clinical surveys (many sick animals sampled) are left out unless
+    surveys=True, since they are prevalence studies of sick animals rather than case descriptions."""
+    if "design" in t and not surveys:
+        t = t[t.design.ne("clinical_survey")]
     keys = ["condition", "patient", "pathogen"] if "condition" in t else ["patient", "pathogen"]
     return t.groupby(keys).agg(cases=("n_patients", "sum"), papers=("oa_id", "nunique"),
                                                   died=("outcome", lambda s: int(s.isin(["died", "euthanised"]).sum()))) \
