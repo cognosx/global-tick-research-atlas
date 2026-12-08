@@ -1099,3 +1099,17 @@ Asia: Yamaguti 1971, Teng & Jiang 1991...; Oceania: Roberts 1970, Barker & Walke
 veterinary textbooks). Per paper: newest / oldest key year, age of the newest key at publication, whether a key
 made for the study's own region (or a global revision) is used, textbook only, unnamed only. Notebook 21 cell 9
 by study continent and decade. Pilot check: all 49 written keys parsed into the expected references.
+
+## 2026-12-07 (p) · Who did what, and women first / last authors (notebook 22, private)
+
+`gtra/authorship.py`: author_contrib sections parsed by rules into 15 CRediT-like roles per author (initials with
+or without dots, "M. D. F." joined, full names, "all authors"; CRediT lists, name (roles [lead]) lists and plain
+sentences). Checked on 6 EuropePMC statements of different styles: all authors matched in 5, roles as written
+(after two fixes: "designed the experiments" is not lab work; "description" is not software). Per paper and role:
+done by a local author (from a study country) or a foreign one; "local hands, foreign minds" = local authors only in
+field / lab / resources roles while conception, analysis, writing, supervision or funding are all foreign.
+Gender: the notebook-05 dual-LLM consensus cache (prob >= 0.9; key "name||ISO2"; name-only fallback when every
+country agrees); first / last author gender and women's share of authors with known gender, by study income,
+continent and decade, always with coverage. Private folder; only *_AGGREGATE.csv tables are meant for release.
+The cache was built for the earlier corpus: authors not in it stay unknown (a fill-in run with notebook 05 is
+possible later).
