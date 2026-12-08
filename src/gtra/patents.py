@@ -355,3 +355,30 @@ def npl_links(rows: pd.DataFrame, doi_to_oa: dict, pmid_to_oa: dict) -> pd.DataF
             if p in pmid_to_oa:
                 out.append({"family": r.family, "pub_key": r.pub_key, "oa_id": pmid_to_oa[p], "how": "pmid"})
     return pd.DataFrame(out, columns=["family", "pub_key", "oa_id", "how"]).drop_duplicates(["family", "oa_id"])
+
+
+FAMILY_DETAIL_COLS = ["family", "title", "priority_year", "first_applicant", "applicants", "applicant_type",
+                      "applicant_country", "inventor_countries", "jurisdictions", "n_jurisdictions", "granted",
+                      "main_topic", "topics", "relevance", "kept", "sources", "pub_keys", "cpc"]
+
+
+def paper_details(links: pd.DataFrame, fam: pd.DataFrame, papers: pd.DataFrame, rows: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per paper x citing patent family: the family's details, the citing publication, the Lens id (for a
+    link https://www.lens.org/lens/patent/<lens_id>) and the paper's title / year / DOI."""
+    f = fam[[c for c in FAMILY_DETAIL_COLS if c in fam]].rename(columns={"title": "patent_title"})
+    d = links[["family", "pub_key", "oa_id", "how"]].merge(f, on="family", how="left").merge(papers, on="oa_id", how="left")
+    if rows is not None and "lens_id" in rows:
+        d = d.merge(rows[["pub_key", "lens_id"]].drop_duplicates("pub_key"), on="pub_key", how="left")
+    if "oa_year" in d:
+        d["patent_minus_paper_years"] = d.priority_year - d.oa_year
+    return d
+
+
+def per_paper_summary(details: pd.DataFrame) -> pd.DataFrame:
+    """One row per paper: number of citing families (all / tick ones), their applicants and topics."""
+    g = details.groupby("oa_id")
+    return pd.DataFrame({"n_patent_families": g.family.nunique(),
+                         "n_tick_patent_families": g.apply(lambda x: x[x.kept.fillna(False).astype(bool)].family.nunique()),
+                         "first_citing_year": g.priority_year.min(),
+                         "applicants": g.first_applicant.agg(lambda s: "; ".join(sorted(set(s.dropna()) - {""}))[:500]),
+                         "topics": g.main_topic.agg(lambda s: "; ".join(sorted(set(s.dropna()))))}).reset_index()

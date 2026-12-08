@@ -135,12 +135,18 @@ for by in ("main_topic", "applicant_type", "applicant_country", "decade"):
 # 7 · Patents citing our papers (DOIs / PMIDs in their non-patent literature), by the paper's study region
 scr = pd.read_parquet(SCREEN / R.FINAL_NAME); scr["oa_id"] = scr.oa_id.map(G.short_id)
 IDS = set(scr[scr.gtra_include.fillna(False).astype(bool)].oa_id)
-W = pd.read_parquet(HARV, columns=["oa_id", "oa_doi", "oa_pmid", "oa_year", "oa_subfield"]); W["oa_id"] = W.oa_id.map(G.short_id)
+W = pd.read_parquet(HARV, columns=["oa_id", "oa_doi", "oa_pmid", "oa_title", "oa_year", "oa_subfield"]); W["oa_id"] = W.oa_id.map(G.short_id)
 W = W[W.oa_id.isin(IDS)].drop_duplicates("oa_id")
 d2o = {PO.norm_doi(d): w for d, w in zip(W.oa_doi.fillna(""), W.oa_id) if d}
 p2o = {p: w for p, w in zip(W.oa_pmid.fillna("").astype(str).str.extract(r"(\d+)")[0].fillna(""), W.oa_id) if p}
 LK = P.npl_links(ROWS, d2o, p2o).merge(FAM[["family", "kept", "priority_year", "main_topic", "applicant_type"]], on="family")
 LK.to_parquet(OUT / "patent_paper_links.parquet", index=False)
+PAP = W[["oa_id", "oa_title", "oa_year", "oa_doi"]].rename(columns={"oa_title": "paper_title"})
+DET = P.paper_details(LK, FAM, PAP, ROWS)                     # one row per paper x citing patent family, with details
+DET.to_parquet(OUT / "patent_paper_details.parquet", index=False); DET.to_excel(OUT / "patent_paper_details.xlsx", index=False)
+P.per_paper_summary(DET).to_parquet(OUT / "patents_per_paper_details.parquet", index=False)
+display(DET[["paper_title", "oa_year", "patent_title", "priority_year", "first_applicant", "applicant_type", "applicant_country",
+             "jurisdictions", "granted", "main_topic", "kept", "lens_id"]].head(15))
 print(f"citations patent family -> corpus paper: {len(LK):,} | papers cited: {LK.oa_id.nunique():,} "
       f"({LK.oa_id.nunique() / len(W):.2%} of the corpus) | families citing: {LK.family.nunique():,} "
       f"(of which tick families: {LK[LK.kept].family.nunique():,})")

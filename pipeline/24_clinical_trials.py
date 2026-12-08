@@ -101,3 +101,32 @@ done = TT[TT.status.eq("completed") & TT.study_type.eq("interventional")]
 print(f"completed interventional trials: {len(done):,} | results posted {done.has_results.mean():.0%} | result PMID listed "
       f"{done.result_pmids.ne('').mean():.0%} | a paper of our corpus linked {done.paper_in_corpus.mean():.0%}")
 display(done.groupby("disease")[["has_results", "paper_in_corpus"]].mean().round(2))
+
+# %%
+# 5 · Details. Trials whose NCT number a paper writes but the condition search missed are fetched by ID. Then:
+#     trial_paper_details (one row per paper x trial, with the trial's details and the paper's title / year) and
+#     trials_per_paper (one row per paper; other registries' numbers kept as numbers: they have no open API)
+MISSING = sorted(set(PI[PI.registry.eq("NCT")].trial_id) - set(T.nct_id))
+XJ = OUT / "ctgov_cited_raw.json"
+EXTRA = json.loads(XJ.read_text()) if XJ.exists() else {}
+todo = [i for i in MISSING if i not in EXTRA]
+if todo:
+    EXTRA.update(TR.by_ids(fetch, todo)); XJ.write_text(json.dumps(EXTRA))
+X = pd.DataFrame([TR.flatten(e) for e in EXTRA.values()])
+if len(X):
+    X["disease"] = X.apply(TR.disease_of, axis=1)
+    X["tick_borne"] = ~X.disease.isin(TR.PARTLY_TICK_BORNE) & X.disease.ne("other")
+    X["site_income"] = X.site_countries.map(lambda s: "|".join(sorted({income.get(c, "") for c in s.split("|") if c} - {""})))
+    X["lmic_site"] = X.site_income.str.contains("low|lower_middle|upper_middle")
+TA = pd.concat([T.assign(found_by="condition_search"), X.assign(found_by="cited_in_paper")], ignore_index=True).drop_duplicates("nct_id")
+TA.to_parquet(OUT / "trials_all.parquet", index=False)
+print(f"NCT numbers in papers missed by the condition search: {len(MISSING)} | found by ID: {len(X)} "
+      f"(tick-borne by their conditions: {int(X.tick_borne.sum()) if len(X) else 0}) | not in the registry (typo / withdrawn): "
+      f"{len(set(MISSING) - set(EXTRA))}")
+PAP = W[["oa_id", "oa_title", "oa_year", "oa_pmid"]].rename(columns={"oa_title": "paper_title"})
+DET = TR.paper_details(LK, TA, PAP)
+DET.to_parquet(OUT / "trial_paper_details.parquet", index=False); DET.to_excel(OUT / "trial_paper_details.xlsx", index=False)
+SUMP = TR.per_paper_summary(DET, PI); SUMP.to_parquet(OUT / "trials_per_paper.parquet", index=False)
+print(f"paper x trial rows: {len(DET):,} | papers: {SUMP.oa_id.nunique():,}")
+display(DET[["paper_title", "oa_year", "nct_id", "how", "trial_title", "status", "phases", "sponsor", "sponsor_class",
+             "site_countries", "has_results", "disease"]].head(15))

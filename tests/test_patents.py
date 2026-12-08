@@ -64,3 +64,13 @@ def test_lens_client_merge_links(tmp_path):
     assert F.iloc[0].applicant_type == "company" and F.iloc[0].applicant_country == "DEU" and F.iloc[0].priority_year == 2008
     L = P.npl_links(r, {"10.1000/abc": "W1"}, {"12345678": "W2"})
     assert set(L.oa_id) == {"W1", "W2"}
+
+
+def test_paper_details():
+    rows = pd.DataFrame([P.from_lens(_lens("L1", "20100123456", 7, doi="10.1000/abc"))])
+    r, F = P.families(rows)
+    L = P.npl_links(r, {"10.1000/abc": "W1"}, {})
+    D = P.paper_details(L, F, pd.DataFrame({"oa_id": ["W1"], "oa_year": [2001]}), r)
+    assert D.iloc[0].lens_id == "L1" and D.iloc[0].first_applicant == "BAYER AG" and D.iloc[0].patent_minus_paper_years == 7
+    S = P.per_paper_summary(D)
+    assert S.iloc[0].n_tick_patent_families == 1

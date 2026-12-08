@@ -151,3 +151,41 @@ def link(trials: pd.DataFrame, paper_ids: pd.DataFrame, pmid_to_oa: dict) -> pd.
                 rows.append({"nct_id": r.nct_id, "oa_id": w, "how": "trial_cites_result" if p in res else "trial_cites_reference",
                              "in_search": True})
     return pd.DataFrame(rows, columns=["nct_id", "oa_id", "how", "in_search"]).drop_duplicates(["nct_id", "oa_id", "how"])
+
+
+def by_ids(fetch, ids, chunk: int = 100) -> dict[str, dict]:
+    """ClinicalTrials.gov records for NCT numbers (e.g. those written in papers but not found by the condition search)."""
+    out: dict[str, dict] = {}
+    ids = sorted({i for i in ids if re.fullmatch(r"NCT\d{8}", G.S(i))})
+    for k in range(0, len(ids), chunk):
+        part = ids[k:k + chunk]
+        r = fetch("https://clinicaltrials.gov/api/v2/studies",
+                  {"filter.ids": ",".join(part), "pageSize": chunk, "fields": FIELDS, "format": "json"}) or {}
+        for s in r.get("studies", []):
+            nid = ((s.get("protocolSection") or {}).get("identificationModule") or {}).get("nctId")
+            if nid:
+                out[nid] = {"study": s, "queries": ["cited_in_paper"]}
+    return out
+
+
+DETAIL_COLS = ["nct_id", "title", "status", "study_type", "phases", "start_year", "completion_year", "sponsor",
+               "sponsor_class", "site_countries", "enrollment", "conditions", "interventions", "has_results", "disease",
+               "tick_borne"]
+
+
+def paper_details(links: pd.DataFrame, trials: pd.DataFrame, papers: pd.DataFrame) -> pd.DataFrame:
+    """One row per paper x trial with the trial's details and the paper's title / year / DOI. Registry numbers
+    other than NCT (no open API) keep the number only."""
+    t = trials[[c for c in DETAIL_COLS if c in trials]].rename(columns={"title": "trial_title"})
+    d = links.merge(t, on="nct_id", how="left").merge(papers, on="oa_id", how="left")
+    if "start_year" in d and "oa_year" in d:
+        d["paper_minus_trial_start"] = d.oa_year - d.start_year
+    return d
+
+
+def per_paper_summary(details: pd.DataFrame, other_ids: pd.DataFrame) -> pd.DataFrame:
+    """One row per paper: NCT trials linked (ids, how), and other registry numbers written in the paper."""
+    a = details.groupby("oa_id").agg(n_trials=("nct_id", "nunique"), nct_ids=("nct_id", lambda s: " ".join(sorted(set(s)))),
+                                     how=("how", lambda s: "; ".join(sorted(set(s)))))
+    o = other_ids[other_ids.registry.ne("NCT")].groupby("oa_id").trial_id.agg(lambda s: " ".join(sorted(set(s)))).rename("other_registry_ids")
+    return a.join(o, how="outer").reset_index()
