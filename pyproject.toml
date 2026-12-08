@@ -3,30 +3,27 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sosci-pipeline"
-version = "2.3.0"
-description = "Reusable science-of-science / meta-research preprocessing and bibliometric analysis pipeline"
-requires-python = ">=3.9"
+name = "gtra"
+version = "0.2.0"
+description = "Global Tick Research Atlas: corpus, extraction, equity and validation code"
+requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.0",
     "pyarrow>=14.0",
-    "pyyaml>=6.0",
-    "rapidfuzz>=3.0",
-    "requests>=2.28",
     "numpy>=1.24",
     "scipy>=1.10",
+    "requests>=2.28",
+    "rapidfuzz>=3.0",
     "openpyxl>=3.1",
+    "pycountry",
+    "country_converter",
 ]
 
 [project.optional-dependencies]
-llm = ["anthropic", "openai", "google-genai", "scikit-learn"]
-topics = ["bertopic", "sentence-transformers", "umap-learn", "hdbscan", "scikit-learn"]
-analysis = ["pycountry", "statsmodels", "pymannkendall", "scikit-learn"]
-all = ["sosci-pipeline[llm,topics,analysis]"]
-
-[project.scripts]
-sosci = "sosci_pipeline.cli:main"
+llm = ["openai"]
+fulltext = ["pymupdf", "trafilatura", "lxml", "beautifulsoup4"]
+all = ["gtra[llm,fulltext]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["sosci_pipeline*"]
+include = ["gtra*", "fulltext*"]

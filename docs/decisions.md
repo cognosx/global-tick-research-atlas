@@ -1212,3 +1212,13 @@ Cleanup: the 14 notebooks of the first build moved (not deleted) to `notebooks/l
 - Open point: two permit rule sets give different shares (notebook 17 statements: collection 3.7 %, export 0.3 %;
   notebook 12 rules shown in 21: field 2.6 %, export 0.5 %) and full-text denominators differ (12,328 / 13,332 /
   14,064). One definition to choose before the papers.
+
+## 2026-12-08 (y) · Repository cleaned to the current build
+
+On request, every file not used by the current build was removed (124 files): the `sosci_pipeline` engine and its
+config, `pipeline/reference/`, first-build notebooks (enrichment, extraction benchmarks, structure analysis, side
+analyses, climate runners, legacy screening), `validation/`, `explorer/`, the paper placeholders, first-build data
+tables (topics, GBD, World Bank, GBIF, funder list, validation sheets) and first-build docs (`REPRODUCIBILITY.md`,
+engine docs, preliminary results). Kept data: `gold/gold_included_ids.parquet` (comparison set of notebooks 03, 04),
+`lexicon/curated_additions.csv`, `validation/gtra_v1_validation_labels.parquet`. Everything removed is on the branch
+`archive/first-build`. `pyproject.toml` now installs `gtra` + `fulltext`; README rewritten with current numbers.

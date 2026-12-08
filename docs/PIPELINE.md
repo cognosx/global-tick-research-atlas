@@ -1,7 +1,7 @@
 # Current pipeline (GTRA v1, OpenAlex run `openalex_2026-11-26`)
 
-This is the build used for the papers. [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md) records the **first** build
-(56,051-paper gold set, 2026-11-25); its notebooks are kept in `notebooks/legacy_v1_build/`.
+This is the build used for the papers. The first build (56,051-paper gold set, 2026-11-25) and its notebooks are on
+the branch `archive/first-build`.
 
 Every notebook below is generated from code in `src/gtra/` and mirrored as a plain script in `pipeline/` (same
 number). Open notebooks **from GitHub** in Colab (File > Open notebook > GitHub): a notebook saved back from Colab
@@ -53,8 +53,7 @@ Cost: **free** = no paid API; **LLM** = paid language-model calls (estimate prin
 4. Fill the check sheets (notebooks 11, 12, 14, 16, 17, 18, 19, 20, 25) → **26** after each one.
 5. **25** once a Lens token or a Google Cloud project is set.
 
-## Other notebook folders
+## Inputs from the first build
 
-`02_enrichment/`, `03_extraction_benchmarks/`, `04_structure_analysis/` and `06_side_analyses/` were built on the
-first build's screened set (103,737 records). They are still the source of some inputs (for example the gender
-cache of notebook 22) but have not been rerun on the current corpus.
+Notebook 22 reads the gender cache made by the first build's `05_gender_enrichment` notebook (on the Drive; the
+notebook itself is on the branch `archive/first-build`). Notebooks 03 and 04 compare with `data/gold/gold_included_ids.parquet`.

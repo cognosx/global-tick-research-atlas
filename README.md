@@ -1,58 +1,61 @@
 # Global Tick Research Atlas (GTRA)
 
-An open, deduplicated and enriched map of the world's research on ticks and tick-borne diseases.
+An open, deduplicated and enriched map of the world's research on ticks: who studies ticks, where, with whose
+money, with what methods, and what the papers report.
 
-**Question behind the atlas:** does global tick research go where ticks and tick-borne diseases do harm?
+**Question behind the atlas:** does global tick research go where ticks and tick-borne diseases do harm, and who
+leads it?
 
-> Status: under construction. Release `v1.0` (cut-off 31 Dec 2025) is in preparation.
+> Status: under construction. Release `v1.0` is in preparation.
 
-## Key numbers (working version, to be frozen in v1.0)
+## Key numbers (OpenAlex run `openalex_2026-11-26`, working version)
 
 | Item | Value |
 | --- | --- |
-| Raw records harvested (7 sources) | ~337,500 |
-| Unique works after deduplication | ~334,300 |
-| Confirmed tick papers (2000–2026) | ~82,000 |
-| Topics (BERTopic) | 46, of which 8 noise topics removed |
+| Records screened by the LLMs | 76,339 |
+| Included tick papers (ticks are the subject of study) | 33,259 |
+| Papers with a parsed full text | 14,064 (42 %) |
+| Screening accuracy (598 records, weighted) | sensitivity 98.9 %, specificity 99.1 % |
 
 ## What is inside
 
-- **Pipeline**: harvest → clean → deduplicate → tick-relevance screening → topics → enrichment → analysis.
-- **Enrichment**: authorships and countries (ROR), funders, ORCID, venues (DOAJ, Scimago), open-access status (Unpaywall), citations (OpenCitations), study location, tick × pathogen × host entities.
-- **Benchmarks** (planned): disease burden (GBD), outbreaks (WOAH-WAHIS), livestock (FAO), tick occurrence (GBIF).
+- **Corpus** (notebooks 01–05): OpenAlex harvest, deduplication, document types, abstract enrichment, two-model LLM
+  screening with re-screening and a weighted validation.
+- **Content** (06–16): entities from abstracts; full-text harvest, sections and extraction (facts, occurrence records,
+  "first report" claims, host-tick-pathogen network).
+- **Equity and context** (17–25): funding and local leadership, sequences deposited and acaricide resistance, research
+  gaps and reporting quality, clinical cases, publication profile, author contributions, policy citations, clinical
+  trials, patents.
+- **Quality** (26–27): precision of every extractor from hand checks; representativeness of the full-text subset and
+  correction weights.
 
 ## Repository layout
 
 ```
-config/                gtra.yaml (broad corpus), legacy climate config, example
-src/sosci_pipeline/    the engine: dedup, enrichment, LLM screening, topics, provenance
-pipeline/reference/    original per-stage Colab scripts (stages/ and analysis/)
-pipeline/fulltext/     tick_sections.py — multilingual section detection in full texts
-notebooks/             Colab notebooks: 01_corpus/ and 05_fulltext/ = current build (docs/PIPELINE.md); legacy_v1_build/ = first build
-data/sample/           small sample to run everything end to end
-data/lookups/          topic_taxonomy.csv (46 topics, theme groups, noise topics, SSA odds ratios)
-validation/            blind validation sample, labels, agreement metrics
-papers/                one folder per paper: analysis, figures, tables
-docs/                  PIPELINE.md (current build, run order), REPRODUCIBILITY.md (first build), data dictionary, decision log
-tests/                 engine tests (pytest)
-explorer/              static web explorer
+src/gtra/          the GTRA code (screening, extraction, equity, funding, validation...)
+src/fulltext/      reusable full-text toolkit (harvest, store, section parsing)
+notebooks/         Colab notebooks: 01_corpus/ and 05_fulltext/ (generated from the code)
+pipeline/          the same notebooks as plain Python scripts (same numbers)
+tests/             pytest tests and LLM regression cases
+data/              small shared tables used by the notebooks
+docs/              PIPELINE.md (run order, cost, state), decisions.md (decision log), data_dictionary.md
 ```
 
 ## Quick start
 
 ```bash
-pip install -e ".[all]"      # or: pip install -e .  for the core only
-pytest tests                 # engine tests
-sosci --help                 # stage runner, reads config/gtra.yaml
+pip install -e ".[all]"
+pytest tests
 ```
 
-In Colab, run the numbered notebooks in the order of [`docs/PIPELINE.md`](docs/PIPELINE.md) (open them from GitHub). The older engine runner is `notebooks/00_sosci_pipeline_runner.ipynb`.
-API keys are read from environment variables or Colab secrets, never from files in this repository.
+In Colab, run the numbered notebooks in the order of [`docs/PIPELINE.md`](docs/PIPELINE.md), opening them from
+GitHub. API keys are read from Colab secrets or environment variables, never from files in this repository.
 
 ## Data
 
-The full dataset is too large for GitHub. It will be published on Zenodo with a DOI for each release.
-Only identifiers and openly licensed metadata are shared. Raw exports from licensed databases (WoS, Scopus, Dimensions, Lens) and full texts are not redistributed.
+The full dataset is too large for GitHub and will be published on Zenodo with a DOI for each release. Only
+identifiers and openly licensed metadata are shared. Abstracts, full texts, quotes from papers, inferred gender and
+ORCID-derived data are not redistributed.
 
 ## How to cite
 
@@ -67,5 +70,7 @@ Led by Maxime Descartes Mbogning Fonkou (CognosX), with domain expertise from ti
 - Code: MIT (see `LICENSE`)
 - Derived data and documentation: CC BY 4.0 (see `DATA_LICENSE`)
 
-### Pipeline order (v1.0)
-`02 dedup` → `02b document types, part A (rules)` → `02c abstract enrichment` → `02b part B (LLM) + validation sheet` → `03 screening` → `03c re-screen records that gained an abstract` → `03b second pass on "uncertain"` → `04 record kinds + recall audit` → `05 validation metrics` → freeze v1.0 → `06 entities pilot (v1.1)`.
+## Earlier work
+
+Files from the first build (rule screen, three-model screen, 56,051-paper gold set, engine package, enrichment and
+topic notebooks) were removed on 2026-12-08. They are kept on the branch `archive/first-build`.
