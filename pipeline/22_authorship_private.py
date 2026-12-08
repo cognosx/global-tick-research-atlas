@@ -42,10 +42,13 @@ EQP    = PRE / "funding_equity" / "equity_per_paper.parquet"          # notebook
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 import glob
 _GC = "gender_name_cache/gender_fullname_cache.jsonl"                 # written by notebooks/02_enrichment/05_gender_enrichment
-_KNOWN = f"{Path(ROOT).parent}/ticks/preprocessing_data/{_GC}"       # where the first build left it (TICKS/ticks/...)
+_BON = Path(ROOT).parent.parent                                        # .../COGNOS X bon
+_EXACT = [f"{_BON}/RESEARCH/TICKS/ticks/preprocessing_data/{_GC}",       # where the first build left it (found 2026-12-08)
+          f"{Path(ROOT).parent}/ticks/preprocessing_data/{_GC}"]
+_KNOWN = next((f for f in _EXACT if os.path.isfile(f)), "")
 _TRY = [f"{ROOT}/preprocessing_data/{_GC}", f"{Path(ROOT).parent}/preprocessing_data/{_GC}",
         f"{Path(ROOT).parent}/*/preprocessing_data/{_GC}", f"{Path(ROOT).parent.parent}/*/preprocessing_data/{_GC}"]
-GENDER_CACHE = _KNOWN if os.path.isfile(_KNOWN) else ""                # exact path first: no folder scan (Drive can time out)
+GENDER_CACHE = _KNOWN                                                  # exact paths first: no folder scan (Drive can time out)
 if not GENDER_CACHE:
     GENDER_CACHE = next((f for pat in _TRY for f in sorted(glob.glob(pat))), "")   # or paste the full path here
 print("gender cache:", GENDER_CACHE or "NOT FOUND: paste its path in GENDER_CACHE (file gender_fullname_cache.jsonl)")
