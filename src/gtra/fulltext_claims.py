@@ -384,3 +384,62 @@ def review_sheet(t: pd.DataFrame, path, n_papers: int = 30, seed: int = 13) -> p
         r.loc[hit, ["correct", "fix"]] = old.loc[k[hit], ["correct", "fix"]].to_numpy()
     r.to_excel(path, index=False)
     return r
+
+
+def references_from_works(works: pd.DataFrame) -> dict[str, set]:
+    """oa_id -> set of cited OpenAlex ids (oa_referenced_works: a list, a JSON list or a ';'-joined string)."""
+    import json
+    out = {}
+    for w, v in zip(works.oa_id.map(G.short_id), works.get("oa_referenced_works", pd.Series([None] * len(works)))):
+        if v is None or (isinstance(v, float) and v != v):
+            out[w] = set()
+            continue
+        if isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                v = re.split(r"[;|,\s]+", v)
+        out[w] = {G.short_id(x) for x in list(v) if G.S(x).strip()}
+    return out
+
+
+def citation_check(t: pd.DataFrame, refs: dict) -> pd.DataFrame:
+    """Does a first-record claim cite the earlier papers of the corpus that already report the organism in that
+    country (earlier_in_corpus)? Per claim:
+      earlier_cited_records / earlier_cited_mentions   the earlier papers that the claiming paper cites
+      citation_status
+        not_checked            not an own country-level first record (see earlier_in_corpus)
+        no_earlier             nothing earlier in the corpus: the claim stands as far as the corpus can tell
+        refs_unknown           earlier papers exist but OpenAlex has no reference list for the claiming paper
+        earlier_cited          the paper cites at least one earlier record paper: the authors knew it (often a
+                               narrower claim: first molecular detection, first in a host, first in a region)
+        earlier_not_cited      earlier record papers exist and none is cited: possibly overlooked prior work
+        only_mentions_not_cited  only weaker evidence (abstract mentions), none cited
+    """
+    t = t.copy()
+    rec = t.get("earlier_papers", pd.Series("", index=t.index)).fillna("").str.split()
+    men = t.get("earlier_mentions", pd.Series("", index=t.index)).fillna("").str.split()
+    chk = t.get("earlier_checked", pd.Series(False, index=t.index)).fillna(False).astype(bool)
+    st, cr, cm, nr = [], [], [], []
+    for w, r, m, k in zip(t.oa_id, rec, men, chk):
+        R = refs.get(w)
+        nr.append(len(R) if R is not None else None)
+        r, m = set(r or []), set(m or [])
+        c_r = sorted(r & R) if R else []
+        c_m = sorted(m & R) if R else []
+        cr.append(" ".join(c_r)); cm.append(" ".join(c_m))
+        if not k:
+            st.append("not_checked")
+        elif not r and not m:
+            st.append("no_earlier")
+        elif not R:
+            st.append("refs_unknown")
+        elif c_r or c_m:
+            st.append("earlier_cited")
+        elif r:
+            st.append("earlier_not_cited")
+        else:
+            st.append("only_mentions_not_cited")
+    t["n_references"] = nr
+    t["earlier_cited_records"], t["earlier_cited_mentions"], t["citation_status"] = cr, cm, st
+    return t

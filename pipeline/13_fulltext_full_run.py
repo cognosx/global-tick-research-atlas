@@ -353,6 +353,15 @@ MEN = C.mentions_from_release(pd.read_parquet(next(rel07.glob("paper_organisms*.
                               pd.read_parquet(next(rel07.glob("paper_places*.parquet"))))
 CT = C.checks(C.table(CANS, SC), dict(zip(SC.oa_id, SC.oa_title.fillna("") + "\n" + SC.snippets)))
 CT = C.earlier_in_corpus(CT, FIELD, T["prevalence"], dict(zip(YEARS_ALL.oa_id, YEARS_ALL.oa_year)), MEN)
+REFS_W = C.references_from_works(pd.read_parquet(Path(f"{ROOT}/data_raw/{RUN}/A_ticks/works.parquet"),
+                                                columns=["oa_id", "oa_referenced_works"]))
+CT = C.citation_check(CT, REFS_W)                 # do first records cite the earlier corpus papers?
+cc = CT[CT.citation_status.ne("not_checked")]
+print("first records checked against the corpus:", cc.citation_status.value_counts().to_dict())
+if len(cc):
+    display(cc[cc.citation_status.isin(["earlier_not_cited", "earlier_cited"])][
+        ["oa_id", "oa_year", "organism", "with", "qualifier", "country", "citation_status", "earlier_papers",
+         "earlier_cited_records", "earlier_mentions"]].head(25))
 CT.to_parquet(OUT / "claims_private.parquet", index=False)
 C.public(CT).to_csv(OUT / f"claims_{TAG}_public.csv", index=False)
 if len(CT):

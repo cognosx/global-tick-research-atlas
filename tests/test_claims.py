@@ -72,3 +72,17 @@ def test_claim_limited_to_a_tick_and_scope():
     assert e.earlier_papers.tolist() == ["W1", "", "", ""]
     assert e.earlier_checked.tolist() == [True, True, False, False]
     assert e.organism_unresolved.tolist() == [False, False, False, True]
+
+
+def test_citation_check():
+    import pandas as pd
+    from gtra import fulltext_claims as CC
+    t = pd.DataFrame({"oa_id": ["W5", "W6", "W7", "W8", "W9"],
+                      "earlier_papers": ["W1 W2", "W1", "", "W3", ""], "earlier_mentions": ["", "", "", "", "W4"],
+                      "earlier_checked": [True, True, True, True, True]})
+    refs = CC.references_from_works(pd.DataFrame({"oa_id": ["W5", "W6", "W7", "W8", "W9"],
+                                                  "oa_referenced_works": [["https://openalex.org/W2"], ["W9"], [], None, '["W0"]']}))
+    c = CC.citation_check(t, refs)
+    assert list(c.citation_status) == ["earlier_cited", "earlier_not_cited", "no_earlier", "refs_unknown",
+                                       "only_mentions_not_cited"]
+    assert c.earlier_cited_records[0] == "W2"

@@ -114,6 +114,15 @@ MEN = C.mentions_from_release(pd.read_parquet(next(rel.glob("paper_organisms*.pa
                               pd.read_parquet(next(rel.glob("paper_places*.parquet"))))
 T = C.earlier_in_corpus(T, pd.read_parquet(OCC) if OCC.exists() else None, pd.read_parquet(PREV) if PREV.exists() else None,
                         dict(zip(YEARS_ALL.oa_id, YEARS_ALL.oa_year)), MEN)
+REFS_W = C.references_from_works(pd.read_parquet(Path(f"{ROOT}/data_raw/{RUN}/A_ticks/works.parquet"),
+                                                columns=["oa_id", "oa_referenced_works"]))
+T = C.citation_check(T, REFS_W)                 # do first records cite the earlier corpus papers?
+cc = T[T.citation_status.ne("not_checked")]
+print("first records checked against the corpus:", cc.citation_status.value_counts().to_dict())
+if len(cc):
+    display(cc[cc.citation_status.isin(["earlier_not_cited", "earlier_cited"])][
+        ["oa_id", "oa_year", "organism", "with", "qualifier", "country", "citation_status", "earlier_papers",
+         "earlier_cited_records", "earlier_mentions"]].head(25))
 T.to_parquet(OUT_C / "claims_private.parquet", index=False)
 C.public(T).to_csv(OUT_C / "claims_public.csv", index=False)
 print(f"claims: {len(T)} from {T.oa_id.nunique()} papers | own {T.own.mean():.0%} | hedged {T.hedged.mean():.0%} | "

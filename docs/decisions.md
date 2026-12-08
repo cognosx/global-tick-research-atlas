@@ -1078,3 +1078,13 @@ paid, journal kind from the title, regional journals, language, citations (count
 citations inside the corpus by group (study income), tested-absent records (prevalence with 0 positive; occurrence
 absences). Notebook 21 runs it all; not yet: policy citations (no open source), predatory-journal lists, received /
 accepted dates (front matter is not in the store).
+
+## 2026-12-07 (n) · First records vs citations of earlier corpus papers
+
+`claims.citation_check`: for own country-level first records, the earlier corpus papers found by
+earlier_in_corpus (records of this run: occurrences / positive field prevalence; mentions: abstract entities of
+notebook 07) are matched with the claiming paper's reference list (OpenAlex oa_referenced_works). Status:
+no_earlier, earlier_cited (the authors cite earlier evidence: often a narrower claim - first molecular, first in
+a host or region; see the qualifier), earlier_not_cited (possibly overlooked prior work), only_mentions_not_cited,
+refs_unknown (no reference list in OpenAlex). Not proof either way: the earlier paper may report another region
+of the country, or the claim may cite a non-indexed source. Runs in notebooks 13 (cell 9c) and 16.
