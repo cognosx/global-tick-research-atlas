@@ -43,3 +43,10 @@ def test_coinfections():
 
 def test_cases_load():
     assert len(RG.load_cases("clinical")) >= 3
+
+
+def test_coinfections_validate_twice():
+    o = X.validate_facts({"coinfections": [{"pathogens": ["Borrelia burgdorferi s.l.", "Anaplasma phagocytophilum"],
+                                            "n_coinfected": 7, "n_tested": 412}]})
+    again = X.validate_facts(o)
+    assert again["coinfections"][0]["n_coinfected"] == 7 and again["coinfections"][0]["n_pathogens"] == 2

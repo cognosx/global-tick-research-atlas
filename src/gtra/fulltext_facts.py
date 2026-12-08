@@ -638,7 +638,10 @@ def validate_facts(o: dict) -> dict | None:
     for c in _list(o.get("coinfections")):
         if not isinstance(c, dict):
             continue
-        pats = [G.S(x).strip() for x in _list(c.get("pathogens")) if G.S(x).strip()]
+        raw = c.get("pathogens") or c.get("pathogen") or []
+        if isinstance(raw, str):                               # "Borrelia burgdorferi + Anaplasma phagocytophilum"
+            raw = re.split(r"\s*(?:\+|;|/|,|\band\b|&)\s*", raw)
+        pats = [G.S(x).strip() for x in _list(raw) if G.S(x).strip()]
         if len(set(p.lower() for p in pats)) < 2:
             continue
         nt, nc = _int(c.get("n_tested")), _int(c.get("n_coinfected"))
