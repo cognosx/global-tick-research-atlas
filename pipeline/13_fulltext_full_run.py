@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 13 · Full-text extraction, full run: entities (v8), facts (v5), occurrence records (v1) and novelty claims (v1), then the host–tick–pathogen network
+# # 13 · Full-text extraction, full run: entities (v8), facts (v7), occurrence records, novelty claims, research gaps and clinical cases, then the host–tick–pathogen network
 # 
 # **What it does.** The prompts tested in notebooks 11 and 12 (four audits against the papers' text, regression set
 # passed) run on every included paper whose full text has Methods or Results sections (notebook 10). Same inputs as in
@@ -25,6 +25,15 @@
 # Introduction to Conclusion), five papers per call; papers without full text are covered by their title and abstract.
 # Each "first record" claim is checked against EARLIER papers of the corpus (records and abstract mentions).
 # 
+# **Facts v7** (notebooks 12, 19, 20): + the reporting-quality block (checklist) and co-infections.
+# **Research gaps** (notebook 19, `gtra-gaps-ft-pilot-v3`): gaps, recommendations, limitations from the candidate
+# sentences of the abstract, Introduction, Discussion and Conclusion, five papers per call.
+# **Clinical cases** (notebook 20, `gtra-clinical-ft-pilot-v4`): case reports and series selected without cost; one
+# record per patient or group, deaths per record, imported cases; public file without place, symptoms or quotes.
+# 
+# **First 1,000 papers.** `LIMIT = 1000` in cell 6 runs every prompt on the same random 1,000 full-text papers (the
+# pilot papers included, already answered); audit those outputs before setting `LIMIT = None` for the rest.
+# 
 # **Network** (as notebook 15): host–tick–pathogen links with counts and papers, gaps (hosts rarely screened, ticks
 # never tested, always-negative pairs), node and edge lists, in `fulltext_full/network/`.
 
@@ -46,8 +55,8 @@ from pathlib import Path
 import gtra.entities as E, gtra.taxa_lexicon as TX, gtra.lookups as L, gtra.llm_label as LL, gtra.screen_llm as G
 import gtra.rescreen as R, gtra.dataset as D
 import gtra.fulltext_extract as F, gtra.fulltext_facts as X, gtra.regression as RG, gtra.fulltext_occurrence as O
-import gtra.fulltext_claims as C, gtra.network as N
-for mod in (G, L, E, TX, LL, R, D, F, X, RG, O, C, N): importlib.reload(mod)
+import gtra.fulltext_claims as C, gtra.network as N, gtra.fulltext_gaps as GPS, gtra.fulltext_clinical as CL
+for mod in (G, L, E, TX, LL, R, D, F, X, RG, O, C, N, GPS, CL): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
 
 # %%
@@ -65,12 +74,13 @@ PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 L.LOOKUP_DIR = PRE / "lookups"
 G.PROVIDERS["gpt_6_luna"]["model"] = "gpt-6-luna"
-ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v5, as validated in notebooks 11-12
+ENT_VERSION, FACTS_VERSION = F.FT_VERSION, X.FACTS_VERSION       # v8 and v7, as validated in notebooks 11, 12, 19, 20
 OCC_VERSION = O.OCC_VERSION                                         # v1, as validated in notebook 14
-CLAIMS_VERSION = C.CLAIMS_VERSION                                   # v1, as validated in notebook 16
+CLAIMS_VERSION = C.CLAIMS_VERSION                                   # as validated in notebook 16
+GAPS_VERSION, CLIN_VERSION = GPS.GAPS_VERSION, CL.CLIN_VERSION       # notebooks 19 and 20
 TAG = "ft_v8"
 PRICE_IN, PRICE_OUT = None, None                        # <-- $ per 1M input / output tokens, to see the cost in 5
-print(ENT_VERSION, "|", FACTS_VERSION, "|", OCC_VERSION, "|", CLAIMS_VERSION, "|", OUT)
+print(ENT_VERSION, "|", FACTS_VERSION, "|", OCC_VERSION, "|", CLAIMS_VERSION, "|", GAPS_VERSION, "|", CLIN_VERSION, "|", OUT)
 
 # %%
 # 3 · Included papers (as notebook 07 cell 3) + author keywords (notebook 07 cell 4)
@@ -118,6 +128,24 @@ SC = recs[recs.oa_id.isin(SNIP)][["oa_id", "oa_title", "abstract", "oa_year"]].c
 SC["snippets"] = SC.oa_id.map(SNIP)
 print(f"novelty claims: candidate sentences in {len(SC):,} of {len(recs):,} included papers "
       f"({SC.oa_id.isin(set(SE.oa_id)).sum():,} with full text) | characters to send {SC.snippets.str.len().sum():,}")
+# research gaps: candidate sentences (abstract, Introduction, Discussion, Conclusion, Limitations) of every included paper
+GSNIP = GPS.snippets_from_store(PARSED / "sections.parquet", recs.oa_id, dict(zip(recs.oa_id, recs.abstract)),
+                                dict(zip(recs.oa_id, recs.oa_title.fillna(""))))
+SG = recs[recs.oa_id.isin(GSNIP)][["oa_id", "oa_title", "abstract", "oa_year"]].copy()
+SG["snippets"] = SG.oa_id.map(GSNIP)
+print(f"research gaps: candidate sentences in {len(SG):,} papers | characters to send {SG.snippets.str.len().sum():,}")
+# clinical cases: case reports / series among the full texts (no cost), with their case, methods, results, discussion
+ksec = pd.read_parquet(PARSED / "sections.parquet", columns=["work_id", "order", "canonical", "text"],
+                       filters=[("canonical", "in", list(CL.TEXT_SECTIONS))])
+ksec = ksec[ksec.work_id.isin(set(recs.oa_id))]
+have = ksec.groupby("work_id").canonical.agg(set)
+cand = recs[recs.oa_id.isin(have.index)]
+cand = cand[[CL.is_case_report(t, a, have.get(w, set())) for w, t, a in zip(cand.oa_id, cand.oa_title, cand.abstract)]]
+SK = cand[["oa_id", "oa_title", "abstract", "oa_year"]].merge(
+    CL.clinical_text(ksec[ksec.work_id.isin(set(cand.oa_id))]).rename("full_text"), left_on="oa_id", right_index=True, how="left")
+SK["full_text"] = SK.full_text.fillna("")
+del ksec
+print(f"clinical: {len(SK):,} case reports / series with full text | characters to send {SK.full_text.str.len().sum():,}")
 
 # %%
 # 4b · Regression check of both prompts (cached: no cost if notebooks 11 and 12 ran it)
@@ -125,21 +153,41 @@ REG_E = RG.run("entities", cache_dir=LLM_CACHE, call=True)
 REG_X = RG.run("facts", cache_dir=LLM_CACHE, call=True)
 REG_O = RG.run("occurrence", cache_dir=LLM_CACHE, call=True)
 REG_C = RG.run("claims", cache_dir=LLM_CACHE, call=True)
-REG_OK = bool(REG_E.passed.all() and REG_X.passed.all() and REG_O.passed.all() and REG_C.passed.all())
-display(pd.concat([REG_E, REG_X, REG_O, REG_C])[lambda d: ~d.passed])
+REG_G = RG.run("gaps", cache_dir=LLM_CACHE, call=True)
+REG_K = RG.run("clinical", cache_dir=LLM_CACHE, call=True)
+REGS = [REG_E, REG_X, REG_O, REG_C, REG_G, REG_K]
+REG_OK = all(bool(r.passed.all()) for r in REGS)
+display(pd.concat(REGS)[lambda d: ~d.passed])
 
 # %%
 # 5 · Estimate before paying (one paper per call; ≈ 4 characters per token; answers ≈ pilot size)
+#     LIMIT: the same random papers for every prompt (the 200 pilot papers first, already answered); None = all
+LIMIT = 1000
+def first(S):
+    if LIMIT is None or len(S) <= LIMIT:
+        return S
+    pilot = set(LL.cached_answers(SX, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"])
+    import hashlib                                   # stable order across sessions (Python's hash() is not)
+    rnd = lambda w: int(hashlib.md5(f"gtra-{w}".encode()).hexdigest()[:8], 16)
+    order = S.assign(_p=~S.oa_id.isin(pilot), _r=S.oa_id.map(rnd)).sort_values(["_p", "_r"])
+    return order.head(LIMIT).drop(columns=["_p", "_r"])
+KEEP = set(first(SX).oa_id) if LIMIT else None
+lim = lambda S: S if KEEP is None else S[S.oa_id.isin(KEEP)]
+SE_, SX_, SG_, SK_ = lim(SE), lim(SX), lim(SG), lim(SK)
+SC_ = SC if KEEP is None else SC[SC.oa_id.isin(KEEP)]
+print(f"this run: {len(SX_):,} papers with full text (LIMIT = {LIMIT})")
 def est(S, prompt, msg, version, out_chars):
     done = LL.cached_answers(S, version, LLM_CACHE)["gpt_6_luna"]
     todo = S[~S.oa_id.isin(done)]
     tin = (len(prompt) * len(todo) + todo.full_text.str.len().sum() + todo.abstract.str.len().sum()) / 4
     return len(done), len(todo), tin, len(todo) * out_chars / 4
-rows = {"entities": est(SE, F.FT_PROMPT, F.message_ft, ENT_VERSION, 6000),
-        "facts": est(SX, X.FACTS_PROMPT, X.message_facts, FACTS_VERSION, 8000),
-        "occurrences": est(SX, O.OCC_PROMPT, O.message_occ, OCC_VERSION, 10000)}
-dc = LL.cached_answers(SC, CLAIMS_VERSION, LLM_CACHE)["gpt_6_luna"]; tc = SC[~SC.oa_id.isin(dc)]
-rows["claims"] = (len(dc), len(tc), (len(C.CLAIMS_PROMPT) * len(tc) / 5 + tc.snippets.str.len().sum()) / 4, len(tc) * 600 / 4)
+rows = {"entities": est(SE_, F.FT_PROMPT, F.message_ft, ENT_VERSION, 6000),
+        "facts": est(SX_, X.FACTS_PROMPT, X.message_facts, FACTS_VERSION, 9000),
+        "occurrences": est(SX_, O.OCC_PROMPT, O.message_occ, OCC_VERSION, 10000),
+        "clinical": est(SK_, CL.CLIN_PROMPT, CL.message_clinical, CLIN_VERSION, 700)}
+for name, S_, prompt, ver, oc in (("claims", SC_, C.CLAIMS_PROMPT, CLAIMS_VERSION, 600), ("gaps", SG_, GPS.GAPS_PROMPT, GAPS_VERSION, 500)):
+    dn = LL.cached_answers(S_, ver, LLM_CACHE)["gpt_6_luna"]; tn = S_[~S_.oa_id.isin(dn)]
+    rows[name] = (len(dn), len(tn), (len(prompt) * len(tn) / 5 + tn.snippets.str.len().sum()) / 4, len(tn) * oc / 4)
 E5 = pd.DataFrame(rows, index=["answered", "to ask", "input tokens", "output tokens"]).T
 E5["input M"], E5["output M"] = (E5["input tokens"] / 1e6).round(1), (E5["output tokens"] / 1e6).round(1)
 display(E5[["answered", "to ask", "input M", "output M"]])
@@ -147,23 +195,27 @@ if PRICE_IN and PRICE_OUT:
     print(f"≈ ${(E5['input tokens'].sum() * PRICE_IN + E5['output tokens'].sum() * PRICE_OUT) / 1e6:,.0f} for both")
 else:
     print("set PRICE_IN / PRICE_OUT in cell 2 to see the cost")
-print(f"time ≈ {(E5['to ask'].drop('claims').sum()) * 30 / 10 / 3600:,.1f} h for the three full-text prompts at ~30 s per call "
-      f"with 10 calls in parallel; claims ≈ {E5.loc['claims', 'to ask'] / 5 * 15 / 10 / 3600:,.1f} h")
+print(f"time ≈ {(E5.loc[['entities', 'facts', 'occurrences'], 'to ask'].sum()) * 30 / 10 / 3600:,.1f} h for the three "
+      f"full-text prompts at ~30 s per call with 10 calls in parallel; claims + gaps + clinical ≈ "
+      f"{(E5.loc[['claims', 'gaps'], 'to ask'].sum() / 5 * 15 + E5.loc['clinical', 'to ask'] / 5 * 40) / 10 / 3600:,.1f} h")
 
 # %%
 # 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS / RUN_OCCURRENCES / RUN_CLAIMS = True after reading 4b and 5). In chunks;
 #     safe to stop and rerun (one prompt per session is easiest).
 RUN_ENTITIES, RUN_FACTS, RUN_OCCURRENCES, RUN_CLAIMS = False, False, False, False
+RUN_GAPS, RUN_CLINICAL = False, False
 CHUNK = 1000
 LL.WORKERS = 10                                      # more in parallel = faster, if your OpenAI rate limit allows
-if RUN_ENTITIES or RUN_FACTS or RUN_OCCURRENCES or RUN_CLAIMS:
+if RUN_ENTITIES or RUN_FACTS or RUN_OCCURRENCES or RUN_CLAIMS or RUN_GAPS or RUN_CLINICAL:
     assert REG_OK, "a regression check fails (cell 4b): fix it before the full run"
 t0 = time.time()
 for name, on, S_, prompt, msg, val, ver, bs in (
-        ("entities", RUN_ENTITIES, SE, F.FT_PROMPT, F.message_ft, F.validate_ft, ENT_VERSION, 1),
-        ("facts", RUN_FACTS, SX, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION, 1),
-        ("occurrences", RUN_OCCURRENCES, SX, O.OCC_PROMPT, O.message_occ, O.validate_occ, OCC_VERSION, 1),
-        ("claims", RUN_CLAIMS, SC, C.CLAIMS_PROMPT, C.message_claims, C.validate_claims, CLAIMS_VERSION, 5)):
+        ("entities", RUN_ENTITIES, SE_, F.FT_PROMPT, F.message_ft, F.validate_ft, ENT_VERSION, 1),
+        ("facts", RUN_FACTS, SX_, X.FACTS_PROMPT, X.message_facts, X.validate_facts, FACTS_VERSION, 1),
+        ("occurrences", RUN_OCCURRENCES, SX_, O.OCC_PROMPT, O.message_occ, O.validate_occ, OCC_VERSION, 1),
+        ("claims", RUN_CLAIMS, SC_, C.CLAIMS_PROMPT, C.message_claims, C.validate_claims, CLAIMS_VERSION, 5),
+        ("gaps", RUN_GAPS, SG_, GPS.GAPS_PROMPT, GPS.message_gaps, GPS.validate_gaps, GAPS_VERSION, 5),
+        ("clinical", RUN_CLINICAL, SK_, CL.CLIN_PROMPT, CL.message_clinical, CL.validate_clinical, CLIN_VERSION, 5)):
     if not on:
         continue
     for s in range(0, len(S_), CHUNK):
@@ -173,8 +225,12 @@ ENT0 = LL.cached_answers(SE, ENT_VERSION, LLM_CACHE)["gpt_6_luna"]
 ANS = LL.cached_answers(SX, FACTS_VERSION, LLM_CACHE)["gpt_6_luna"]
 OANS = {w: O.validate_occ(o) for w, o in LL.cached_answers(SX, OCC_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
 CANS = {w: C.validate_claims(o) for w, o in LL.cached_answers(SC, CLAIMS_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
+GANS = {w: GPS.validate_gaps(o) for w, o in LL.cached_answers(SG, GAPS_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
+KANS = {w: CL.validate_clinical(o) for w, o in LL.cached_answers(SK, CLIN_VERSION, LLM_CACHE)["gpt_6_luna"].items()}
 print(f"answers: entities {len(ENT0):,} of {len(SE):,} | facts {len(ANS):,} of {len(SX):,} | "
-      f"occurrences {len(OANS):,} of {len(SX):,} | claims {len(CANS):,} of {len(SC):,}")
+      f"occurrences {len(OANS):,} of {len(SX):,} | claims {len(CANS):,} of {len(SC):,} | gaps {len(GANS):,} of {len(SG):,} | "
+      f"clinical {len(KANS):,} of {len(SK):,}")
+print("(the steps below use the papers answered so far: with LIMIT they describe the first run)")
 
 # %%
 # 7 · After the LLM (no cost): clean-up and roles (as notebook 11), facts tables and checks (as notebook 12), union
@@ -327,6 +383,42 @@ for k in ("tick_host", "pathogen_tick", "pathogen_tick_host", "pathogen_host"):
                                        "prevalence_pct", "n_infested", "n_examined", "countries"]])
 print("hosts rarely / never screened:"); display(HG.head(15))
 print("ticks never tested:"); display(TG[TG.status.eq("never tested")].head(15))
+
+# %%
+# 9e · Research gaps (as notebook 19), reporting checklist, clinical cases (as notebook 20), co-infections
+GT = GPS.checks(GPS.table(GANS, SG), dict(zip(SG.oa_id, SG.oa_title.fillna("") + "\n" + SG.snippets)))
+EQP = PRE / "funding_equity" / "equity_per_paper.parquet"
+if EQP.exists():
+    SCN = dict(pd.read_parquet(EQP, columns=["oa_id", "study_countries"]).values)
+    GT["country_paper"] = GT.oa_id.map(SCN).fillna(""); GT["country_any"] = GT.country.where(GT.country.ne(""), GT.country_paper)
+GT.to_parquet(OUT / "gaps_private.parquet", index=False); GPS.public(GT).to_csv(OUT / f"gaps_{TAG}_public.csv", index=False)
+if len(GT):
+    print(f"gaps: {len(GT):,} items from {GT.oa_id.nunique():,} papers | evidence in the text {GT.evidence_in_text.mean():.1%} | "
+          f"summary copied {GT.summary_copied.mean():.1%} | open gaps {GT.status.eq('open').sum():,}")
+    display(pd.crosstab(GT.topic, GT.kind, margins=True).sort_values("All", ascending=False).head(14))
+RULES_P = OUT_E / "fulltext_facts" / "facts_rules.parquet"      # notebook 12 scans every paper of the store
+SEQP = PRE / "sequences_resistance" / "sequences_per_paper.parquet"
+SQ = pd.read_parquet(SEQP) if SEQP.exists() else pd.DataFrame(columns=["oa_id", "n_own"])
+fl = sorted((PRE / "funding_equity").glob("statement_flags*.parquet"))
+ETH = set(pd.read_parquet(fl[-1]).query("ethics_approval").oa_id) if fl else set()
+seqd = set(T["lab_work"].oa_id[T["lab_work"].step.eq("sequencing")]) | set(SQ.oa_id[SQ.n_own.gt(0)])
+RL = pd.read_parquet(RULES_P) if RULES_P.exists() else pd.DataFrame()
+coords = set(RL.work_id[RL.n_coordinates.gt(0)]) if "n_coordinates" in RL else set()
+CLST = X.checklist(T["sampling"], coords, seqd, set(SQ.oa_id[SQ.n_own.gt(0)]), ETH)
+CLST.to_parquet(OUT / "reporting_checklist.parquet", index=False)
+if len(CLST):
+    print(f"checklist: {len(CLST):,} papers | field studies {int(CLST.field_study.sum()):,} | mean score {CLST.score.mean():.2f}")
+    display(pd.DataFrame({c: [CLST[c].dropna().astype(bool).mean(), CLST[c].notna().sum()] for c in X.CHECKLIST},
+                         index=["met", "applicable"]).T.round(3).sort_values("met"))
+KT = CL.checks(CL.table(KANS, SK), dict(zip(SK.oa_id, SK.oa_title.fillna("") + "\n" + SK.abstract.fillna("") + "\n" + SK.full_text)))
+KT.to_parquet(OUT / "clinical_private.parquet", index=False); CL.public(KT).to_csv(OUT / f"clinical_{TAG}_public.csv", index=False)
+if len(KT):
+    print(f"clinical: {len(KT):,} records, {int(KT.n_patients.sum()):,} patients from {KT.oa_id.nunique():,} papers | deaths "
+          f"{int(pd.to_numeric(KT.n_died, errors='coerce').fillna(0).sum()):,} | imported "
+          f"{int((KT.home_country.ne('') & KT.home_country.ne(KT.country)).sum()):,} | conditions {KT.condition.value_counts().to_dict()}")
+    display(CL.summary(KT).head(15))
+K = T.get("coinfections", pd.DataFrame())
+print(f"co-infections: {len(K):,} records from {K.oa_id.nunique() if len(K) else 0:,} papers")
 
 # %%
 # 10 · Checks: full text vs the abstract dataset of notebook 07, on the same papers

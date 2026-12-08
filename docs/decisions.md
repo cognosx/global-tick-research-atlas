@@ -1048,3 +1048,11 @@ with outcome unknown; theileriosis outbreak: 11 died) -> v4 `n_died` per record;
 (a Japanese researcher infected in Malaysia was once given JPN, once nothing) -> v4 `home_country` when it differs
 from the country of infection = imported case. One new false case (a dipping trial on cows). Regression CL01 / CL02
 now check home_country and n_died.
+
+## 2026-12-07 (k) · Notebook 13 ready for the first 1,000 papers
+
+Notebook 13 now runs six prompts: entities v8, facts v7 (with the reporting block and co-infections), occurrences,
+claims, gaps v3 (candidate sentences of every included paper) and clinical v4 (case reports selected without
+cost). `LIMIT = 1000` (cell 5) takes the same 1,000 full-text papers for every prompt: the 200 pilot papers first
+(already answered), then a stable random order (md5 of the id, the same in every session). New cell 9e: gaps table,
+reporting checklist, clinical cases, co-infections. Audit after this run, then LIMIT = None.
