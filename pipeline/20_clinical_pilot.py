@@ -8,7 +8,7 @@
 # 
 # **Design.** Selection without cost: a `case_report` section, or "case report", "a case of", "case series",
 # "a 54-year-old" in the title or abstract. The LLM reads the case report, methods, results and discussion (trimmed
-# to 14,000 characters), five papers per call, prompt `gtra-clinical-ft-pilot-v3`, one record per patient (or per
+# to 14,000 characters), five papers per call, prompt `gtra-clinical-ft-pilot-v4`, one record per patient (or per
 # group in a series). Cases cited from the literature are not counted. Pilot: 60 case reports drawn at random.
 # Regression: CL01-CL05 (imported case, dog series with deaths, survey with a literature case = no case, alpha-gal allergy, tick attached to the eye, non-tick disease = no case).
 # 
@@ -120,12 +120,13 @@ print(f"case records: {len(T)} ({T.n_patients.sum()} patients) from {T.oa_id.nun
 print("condition:", T.condition.value_counts().to_dict(), "| design:", T.design.value_counts().to_dict())
 print("patients:", T.groupby("patient").n_patients.sum().to_dict())
 print("outcome:", T.outcome.value_counts().to_dict(), "| tick bite:", T.tick_bite.value_counts().to_dict())
-print("imported (travel_from given):", int(T.travel_from.ne("").sum()), "| country known:", f"{T.country.ne('').mean():.0%}")
+print("imported (home country differs):", int((T.home_country.ne("") & T.home_country.ne(T.country)).sum()),
+      "| deaths:", int(pd.to_numeric(T.n_died, errors="coerce").fillna(0).sum()), "| country known:", f"{T.country.ne('').mean():.0%}")
 print("patients by design:", T.groupby("design").n_patients.sum().to_dict(),
       "(clinical surveys = sick animals sampled for a prevalence study: left out of the case summary)")
 display(CL.summary(T).head(15))
-cols = ["oa_id", "condition", "design", "patient", "n_patients", "age_years", "sex", "country", "travel_from", "tick_bite", "tick", "pathogen",
-        "diagnosis", "treatment", "outcome", "year", "evidence"]
+cols = ["oa_id", "condition", "design", "patient", "n_patients", "age_years", "sex", "country", "home_country", "tick_bite", "tick", "pathogen",
+        "diagnosis", "treatment", "outcome", "n_died", "year", "evidence"]
 display(T[cols].head(20))
 
 # %%

@@ -19,7 +19,7 @@ def test_selection():
 
 def test_validate_and_public():
     o = CL.validate_clinical({"cases": [{"patient": "human", "n_patients": 1, "age_years": 54, "sex": "Female",
-                                          "country": "South Africa", "travel_from": "ZAF", "tick_bite": "reported",
+                                          "country": "South Africa", "home_country": "DEU", "tick_bite": "reported",
                                           "pathogen": "Rickettsia africae", "diagnosis": ["PCR", "eschar"],
                                           "treatment": ["doxycycline"], "outcome": "recovered", "year": "2019",
                                           "evidence": "Rickettsia africae DNA was detected", "place": "Kruger"}]})

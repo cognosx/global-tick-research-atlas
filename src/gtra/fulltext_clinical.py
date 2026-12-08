@@ -24,7 +24,8 @@ from . import screen_llm as G
 from . import fulltext_facts as X
 from . import fulltext_claims as C
 
-CLIN_VERSION = "gtra-clinical-ft-pilot-v3"   # v3: not a case = tick specimen notes, non-tick diseases, lab isolates
+CLIN_VERSION = "gtra-clinical-ft-pilot-v4"   # v4: n_died per record, home_country (imported cases) instead of travel_from
+# v3: not a case = tick specimen notes, non-tick diseases, lab isolates
 # v2: condition (infection, tick attachment, paralysis, alpha-gal...), design
 PATIENTS = ["human", "dog", "cat", "horse", "cattle", "sheep_goat", "pig", "camel", "wildlife", "other_animal"]
 OUTCOMES = ["recovered", "recovered_with_sequelae", "chronic_or_relapse", "died", "euthanised", "unknown"]
@@ -80,14 +81,16 @@ the paper describes no clinical case (e.g. a survey, an experiment). Each case:
 - "place": the place of infection or residence AS WRITTEN, or ""; "country": ISO 3166 alpha-3 of where the
   infection was most likely acquired (not of the hospital, when the paper says the patient travelled), or "";
 - "exposure": list from {EXPOSURE};
-- "travel_from": country (ISO alpha-3) visited before the illness, or "";
+- "home_country": ISO alpha-3 of where the patient lives when it differs from "country" (an imported or travel
+  case: a German tourist infected in South Africa -> country ZAF, home_country DEU), else "";
 - "tick_bite": "reported", "not_noticed" or "not_stated"; "tick": tick species found on or named for the patient
   AS WRITTEN, or ""; "days_bite_to_onset": number or null;
 - "pathogen": the confirmed or most likely tick-borne agent AS WRITTEN (genus species, virus name), or "" (also
   "" for mites, lice or other ectoparasites and for allergies);
 - "co_pathogens": list of other agents found at the same time, or [];
 - "diagnosis": list from {DIAGNOSIS}; "symptoms": list of the main signs, short, lower case, <= 8;
-- "treatment": list from {TREATMENT}; "outcome": one of {OUTCOMES};
+- "treatment": list from {TREATMENT}; "outcome": one of {OUTCOMES} (for a group: the outcome of most patients);
+- "n_died": integer, patients of this record who died or were euthanised (0 when all survived, null if not stated);
 - "year": year of illness onset or diagnosis as written, or null;
 - "evidence": <= 30 words copied from the text that best supports pathogen and outcome."""
 
@@ -126,7 +129,7 @@ def validate_clinical(o: dict) -> dict | None:
                     ("female", "male", "mixed") else "",
                     "place": G.S(c.get("place")).strip(), "country": C._country(c.get("country")),
                     "exposure": sorted({X._enum(e, EXPOSURE, "other") for e in X._list(c.get("exposure"))}),
-                    "travel_from": C._country(c.get("travel_from")),
+                    "home_country": C._country(c.get("home_country") or c.get("travel_from")),
                     "tick_bite": G.S(c.get("tick_bite")).strip().lower() if G.S(c.get("tick_bite")).strip().lower()
                     in ("reported", "not_noticed") else "not_stated",
                     "tick": G.S(c.get("tick")).strip(), "days_bite_to_onset": _num(c.get("days_bite_to_onset")),
@@ -136,6 +139,7 @@ def validate_clinical(o: dict) -> dict | None:
                     "symptoms": [G.S(x).strip().lower() for x in X._list(c.get("symptoms")) if G.S(x).strip()][:8],
                     "treatment": sorted({X._enum(e, TREATMENT, "other") for e in X._list(c.get("treatment"))}),
                     "outcome": X._enum(c.get("outcome"), OUTCOMES, "unknown"),
+                    "n_died": int(_num(c.get("n_died"))) if _num(c.get("n_died")) is not None else None,
                     "year": int(_num(c.get("year"))) if _num(c.get("year")) and 1900 < _num(c.get("year")) < 2100 else None,
                     "evidence": G.S(c.get("evidence")).strip()})
     return {"cases": out[:30]}
@@ -184,5 +188,5 @@ def summary(t: pd.DataFrame, surveys: bool = False) -> pd.DataFrame:
         t = t[t.design.ne("clinical_survey")]
     keys = ["condition", "patient", "pathogen"] if "condition" in t else ["patient", "pathogen"]
     return t.groupby(keys).agg(cases=("n_patients", "sum"), papers=("oa_id", "nunique"),
-                                                  died=("outcome", lambda s: int(s.isin(["died", "euthanised"]).sum()))) \
+                                                  died=("n_died", lambda s: int(pd.to_numeric(s, errors="coerce").fillna(0).sum()))) \
         .reset_index().sort_values("cases", ascending=False)

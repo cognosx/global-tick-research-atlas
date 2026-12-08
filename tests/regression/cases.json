@@ -1850,7 +1850,7 @@
      "has": {
       "patient": "human",
       "country": "ZAF",
-      "travel_from": "ZAF",
+      "home_country": "DEU",
       "outcome": "recovered",
       "pathogen~": "africae"
      }
@@ -1863,20 +1863,15 @@
    "why": "dog series as a group; died",
    "title": "Canine babesiosis in Nigeria",
    "abstract": "",
-   "text": "## case_report\nFive dogs from Ibadan, Nigeria, were presented with anaemia and haemoglobinuria. Babesia rossi was identified in blood smears and confirmed by PCR. Three dogs were treated with diminazene aceturate and recovered; two died within 48 h.",
+   "text": "## case_report\nFive dogs from Ibadan, Nigeria, were presented with anaemia and haemoglobinuria. Babesia rossi was identified in blood smears and confirmed by PCR. All five were treated with diminazene aceturate; three recovered and two died within 48 h.",
    "checks": [
     {
      "in": "cases",
      "has": {
       "patient": "dog",
       "country": "NGA",
-      "pathogen~": "rossi"
-     }
-    },
-    {
-     "in": "cases",
-     "has": {
-      "outcome": "died"
+      "pathogen~": "rossi",
+      "n_died": 2
      }
     }
    ]

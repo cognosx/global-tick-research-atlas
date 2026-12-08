@@ -1042,3 +1042,9 @@ ectoparasite 4, paralysis 2, alpha-gal 1; pathogen named in the paper for 100 % 
 patients are from 9 clinical-survey records (e.g. 274 sick dogs in one prevalence study) -> left out of the case
 summary by default. False cases: bovine warts and a seven-legged tick specimen given as "tick attachment", a cell
 culture isolate as a clinical survey -> v3 prompt says what is not a case; regression CL06.
+Clinical v3 rerun: 56 records, 456 patients, 48 papers; the three false cases are gone (warts, seven-legged tick,
+lungworm). Two losses: (1) deaths inside group records disappeared (SFTS: 7 patients, 2 died, recorded as one group
+with outcome unknown; theileriosis outbreak: 11 died) -> v4 `n_died` per record; (2) "travel_from" was ambiguous
+(a Japanese researcher infected in Malaysia was once given JPN, once nothing) -> v4 `home_country` when it differs
+from the country of infection = imported case. One new false case (a dipping trial on cows). Regression CL01 / CL02
+now check home_country and n_died.
