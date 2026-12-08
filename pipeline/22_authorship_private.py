@@ -40,7 +40,13 @@ AUTH   = Path(f"{ROOT}/data_raw/{RUN}/A_ticks/authorships.parquet")
 SCREEN = PRE / "screening"
 EQP    = PRE / "funding_equity" / "equity_per_paper.parquet"          # notebook 17
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
-GENDER_CACHE = "/content/drive/MyDrive/COGNOSX/ticks/preprocessing_data/gender_name_cache/gender_fullname_cache.jsonl"   # notebook 05
+import glob
+_GC = "gender_name_cache/gender_fullname_cache.jsonl"                 # written by notebooks/02_enrichment/05_gender_enrichment
+_TRY = [f"{ROOT}/preprocessing_data/{_GC}", f"{Path(ROOT).parent}/preprocessing_data/{_GC}",
+        f"{Path(ROOT).parent}/*/preprocessing_data/{_GC}", f"{Path(ROOT).parent.parent}/*/preprocessing_data/{_GC}",
+        f"{Path(ROOT).parent.parent}/*/*/preprocessing_data/{_GC}", f"/content/drive/MyDrive/*/ticks/preprocessing_data/{_GC}"]
+GENDER_CACHE = next((f for pat in _TRY for f in sorted(glob.glob(pat))), "")   # or paste the full path here
+print("gender cache:", GENDER_CACHE or "NOT FOUND: paste its path in GENDER_CACHE (file gender_fullname_cache.jsonl)")
 OUT    = PRE / "authorship_private";  OUT.mkdir(parents=True, exist_ok=True)
 
 # %%

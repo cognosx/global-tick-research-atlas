@@ -102,7 +102,7 @@ else:
 ALL = pd.concat([OAP, OVR], ignore_index=True)
 ALL.to_parquet(OUT / "policy_citations.parquet", index=False)
 PP = W[["oa_id", "oa_year", "oa_subfield"]].merge(PO.per_paper(ALL, YR), on="oa_id", how="left")
-PP["policy_cited"] = PP.policy_cited.fillna(False).astype(bool)
+PP["policy_cited"] = PP.policy_cited.map(lambda x: x is True or x == 1)
 if EQP.exists():
     EQ = pd.read_parquet(EQP, columns=["oa_id", "study_income", "study_continent"]); PP = PP.merge(EQ, on="oa_id", how="left")
 PP["decade"] = PP.oa_year // 10 * 10

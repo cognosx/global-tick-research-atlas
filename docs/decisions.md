@@ -1195,3 +1195,20 @@ Cleanup: the 14 notebooks of the first build moved (not deleted) to `notebooks/l
 - Notebook 27: `POPULATION = "open_access"` option (closed papers: 40 % of the corpus, 3 % with full text, weights ~34,
   effective sample size 2,873 of 14,064 with "all"); main full-text estimates on the open literature, whole-corpus
   weighted figures as sensitivity. Coverage detail tables show levels with 50+ papers only.
+
+## 2026-12-08 (x) · Review of notebooks 21–25 outputs: findings and fixes
+
+- **Retracted papers**: OpenAlex lists 27 retracted tick works 2000–2026; the corpus has 0. OpenAlex prefixes their titles
+  with "RETRACTED:", which the notice rule (`record_kind.NOTICE`, `doc_types`) reads as a retraction notice. Notebook 21
+  now lists every retracted work of the harvest with its screening decision (`retracted_in_harvest.csv`). To decide for
+  v1.1: keep retracted articles as a flagged layer (not notices), excluded from analyses but counted.
+- Notebook 21: "PubMed" (837) and blank (2,592) were shown as top journals: papers whose primary OpenAlex location is
+  a repository or has no source. Journal tables now use journal-type sources only, with the shares printed.
+- Notebook 22: the gender cache path was the anonymised repo path (0 names found); it is now searched on the Drive.
+- Notebook 23: without Overton, the OpenAlex proxy finds 23 citations (22 from one ECDC report): not reportable.
+- Notebook 24: ran as expected; trials are a context dataset (8 % of completed interventional trials link to a corpus
+  paper, as tick-focused inclusion predicts).
+- Notebook 25: no source configured yet.
+- Open point: two permit rule sets give different shares (notebook 17 statements: collection 3.7 %, export 0.3 %;
+  notebook 12 rules shown in 21: field 2.6 %, export 0.5 %) and full-text denominators differ (12,328 / 13,332 /
+  14,064). One definition to choose before the papers.

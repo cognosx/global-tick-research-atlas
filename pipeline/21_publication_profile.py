@@ -73,7 +73,11 @@ display(pd.crosstab(k.study_income, k.journal_kind, normalize="index").round(3).
 print("regional journals / non-English papers by income group:")
 display(k.groupby("study_income")[["regional_journal", "non_english"]].mean().round(3).reindex(INC))
 print("languages:", P.language.value_counts().head(12).to_dict())
-print("top journals:"); display(P.journal.value_counts().head(20).rename("papers").to_frame())
+JOURNAL_TYPES = {"journal", "conference", "book series", "ebook platform", "book"}
+in_journal = P.source_type.fillna("").str.lower().isin(JOURNAL_TYPES) & P.journal.fillna("").ne("")
+print(f"papers whose main OpenAlex record is a journal: {in_journal.mean():.1%} | a repository (PubMed, Europe PMC, preprint "
+      f"servers...): {P.source_type.fillna('').str.lower().eq('repository').mean():.1%} | no source: {P.journal.fillna('').eq('').mean():.1%}")
+print("top journals:"); display(P[in_journal].journal.value_counts().head(20).rename("papers").to_frame())
 P.groupby(["journal", "journal_kind", "regional_journal"]).size().rename("papers").reset_index() \
  .sort_values("papers", ascending=False).to_csv(OUT / "journals.csv", index=False)
 
@@ -85,7 +89,19 @@ grp = dict(zip(P.oa_id, P.study_income.replace("", None)))
 IC = M.internal_citations(W, grp); IC.to_csv(OUT / "internal_citations.csv", index=False)
 display(IC.pivot(index="citing", columns="cited", values="share_of_citing").reindex(index=INC, columns=INC).round(3))
 RET = P[P.retracted][["oa_id", "year", "journal"]]; RET.to_csv(OUT / "retracted.csv", index=False)
-print(f"retracted papers: {len(RET)} -> retracted.csv (remove from the analyses)")
+print(f"retracted papers among the included: {len(RET)} -> retracted.csv (remove from the analyses)")
+# Where did the harvest's retracted papers go? OpenAlex prefixes their titles with "RETRACTED:", which the notice rule
+# of the screening can take for a retraction notice and exclude.
+RH = pd.read_parquet(HARV, columns=["oa_id", "oa_title", "oa_year", "oa_is_retracted"]); RH["oa_id"] = RH.oa_id.map(G.short_id)
+RH = RH[RH.oa_is_retracted.map(lambda x: x is True or str(x).lower() == "true")].drop_duplicates("oa_id")
+keep = [c for c in ("gtra_include", "gtra_class", "gtra_record_kind", "record_kind", "gtra_doc_type", "gtra_decision_from") if c in scr]
+RH = RH.merge(scr[["oa_id"] + keep].drop_duplicates("oa_id"), on="oa_id", how="left")
+RH["title_starts_retracted"] = RH.oa_title.fillna("").str.match(r"(?i)\s*retracted\b")
+RH.drop(columns="oa_title").to_csv(OUT / "retracted_in_harvest.csv", index=False)
+print(f"retracted works in the harvest: {len(RH)} | title starts with 'RETRACTED': {int(RH.title_starts_retracted.sum())} | "
+      f"included: {int(RH.get('gtra_include', pd.Series(dtype=bool)).fillna(False).astype(bool).sum())}")
+if len(RH):
+    display(RH.drop(columns="oa_title").groupby([c for c in ["title_starts_retracted"] + keep if c != "gtra_decision_from"], dropna=False).size().rename("works").to_frame())
 
 # %%
 # 7 · Permits, data / code links, figure kinds (rules of notebook 12, papers with full text)
