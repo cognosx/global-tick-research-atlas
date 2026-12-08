@@ -42,10 +42,12 @@ EQP    = PRE / "funding_equity" / "equity_per_paper.parquet"          # notebook
 PARSED = Path(ROOT) / "fulltext_store" / "parsed"
 import glob
 _GC = "gender_name_cache/gender_fullname_cache.jsonl"                 # written by notebooks/02_enrichment/05_gender_enrichment
+_KNOWN = f"{Path(ROOT).parent}/ticks/preprocessing_data/{_GC}"       # where the first build left it (TICKS/ticks/...)
 _TRY = [f"{ROOT}/preprocessing_data/{_GC}", f"{Path(ROOT).parent}/preprocessing_data/{_GC}",
-        f"{Path(ROOT).parent}/*/preprocessing_data/{_GC}", f"{Path(ROOT).parent.parent}/*/preprocessing_data/{_GC}",
-        f"{Path(ROOT).parent.parent}/*/*/preprocessing_data/{_GC}", f"/content/drive/MyDrive/*/ticks/preprocessing_data/{_GC}"]
-GENDER_CACHE = next((f for pat in _TRY for f in sorted(glob.glob(pat))), "")   # or paste the full path here
+        f"{Path(ROOT).parent}/*/preprocessing_data/{_GC}", f"{Path(ROOT).parent.parent}/*/preprocessing_data/{_GC}"]
+GENDER_CACHE = _KNOWN if os.path.isfile(_KNOWN) else ""                # exact path first: no folder scan (Drive can time out)
+if not GENDER_CACHE:
+    GENDER_CACHE = next((f for pat in _TRY for f in sorted(glob.glob(pat))), "")   # or paste the full path here
 print("gender cache:", GENDER_CACHE or "NOT FOUND: paste its path in GENDER_CACHE (file gender_fullname_cache.jsonl)")
 OUT    = PRE / "authorship_private";  OUT.mkdir(parents=True, exist_ok=True)
 
@@ -88,22 +90,25 @@ HM.groupby("study_income")[["local_hands", "local_minds", "foreign_minds", "loca
 # %%
 # 5 · Women as first / last authors (inferred gender; consensus answers only) by study region and decade
 GC = A.load_gender(GENDER_CACHE)
-GP = A.gender_positions(AU, GC)
-GP["study_income"] = GP.oa_id.map(INC).fillna(""); GP["continent"] = GP.oa_id.map(CONT).fillna("")
-YR = pd.read_parquet(PRE / "dedupe/works_canonical.parquet", columns=["oa_id", "oa_year"]).assign(oa_id=lambda d: d.oa_id.map(G.short_id))
-GP = GP.merge(YR, on="oa_id", how="left"); GP["decade"] = GP.oa_year // 10 * 10
-GP.to_parquet(OUT / "gender_positions_private.parquet", index=False)
-print(f"gender cache: {len(GC):,} names | authors with a gender: {GP.n_known.sum() / GP.n_authors.sum():.0%}")
-def tab(by):
-    d = GP[GP[by].ne("") & ~GP[by].astype(str).str.contains(r"\|")]
-    r = d.groupby(by).agg(papers=("oa_id", "size"),
-                          first_known=("first_gender", lambda s: round(s.ne("unknown").mean(), 3)),
-                          women_first=("first_gender", lambda s: round(s.eq("F").sum() / max(1, s.ne("unknown").sum()), 3)),
-                          last_known=("last_gender", lambda s: round(s.ne("unknown").mean(), 3)),
-                          women_last=("last_gender", lambda s: round(s.eq("F").sum() / max(1, s.ne("unknown").sum()), 3)),
-                          women_authors=("n_women", "sum"), known_authors=("n_known", "sum"))
-    r["women_share_of_known"] = (r.women_authors / r.known_authors).round(3)
-    return r.drop(columns=["women_authors", "known_authors"])
-for by in ("study_income", "continent", "decade"):
-    t = tab(by); t.to_csv(OUT / f"women_first_last_by_{by}_AGGREGATE.csv"); print(f"\nby {by}:"); display(t)
-print("\n(read women_first / women_last only with first_known / last_known: low coverage = weak estimate)")
+if not GC:
+    print("no gender cache found: this section is skipped (set GENDER_CACHE in cell 2)")
+else:
+    GP = A.gender_positions(AU, GC)
+    GP["study_income"] = GP.oa_id.map(INC).fillna(""); GP["continent"] = GP.oa_id.map(CONT).fillna("")
+    YR = pd.read_parquet(PRE / "dedupe/works_canonical.parquet", columns=["oa_id", "oa_year"]).assign(oa_id=lambda d: d.oa_id.map(G.short_id))
+    GP = GP.merge(YR, on="oa_id", how="left"); GP["decade"] = GP.oa_year // 10 * 10
+    GP.to_parquet(OUT / "gender_positions_private.parquet", index=False)
+    print(f"gender cache: {len(GC):,} names | authors with a gender: {GP.n_known.sum() / GP.n_authors.sum():.0%}")
+    def tab(by):
+        d = GP[GP[by].ne("") & ~GP[by].astype(str).str.contains(r"\|")]
+        r = d.groupby(by).agg(papers=("oa_id", "size"),
+                              first_known=("first_gender", lambda s: round(s.ne("unknown").mean(), 3)),
+                              women_first=("first_gender", lambda s: round(s.eq("F").sum() / max(1, s.ne("unknown").sum()), 3)),
+                              last_known=("last_gender", lambda s: round(s.ne("unknown").mean(), 3)),
+                              women_last=("last_gender", lambda s: round(s.eq("F").sum() / max(1, s.ne("unknown").sum()), 3)),
+                              women_authors=("n_women", "sum"), known_authors=("n_known", "sum"))
+        r["women_share_of_known"] = (r.women_authors / r.known_authors).round(3)
+        return r.drop(columns=["women_authors", "known_authors"])
+    for by in ("study_income", "continent", "decade"):
+        t = tab(by); t.to_csv(OUT / f"women_first_last_by_{by}_AGGREGATE.csv"); print(f"\nby {by}:"); display(t)
+    print("\n(read women_first / women_last only with first_known / last_known: low coverage = weak estimate)")

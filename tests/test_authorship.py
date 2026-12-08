@@ -46,3 +46,8 @@ def test_hands_and_minds_and_gender(tmp_path):
                       "countries": ["NG", "CM", "GB"]})
     g = A.gender_positions(a, cache).iloc[0]
     assert g.first_gender == "F" and g.last_gender == "M" and g.n_known == 2
+
+
+def test_load_gender_missing_path():
+    from gtra import authorship as A
+    assert A.load_gender("") == {} and A.load_gender(".") == {} and A.load_gender("/no/such/file.jsonl") == {}

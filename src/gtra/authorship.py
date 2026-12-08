@@ -162,9 +162,9 @@ def hands_and_minds(roles: pd.DataFrame) -> pd.DataFrame:
 def load_gender(cache_path, prob_min: float = 0.90) -> dict:
     """{"Full Name||CC": "F"/"M"} from the notebook-05 cache (JSON lines); consensus answers only."""
     out = {}
-    p = Path(cache_path)
-    if not p.exists():
+    if not cache_path or not Path(cache_path).is_file():        # empty path = "." (a folder): no cache
         return out
+    p = Path(cache_path)
     with open(p, encoding="utf-8") as fh:
         for line in fh:
             try:
