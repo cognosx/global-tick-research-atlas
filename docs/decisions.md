@@ -1134,3 +1134,13 @@ book chapters by CDC staff are excluded: not policy). OpenAlex holds few policy 
 reports and books), so the proxy is a floor. Altmetric's policy counts are free only for university scientometric
 researchers, so they are not used. Per paper: cited in policy, number of documents, organisations, first policy
 year, lag; summaries by study income, continent, decade and subfield.
+
+## 2026-12-07 (s) · Clinical trials (notebook 24)
+
+`gtra/trials.py`: registry numbers in papers (NCT, ISRCTN, EudraCT / EU CT, PACTR, ChiCTR, CTRI, IRCT, ACTRN, DRKS,
+UMIN, jRCT, KCT, TCTR, NTR, SLCTR, ReBEC, RPCEC) from abstracts and full texts; ClinicalTrials.gov API v2 (free) for
+26 tick-borne conditions and tick bites: status, type, phase, start / completion, sponsor class, site countries
+(ISO3) and their income groups, enrolment, interventions, results posted, reference PMIDs. Links: the paper writes
+the NCT number, or the trial record lists the paper's PMID (result / background). Q fever and tularemia kept apart
+(mostly not tick-borne). Live test 2026-12-07: 244 trials (Lyme 130, TBE 57, Q fever 11, tick bite 9, CCHF 8,
+babesiosis 7, alpha-gal 6...); results posted 13 %; sites mostly USA and Europe. WHO ICTRP has no open API.
