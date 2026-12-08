@@ -1,6 +1,6 @@
 # %% [markdown]
 # # 21 · Publication profile: open access and fees, journals, language, citations and reach, retractions, open data,
-# #      permits, figures, tested-absent records (no LLM, no cost)
+# #      permits, figures, tested-absent records, identification keys (no LLM, no cost)
 # 
 # **Why.** Who can read tick research, where it is published, in which language, who cites whom, and how open its
 # data are, by study region and income group. These are equity questions the atlas can answer from metadata and
@@ -27,8 +27,8 @@ else:
 sys.path.insert(0, '/content/gtra/src')
 import numpy as np, pandas as pd
 from pathlib import Path
-import gtra.screen_llm as G, gtra.rescreen as R, gtra.metadata_profile as M, gtra.fulltext_facts as X
-for mod in (G, R, M, X): importlib.reload(mod)
+import gtra.screen_llm as G, gtra.rescreen as R, gtra.metadata_profile as M, gtra.fulltext_facts as X, gtra.id_keys as K
+for mod in (G, R, M, X, K): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 80)
 
 # %%
@@ -121,3 +121,21 @@ else:
     print(f"tested-absent records: {len(TA):,} from {TA.oa_id.nunique():,} papers | by source: {TA.source.value_counts().to_dict()}")
     display(TA[TA.source.eq("prevalence")].groupby(["pathogen", "country"]).n_tested.agg(["size", "sum"])
             .sort_values("sum", ascending=False).head(20))
+
+# %%
+# 9 · Identification keys (facts: sampling.identification_key): standardised names, age of the newest key used,
+#     keys made for the study's own region, by study continent. Full run of notebook 13 if present, else the pilot.
+SPF = FT / "facts_sampling_private.parquet"
+SPF = SPF if SPF.exists() else PRE / "entities_pilot" / "fulltext_facts" / "facts_sampling.parquet"
+SAMP = pd.read_parquet(SPF)
+REG = dict(zip(P.oa_id, P.get("study_continent", pd.Series("", index=P.index)).fillna("")))
+YR = dict(zip(P.oa_id, P.year))
+KT = K.table(SAMP, YR, REG); KT.to_parquet(OUT / "identification_keys.parquet", index=False)
+KP = K.per_paper(KT); KP.to_parquet(OUT / "identification_keys_per_paper.parquet", index=False)
+ident = SAMP[SAMP.identification.fillna("").str.contains("morpholog")][["oa_id"]].assign(study_region=lambda d: d.oa_id.map(REG).fillna(""))
+print(f"papers identifying ticks by morphology: {len(ident):,} | naming a key: {KP.oa_id.nunique():,} | "
+      f"key names: {KT.key.nunique():,} ({SPF.parent.name})")
+display(KT.groupby(["key", "kind", "key_region"]).oa_id.nunique().rename("papers").sort_values(ascending=False).head(25).to_frame())
+BR = K.by_region(KP, ident); BR.to_csv(OUT / "identification_keys_by_region.csv"); display(BR)
+print("median age of the newest key by publication decade:")
+display(KP.assign(decade=KP.paper_year // 10 * 10).groupby("decade").newest_key_age.agg(["size", "median"]))

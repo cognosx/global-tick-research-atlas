@@ -1088,3 +1088,14 @@ no_earlier, earlier_cited (the authors cite earlier evidence: often a narrower c
 a host or region; see the qualifier), earlier_not_cited (possibly overlooked prior work), only_mentions_not_cited,
 refs_unknown (no reference list in OpenAlex). Not proof either way: the earlier paper may report another region
 of the country, or the claim may cite a non-indexed source. Runs in notebooks 13 (cell 9c) and 16.
+
+## 2026-12-07 (o) · Identification keys standardised and dated
+
+`gtra/id_keys.py`: the identification_key of facts (as written) is split into references (first author + year;
+"Walker et al." without a year -> the usual 2003 key), merged by first author and year, and named from a table of
+~50 common keys and textbooks with the region each covers (Africa: Walker 2003, Hoogstraal 1956...; Europe:
+Estrada-Peña 2004 / 2017, Hillyard 1996...; Americas: Keirans & Litwak 1989, Barros-Battesti 2006, Nava 2017...;
+Asia: Yamaguti 1971, Teng & Jiang 1991...; Oceania: Roberts 1970, Barker & Walker 2014; genus revisions;
+veterinary textbooks). Per paper: newest / oldest key year, age of the newest key at publication, whether a key
+made for the study's own region (or a global revision) is used, textbook only, unnamed only. Notebook 21 cell 9
+by study continent and decade. Pilot check: all 49 written keys parsed into the expected references.
