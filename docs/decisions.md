@@ -1022,3 +1022,18 @@ discussion, 14,000 characters. One record per patient (or group): patient specie
 infection, exposure, travel_from, tick bite, tick, days to onset, pathogen, co-pathogens, diagnosis, symptoms,
 treatment, outcome, year, evidence; literature cases are not counted. Public file: age as a 10-year band, no
 place, symptoms or quoted text. Regression CL01-CL03.
+
+## 2026-12-07 (j) · Clinical pilot and co-infections evaluated
+
+Clinical v1 (60 random case reports of 464 found, 3.3 % of full texts): 51 case records, 157 patients, from 45
+papers; evidence in the text 100 %. Read every record against the text. Correct in most fields; issues: (1) many
+human "cases" are a tick attached (scalp, eye), a bite reaction, tick paralysis or alpha-gal syndrome, not an
+infection - pathogen empty, which made "pathogen named in the paper" look low (59 %) -> new field `condition`;
+(2) a mite dermatitis (Psoroptes) was given as the pathogen -> mites / lice are ectoparasite_infestation, pathogen
+""; (3) "70 calves with clinical signs" is a clinical survey, not 70 cases -> new field `design` (single_case /
+case_series / clinical_survey); (4) 15 of 60 selected papers had no case: surveys whose title says "a case of"
+or "a group of dogs", and non-tick case reports (papillomatosis, lungworm) - correct empty answers, small cost.
+Co-infections (facts v7, 200 papers): 131 records from 24 papers, evidence in the text 96 %; counts right in the
+records read. One denominator error type: "3 of 34" B. afzelii-positive ticks stored with n_tested = all ticks ->
+`of_positive` taken from the evidence when it differs from n_tested. Zero-count records (combination tested, none
+found) are kept as negative results.

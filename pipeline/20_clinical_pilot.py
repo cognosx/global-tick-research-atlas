@@ -8,9 +8,9 @@
 # 
 # **Design.** Selection without cost: a `case_report` section, or "case report", "a case of", "case series",
 # "a 54-year-old" in the title or abstract. The LLM reads the case report, methods, results and discussion (trimmed
-# to 14,000 characters), five papers per call, prompt `gtra-clinical-ft-pilot-v1`, one record per patient (or per
+# to 14,000 characters), five papers per call, prompt `gtra-clinical-ft-pilot-v2`, one record per patient (or per
 # group in a series). Cases cited from the literature are not counted. Pilot: 60 case reports drawn at random.
-# Regression: CL01-CL03 (imported case, dog series with deaths, survey with a literature case = no case).
+# Regression: CL01-CL05 (imported case, dog series with deaths, survey with a literature case = no case, alpha-gal allergy, tick attached to the eye).
 # 
 # **Co-infections** are a new block of the facts prompt (facts v7: pathogens found together in the same tick, host or
 # person, with counts). Rerun notebook 12 for the 200 pilot papers; cell 8 here shows them.
@@ -116,12 +116,13 @@ T = CL.checks(CL.table(ANS, S), TEXTS)
 T.to_parquet(OUT_K / "clinical_private.parquet", index=False)
 CL.public(T).to_csv(OUT_K / "clinical_public.csv", index=False)
 print(f"case records: {len(T)} ({T.n_patients.sum()} patients) from {T.oa_id.nunique()} papers | evidence in the text "
-      f"{T.evidence_in_text.mean():.0%} | pathogen named in the paper {T.pathogen_in_text.mean():.0%}")
+      f"{T.evidence_in_text.mean():.0%} | pathogen named in the paper (infections) {T.pathogen_in_text.dropna().astype(bool).mean():.0%}")
+print("condition:", T.condition.value_counts().to_dict(), "| design:", T.design.value_counts().to_dict())
 print("patients:", T.groupby("patient").n_patients.sum().to_dict())
 print("outcome:", T.outcome.value_counts().to_dict(), "| tick bite:", T.tick_bite.value_counts().to_dict())
 print("imported (travel_from given):", int(T.travel_from.ne("").sum()), "| country known:", f"{T.country.ne('').mean():.0%}")
 display(CL.summary(T).head(15))
-cols = ["oa_id", "patient", "n_patients", "age_years", "sex", "country", "travel_from", "tick_bite", "tick", "pathogen",
+cols = ["oa_id", "condition", "design", "patient", "n_patients", "age_years", "sex", "country", "travel_from", "tick_bite", "tick", "pathogen",
         "diagnosis", "treatment", "outcome", "year", "evidence"]
 display(T[cols].head(20))
 
@@ -133,7 +134,7 @@ if not CO.exists():
 else:
     K = pd.read_parquet(CO)
     print(f"co-infection records: {len(K)} from {K.oa_id.nunique()} papers | with counts: {K.n_coinfected.notna().mean():.0%}")
-    display(K[["oa_id", "pathogens", "organism", "unit", "n_coinfected", "n_tested", "country", "evidence"]].head(25))
+    display(K[["oa_id", "pathogens", "organism", "unit", "n_coinfected", "n_tested", "of_positive", "country", "evidence"]].head(25))
 
 # %%
 # 9 · Your check: every case of 20 papers -> clinical_review.xlsx (correct: yes / no / unsure; fix)

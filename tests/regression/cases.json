@@ -1896,6 +1896,43 @@
      }
     }
    ]
+  },
+  {
+   "id": "CL04",
+   "kind": "clinical",
+   "why": "alpha-gal allergy: condition, no pathogen",
+   "title": "Alpha-gal syndrome in a child from Florida",
+   "abstract": "",
+   "text": "## case_report\nA 10-year-old boy from Northeast Florida had repeated delayed anaphylaxis after eating beef. He had several lone star tick bites. Alpha-gal specific IgE was elevated. He was advised to avoid mammalian meat.",
+   "checks": [
+    {
+     "in": "cases",
+     "has": {
+      "condition": "alpha_gal_allergy",
+      "patient": "human",
+      "country": "USA",
+      "pathogen": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "CL05",
+   "kind": "clinical",
+   "why": "tick attached to the eye: attachment, no pathogen",
+   "title": "Conjunctival attachment of a paralysis tick",
+   "abstract": "",
+   "text": "## case_report\nA 10-year-old boy in Sydney, Australia, presented with right-eye redness. A larval Ixodes holocyclus was attached to the conjunctiva and was removed by excision. He recovered without complications.",
+   "checks": [
+    {
+     "in": "cases",
+     "has": {
+      "condition": "tick_attachment_or_bite_reaction",
+      "tick~": "holocyclus",
+      "outcome": "recovered"
+     }
+    }
+   ]
   }
  ]
 }

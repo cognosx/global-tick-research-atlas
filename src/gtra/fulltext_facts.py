@@ -647,7 +647,12 @@ def validate_facts(o: dict) -> dict | None:
         nt, nc = _int(c.get("n_tested")), _int(c.get("n_coinfected"))
         if nt is not None and nc is not None and nc > nt:
             nc = None                                                      # impossible: keep the rate in the evidence
-        coinf.append({"pathogens": " + ".join(pats), "n_pathogens": len(pats),
+        ev = G.S(c.get("evidence"))
+        m = re.search(r"\b(\d+)\s*(?:of|/|out of)\s*(?:the\s*)?(\d+)\b", ev)
+        of_pos = None                                # "3 of 34" B. afzelii-positive ticks, not of all ticks tested
+        if m and nc is not None and int(m.group(1)) == nc and nt is not None and int(m.group(2)) != nt:
+            of_pos = int(m.group(2))
+        coinf.append({"pathogens": " + ".join(pats), "n_pathogens": len(pats), "of_positive": of_pos,
                       "organism": G.S(c.get("organism")).strip(),
                       "unit": "pools" if G.S(c.get("unit")).lower().startswith("pool") else "individuals",
                       "n_coinfected": nc, "n_tested": nt, "place": G.S(c.get("place")).strip(),
@@ -681,7 +686,7 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
             "strains": ["oa_id", "parser", "n", "organism", "strain", "marker"],
             "control": ["oa_id", "parser", "n", "kind", "agent", "metric", "value"],
             "infestation": ["oa_id", "parser", "n", "host", "tick", "n_examined", "n_infested"],
-            "coinfections": ["oa_id", "parser", "n", "pathogens", "n_pathogens", "organism", "unit", "n_coinfected",
+            "coinfections": ["oa_id", "parser", "n", "pathogens", "n_pathogens", "of_positive", "organism", "unit", "n_coinfected",
                              "n_tested", "place", "country", "evidence"]}
     out = {k: pd.DataFrame(v) if v else pd.DataFrame(columns=cols[k]) for k, v in t.items()}
     return post(out)

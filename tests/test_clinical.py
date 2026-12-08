@@ -50,3 +50,11 @@ def test_coinfections_validate_twice():
                                             "n_coinfected": 7, "n_tested": 412}]})
     again = X.validate_facts(o)
     assert again["coinfections"][0]["n_coinfected"] == 7 and again["coinfections"][0]["n_pathogens"] == 2
+
+
+def test_condition_and_coinf_of_positive():
+    o = CL.validate_clinical({"cases": [{"condition": "alpha_gal_allergy", "design": "single_case", "patient": "human"}]})
+    assert o["cases"][0]["condition"] == "alpha_gal_allergy"
+    c = X.validate_facts({"coinfections": [{"pathogens": ["B. afzelii", "B. valaisiana"], "n_coinfected": 3,
+                                            "n_tested": 1294, "evidence": "concurrently infected (3 of 34)"}]})
+    assert c["coinfections"][0]["of_positive"] == 34

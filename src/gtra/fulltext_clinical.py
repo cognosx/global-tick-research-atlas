@@ -24,13 +24,16 @@ from . import screen_llm as G
 from . import fulltext_facts as X
 from . import fulltext_claims as C
 
-CLIN_VERSION = "gtra-clinical-ft-pilot-v1"
+CLIN_VERSION = "gtra-clinical-ft-pilot-v2"   # v2: condition (infection, tick attachment, paralysis, alpha-gal...), design
 PATIENTS = ["human", "dog", "cat", "horse", "cattle", "sheep_goat", "pig", "camel", "wildlife", "other_animal"]
 OUTCOMES = ["recovered", "recovered_with_sequelae", "chronic_or_relapse", "died", "euthanised", "unknown"]
 DIAGNOSIS = ["pcr", "sequencing", "serology", "blood_smear", "culture", "histology", "antigen_test",
              "clinical_only", "tick_identification", "other"]
 TREATMENT = ["doxycycline", "other_tetracycline", "beta_lactam", "macrolide", "chloramphenicol_rifampicin",
              "antiprotozoal", "antiviral", "supportive_only", "tick_removal_only", "surgery", "none", "other"]
+CONDITIONS = ["infection", "tick_attachment_or_bite_reaction", "tick_paralysis", "alpha_gal_allergy", "other_allergy",
+              "ectoparasite_infestation", "other"]
+DESIGNS = ["single_case", "case_series", "clinical_survey"]
 EXPOSURE = ["travel", "occupation", "outdoor_leisure", "residence_rural", "animal_contact", "other", "not_stated"]
 
 _CASE_RX = re.compile(r"\bcase reports?\b|\b(?:a|an|the first|two|three|four|five) (?:fatal |unusual |rare |"
@@ -62,6 +65,11 @@ literature (in the discussion or a literature table).
 
 Return ONLY a JSON array, one object per paper, same order: {{"i": paper number, "cases": [...]}}; cases = [] when
 the paper describes no clinical case (e.g. a survey, an experiment). Each case:
+- "condition": one of {CONDITIONS} (infection = a tick-borne pathogen; tick_attachment_or_bite_reaction = a tick
+  found attached (skin, ear, eye) or a local bite reaction without a named pathogen; ectoparasite_infestation = mites,
+  lice, fleas or heavy tick burden without a pathogen);
+- "design": one of {DESIGNS} (clinical_survey = many sick animals or patients sampled for diagnosis, e.g. "70 calves
+  with clinical signs", rather than individual cases);
 - "patient": one of {PATIENTS}; "n_patients": integer (1 for a single case, the group size for a group record);
 - "age_years": number or null (months / 12; for a group: median or mean as given); "sex": "female", "male",
   "mixed" or "";
@@ -71,7 +79,8 @@ the paper describes no clinical case (e.g. a survey, an experiment). Each case:
 - "travel_from": country (ISO alpha-3) visited before the illness, or "";
 - "tick_bite": "reported", "not_noticed" or "not_stated"; "tick": tick species found on or named for the patient
   AS WRITTEN, or ""; "days_bite_to_onset": number or null;
-- "pathogen": the confirmed or most likely agent AS WRITTEN (genus species, virus name), or "";
+- "pathogen": the confirmed or most likely tick-borne agent AS WRITTEN (genus species, virus name), or "" (also
+  "" for mites, lice or other ectoparasites and for allergies);
 - "co_pathogens": list of other agents found at the same time, or [];
 - "diagnosis": list from {DIAGNOSIS}; "symptoms": list of the main signs, short, lower case, <= 8;
 - "treatment": list from {TREATMENT}; "outcome": one of {OUTCOMES};
@@ -103,7 +112,10 @@ def validate_clinical(o: dict) -> dict | None:
         if not isinstance(c, dict):
             continue
         age = _num(c.get("age_years"))
-        out.append({"patient": X._enum(c.get("patient"), PATIENTS, "other_animal"),
+        out.append({"condition": X._enum(c.get("condition"), CONDITIONS,
+                                         "infection" if G.S(c.get("pathogen")).strip() else "other"),
+                    "design": X._enum(c.get("design"), DESIGNS, "single_case"),
+                    "patient": X._enum(c.get("patient"), PATIENTS, "other_animal"),
                     "n_patients": max(1, int(_num(c.get("n_patients")) or 1)),
                     "age_years": age if age is not None and 0 <= age < 120 else None,
                     "sex": G.S(c.get("sex")).strip().lower() if G.S(c.get("sex")).strip().lower() in
@@ -146,6 +158,8 @@ def checks(t: pd.DataFrame, texts: dict) -> pd.DataFrame:
     t["evidence_in_text"] = [_in(w, e) for w, e in zip(t.oa_id, t.evidence)]
     t["pathogen_in_text"] = [bool(p) and G.S(p).split()[0].lower().strip(".,") in G.S(texts.get(w)).lower()
                              for w, p in zip(t.oa_id, t.pathogen)]
+    if "condition" in t:                               # pathogen check only where an infection is reported
+        t["pathogen_in_text"] = t.pathogen_in_text.astype(object).where(t.condition.eq("infection"), None)
     return t
 
 
@@ -160,6 +174,7 @@ def public(t: pd.DataFrame) -> pd.DataFrame:
 
 
 def summary(t: pd.DataFrame) -> pd.DataFrame:
-    return t.groupby(["patient", "pathogen"]).agg(cases=("n_patients", "sum"), papers=("oa_id", "nunique"),
+    keys = ["condition", "patient", "pathogen"] if "condition" in t else ["patient", "pathogen"]
+    return t.groupby(keys).agg(cases=("n_patients", "sum"), papers=("oa_id", "nunique"),
                                                   died=("outcome", lambda s: int(s.isin(["died", "euthanised"]).sum()))) \
         .reset_index().sort_values("cases", ascending=False)
