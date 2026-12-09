@@ -1244,3 +1244,12 @@ topics, concepts, SDGs, funders / awards, citations by year; new tables `cited_w
 papers, licence per row; NC / ND / SA licences left out as they are not compatible with a CC BY 4.0 release).
 Still never shared: other abstracts, full texts, quotes / evidence, inferred gender per person, licensed exports.
 `OPEN_DATA = False` gives the stricter release. Table name `references` avoided (reserved word in SQL).
+
+## 2026-12-09 (ab) · Review of all outputs; release adds the abstract dataset of notebook 07
+
+Notebook 07's public layer (`entities_full/release_v11/public/`: papers 91 columns, organisms 155,892, places 64,024,
+periods 34,293, drivers 32,533, control 30,064, relations 49,125; reference taxa, vocabulary, curated names) was
+missing from the release spec: added as `abstract_*` tables, `taxa_in_corpus`, `vocabulary`, `curated_names`, and
+its per-paper columns merged into `papers` with prefix `abs_`. Full-text denominators to name in the papers: 14,064
+parsed full texts (notebooks 18, 20, 27), 13,332 scanned by the rules (12), 12,328 with a statement section (17),
+10,922 with Methods / Results usable by the LLM (13).

@@ -35,12 +35,14 @@ Notebook 28 (`src/gtra/release.py`) builds the release from the outputs of noteb
 | | `clinical_cases`, `research_gaps`, `first_report_claims` | case / gap / claim | `oa_id` | 13, 16, 19, 20 |
 | | `reporting_quality`, `statements`, `rules_per_paper` | paper | `oa_id` | 12, 13, 17, 19 |
 | | `identification_keys`, `tested_absent`, `keywords` | item | `oa_id` | 07, 21 |
+| | `abstract_organisms`, `abstract_places`, `abstract_periods`, `abstract_drivers`, `abstract_control`, `abstract_relations` | item named in title / abstract (all 33,259 papers) | `oa_id` | 07 |
 | `3_links` | `clinical_trials`, `trial_paper_links`, `trial_ids_in_papers` | trial / link | `nct_id`, `oa_id` | 24 |
 | | `patent_families`, `patent_paper_links` | family / link | `family`, `oa_id` | 25 |
 | | `policy_citations` | document x paper | `oa_id` | 23 |
 | `4_reference` | `countries` | country | `iso3` | built |
 | | `tick_taxa` | tick name | `taxid`, `name` | lexicon (06) |
 | | `funders`, `journals` | funder / journal | `funder_key` / `journal` | 17, 21 |
+| | `taxa_in_corpus`, `vocabulary`, `curated_names` | organism / term / name decision | `taxid` | 07 |
 | `5_indicators` | `country_year` | study country x year | `iso3`, `year` | built |
 | | `country_profiles`, `species_profiles` | country / species | `iso3` / `species` | built |
 | | `women_authors` | group | `by`, `group` | 22 (aggregates) |

@@ -138,8 +138,19 @@ SPECS = [
          "Identification keys used to identify ticks (standardised name, year)."),
     Spec("tested_absent", "2_content", "paper x tick x pathogen tested negative", ["oa_id"],
          ["publication_profile/tested_absent_public.csv"], "21", "full", "Pathogens tested for and not found."),
-    Spec("keywords", "2_content", "paper x entity", ["oa_id"], ["entities_full/keywords.parquet"], "07", "full",
-         "Entities from titles and abstracts (ticks, hosts, pathogens, places, methods)."),
+    Spec("keywords", "2_content", "paper x keyword", ["oa_id"], ["entities_full/keywords.parquet"], "07", "full",
+         "Author keywords (PubMed / Europe PMC)."),
+    # entities from titles + abstracts of every included paper (notebook 07, public layer: no text from the papers)
+    *[Spec(f"abstract_{k}", "2_content", r, ["oa_id"],
+           [f"entities_full/release_*/public/paper_{k}_full_*.parquet", f"entities_full/release_*/public/paper_{k}*.parquet"],
+           "07", "full", d) for k, r, d in [
+        ("organisms", "paper x organism", "Ticks, hosts, pathogens and other organisms named in title / abstract, "
+                                          "resolved to NCBI taxonomy, with their role."),
+        ("places", "paper x place", "Countries and places of the study named in title / abstract."),
+        ("periods", "paper x period", "Study years and seasons named in title / abstract."),
+        ("drivers", "paper x driver", "Drivers discussed (climate, land use, hosts, trade...)."),
+        ("control", "paper x control tool", "Control tools and outcomes named in title / abstract."),
+        ("relations", "paper x relation", "Relations stated in title / abstract (pathogen in tick, tick on host...).")]],
     # ---------------------------------------------------------------- 3 links
     Spec("clinical_trials", "3_links", "trial", ["nct_id"], ["clinical_trials/trials_all.parquet",
                                                              "clinical_trials/trials.parquet"], "24", "context",
@@ -161,6 +172,12 @@ SPECS = [
          "Tick names (accepted and synonyms) with NCBI taxonomy IDs.", "tick_taxa"),
     Spec("funders", "4_reference", "funder", ["funder_key"], [], "17", "full",
          "Funders found in the corpus: name, ID, country, type, papers.", "funders"),
+    Spec("taxa_in_corpus", "4_reference", "organism", ["taxid"], ["entities_full/release_*/public/ref_taxa_*.csv"], "07",
+         "full", "Every organism found in the corpus with its NCBI taxonomy (rank, lineage, kind)."),
+    Spec("vocabulary", "4_reference", "term", [], ["entities_full/release_*/public/ref_vocabulary_*.csv"], "07", "full",
+         "Controlled vocabulary of the abstract dataset (study designs, drivers, control tools, habitats...)."),
+    Spec("curated_names", "4_reference", "name decision", [], ["entities_full/release_*/public/ref_curated_names_*.csv"],
+         "07", "full", "Names decided by hand (abbreviations, misspellings, vernacular names) and their resolution."),
     Spec("journals", "4_reference", "journal", ["journal"], ["publication_profile/journals.csv"], "21", "full",
          "Journals of the corpus: papers, open access, DOAJ, APC, regional journal."),
     # ---------------------------------------------------------------- 5 indicators
@@ -232,6 +249,7 @@ _BASE = {"oa_id": "oa_id", "oa_doi": "doi", "oa_pmid": "pmid", "oa_title": "titl
 # per-paper module tables merged into `papers`: (path under PRE, prefix, notebook)
 PAPER_MODULES = [
     ("doc_types/doc_types.parquet", "doctype_", "02b"),
+    ("entities_full/release_v11/public/papers_full_v11.parquet", "abs_", "07"),
     ("funding_equity/equity_per_paper.parquet", "", "17"),
     ("publication_profile/profile_per_paper.parquet", "", "21"),
     ("funding_equity/funding_per_paper_strict.parquet", "funding_", "17"),
