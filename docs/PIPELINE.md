@@ -45,6 +45,7 @@ Cost: **free** = no paid API; **LLM** = paid language-model calls (estimate prin
 | 26 | `01_corpus/26_validation` | Precision of every extractor from the check sheets | free | `validation/` | after sheets |
 | 27 | `05_fulltext/27_fulltext_representativeness` | Full-text subset vs corpus; correction weights | free | `fulltext_representativeness/` | **to run** (after 17, 18) |
 | 28 | `01_corpus/28_data_release` | Assemble the release: linked tables, data dictionary, datapackage, DuckDB, zip | free | `ROOT/release/gtra_<version>/` | **to run** (preview now; v1.0 after 13) |
+| 29 | `01_corpus/29_drive_inventory` | Every file on the Drive: notebook, kind, purpose, size, rows; check-sheet progress | free | `inventory/` | **to run** |
 
 ## Suggested order from here
 

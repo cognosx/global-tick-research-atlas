@@ -1253,3 +1253,12 @@ missing from the release spec: added as `abstract_*` tables, `taxa_in_corpus`, `
 its per-paper columns merged into `papers` with prefix `abs_`. Full-text denominators to name in the papers: 14,064
 parsed full texts (notebooks 18, 20, 27), 13,332 scanned by the rules (12), 12,328 with a statement section (17),
 10,922 with Methods / Results usable by the LLM (13).
+
+## 2026-12-09 (ac) · Drive inventory (notebook 29)
+
+The Drive connector returns 5 files per call, too slow for hundreds of files, so the inventory runs in Colab:
+`gtra/inventory.py` walks data_raw, preprocessing_data, fulltext_store and release; one row per file (folders with
+> 500 files summarised), parquet rows / columns from metadata; `CATALOG` maps each path pattern to notebook, kind
+(raw, result, result_private, public, review_sheet, cache, test, report, reference, log, release) and purpose;
+flags older prompt versions, duplicate names and unknown files; reports how much of each check sheet is filled.
+Nothing is moved or deleted.
