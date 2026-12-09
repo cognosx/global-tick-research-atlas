@@ -38,7 +38,7 @@ notebooks/         Colab notebooks: 01_corpus/ and 05_fulltext/ (generated from 
 pipeline/          the same notebooks as plain Python scripts (same numbers)
 tests/             pytest tests and LLM regression cases
 data/              small shared tables used by the notebooks
-docs/              PIPELINE.md (run order, cost, state), decisions.md (decision log), data_dictionary.md
+docs/              PIPELINE.md (run order, cost, state), DATA_MODEL.md (how the release is organised), decisions.md
 ```
 
 ## Quick start
@@ -53,7 +53,8 @@ GitHub. API keys are read from Colab secrets or environment variables, never fro
 
 ## Data
 
-The full dataset is too large for GitHub and will be published on Zenodo with a DOI for each release. Only
+The release is organised as linked tables by what one row is (papers, authorships, funding, tick records,
+countries, indicators, quality): see [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md); notebook 28 builds it. The full dataset is too large for GitHub and will be published on Zenodo with a DOI for each release. Only
 identifiers and openly licensed metadata are shared. Abstracts, full texts, quotes from papers, inferred gender and
 ORCID-derived data are not redistributed.
 

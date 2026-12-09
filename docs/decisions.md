@@ -1222,3 +1222,15 @@ tables (topics, GBD, World Bank, GBIF, funder list, validation sheets) and first
 engine docs, preliminary results). Kept data: `gold/gold_included_ids.parquet` (comparison set of notebooks 03, 04),
 `lexicon/curated_additions.csv`, `validation/gtra_v1_validation_labels.parquet`. Everything removed is on the branch
 `archive/first-build`. `pyproject.toml` now installs `gtra` + `fulltext`; README rewritten with current numbers.
+
+## 2026-12-09 (z) · Data model and release builder (notebook 28)
+
+`docs/DATA_MODEL.md` + `gtra/release.py` + notebook 28: the atlas is released as linked tables organised by what
+one row is, in six layers (1_core, 2_content, 3_links, 4_reference, 5_indicators, 6_quality), keyed on `oa_id`,
+`iso3`, `taxid`, `funder_key`, `nct_id`, `family`. `papers` merges every per-paper module output (columns prefixed
+by module). Authorships carry OpenAlex author IDs only (no names, ORCID, raw affiliations). `scrub` removes
+quote / evidence / abstract / text / name / ORCID / e-mail / gender columns and text columns > 400 characters;
+`privacy_check` must be empty before writing. Gender only as aggregates with >= 10 papers per cell. Output:
+parquet + csv per table, `data_dictionary.xlsx`, `datapackage.json` (Frictionless), `README.md`, `manifest.csv`,
+DuckDB file, zip for Zenodo. `INCLUDE_PILOT = True` builds a preview with the 200-paper pilot tables marked
+`stage = pilot`; v1.0 uses the full run only.

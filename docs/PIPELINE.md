@@ -44,6 +44,7 @@ Cost: **free** = no paid API; **LLM** = paid language-model calls (estimate prin
 | 25 | `01_corpus/25_patents` | Patents (Lens.org and / or Google Patents BigQuery) | key | `patents/` | **needs** `LENS_TOKEN` or `GCP_PROJECT` |
 | 26 | `01_corpus/26_validation` | Precision of every extractor from the check sheets | free | `validation/` | after sheets |
 | 27 | `05_fulltext/27_fulltext_representativeness` | Full-text subset vs corpus; correction weights | free | `fulltext_representativeness/` | **to run** (after 17, 18) |
+| 28 | `01_corpus/28_data_release` | Assemble the release: linked tables, data dictionary, datapackage, DuckDB, zip | free | `ROOT/release/gtra_<version>/` | **to run** (preview now; v1.0 after 13) |
 
 ## Suggested order from here
 
