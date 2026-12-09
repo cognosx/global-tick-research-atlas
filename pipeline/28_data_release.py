@@ -6,8 +6,8 @@
 # 
 # | Folder | Tables |
 # | --- | --- |
-# | `1_core/` | papers · authorships · funding · grants · paper_roles |
-# | `2_content/` | facts (sampling, prevalence, infestation, lab work, strains, control, co-infections, risk factors, environment) · tick_records (Darwin Core) · organism_roles · network_links · sequences · resistance · clinical_cases · research_gaps · first_report_claims · reporting_quality · statements · rules_per_paper · identification_keys · tested_absent · keywords |
+# | `1_core/` | papers · authorships · cited_works · funding · grants · authorship_roles · paper_roles |
+# | `2_content/` | abstracts_open · facts (sampling, prevalence, infestation, lab work, strains, control, co-infections, risk factors, environment) · tick_records (Darwin Core) · organism_roles · network_links · sequences · resistance · clinical_cases · research_gaps · first_report_claims · reporting_quality · statements · rules_per_paper · identification_keys · tested_absent · keywords |
 # | `3_links/` | clinical_trials · trial_paper_links · trial_ids_in_papers · patent_families · patent_paper_links · policy_citations |
 # | `4_reference/` | countries · tick_taxa · funders · journals |
 # | `5_indicators/` | country_year · country_profiles · species_profiles · women_authors (aggregates only) |
@@ -17,9 +17,12 @@
 # `manifest.csv` (source of each table, columns removed) and `gtra_<version>.duckdb` (all tables, queryable with SQL),
 # zipped for Zenodo.
 # 
-# **Privacy and copyright**: columns with quotes, evidence, abstracts, texts, author names, ORCID, e-mails, raw
-# affiliations or inferred gender are removed, and any text column longer than 400 characters; the privacy check
-# (cell 4) must be empty before writing. Gender appears only as aggregates with 10+ papers per cell.
+# **What is shared** (`OPEN_DATA = True`): everything OpenAlex publishes openly (CC0): titles, authors with names,
+# ORCID iDs and affiliations as printed (e-mail addresses masked), institutions, keywords, MeSH, topics, funders,
+# reference lists, citations by year; abstracts only of papers under CC BY, CC0 or public domain. **Never shared**:
+# other abstracts, full texts, quotes and evidence sentences (copyright), inferred gender per person (only aggregates
+# with 10+ papers per cell). The privacy check (cell 4) must be empty before writing. `OPEN_DATA = False` gives a
+# stricter release with IDs only and no abstracts.
 # 
 # **Versions**: `INCLUDE_PILOT = True` builds a *preview* that also takes the 200-paper pilot tables (marked
 # `stage = pilot`); the v1.0 release uses the full run only (`INCLUDE_PILOT = False`, after notebook 13).
@@ -51,6 +54,8 @@ AUTH   = Path(f"{ROOT}/data_raw/{RUN}/A_ticks/authorships.parquet")
 SCREEN = PRE / "screening"
 VERSION       = "v0.9-preview"       # "v1.0" for the release
 INCLUDE_PILOT = True                 # False for v1.0 (full run only)
+OPEN_DATA     = True                 # True: everything openly allowed (OpenAlex names, ORCID, affiliations as printed with
+                                     # e-mails masked; abstracts of CC BY / CC0 papers). False: stricter (IDs only).
 OUT    = Path(ROOT) / "release" / f"gtra_{VERSION}"
 INCOME = D.wb_income_groups(PRE / "reference" / "wb_income_groups.csv")
 TODAY  = datetime.date.today().isoformat()
@@ -58,7 +63,7 @@ print("release folder:", OUT)
 
 # %%
 # 3 · Build every table (a few minutes): what was found, from where, and what was removed
-T, M = RL.build(PRE, HARV, AUTH, SCREEN / R.FINAL_NAME, include_pilot=INCLUDE_PILOT, income=INCOME)
+T, M = RL.build(PRE, HARV, AUTH, SCREEN / R.FINAL_NAME, include_pilot=INCLUDE_PILOT, income=INCOME, open_data=OPEN_DATA)
 ok = M[M.status.eq("ok")]
 print(f"tables built: {len(ok)} of {len(M)} | rows: {int(ok.rows.sum()):,} | pilot tables: {int(ok.stage.eq('pilot').sum())}")
 display(M[["layer", "table", "status", "rows", "columns", "stage", "source"]])
@@ -69,7 +74,7 @@ print("columns removed for privacy / copyright:"); display(M[M.dropped_columns.f
 
 # %%
 # 4 · Privacy check: must be empty before writing
-PR = RL.privacy_check(T)
+PR = RL.privacy_check(T, open_data=OPEN_DATA)
 if len(PR):
     display(PR)
     raise SystemExit("privacy problems: fix (or add the column to the private pattern in release.py) before writing")

@@ -1234,3 +1234,13 @@ quote / evidence / abstract / text / name / ORCID / e-mail / gender columns and 
 parquet + csv per table, `data_dictionary.xlsx`, `datapackage.json` (Frictionless), `README.md`, `manifest.csv`,
 DuckDB file, zip for Zenodo. `INCLUDE_PILOT = True` builds a preview with the 200-paper pilot tables marked
 `stage = pilot`; v1.0 uses the full run only.
+
+## 2026-12-09 (aa) · Release: everything openly allowed
+
+On request, the release keeps all openly licensed information (`OPEN_DATA = True`, default): all OpenAlex CC0
+metadata including author names, ORCID iDs and affiliations as printed (e-mail addresses masked), keywords, MeSH,
+topics, concepts, SDGs, funders / awards, citations by year; new tables `cited_works` (reference lists, CC0),
+`authorship_roles` (CRediT roles per author) and `abstracts_open` (abstracts only for CC BY, CC0 and public-domain
+papers, licence per row; NC / ND / SA licences left out as they are not compatible with a CC BY 4.0 release).
+Still never shared: other abstracts, full texts, quotes / evidence, inferred gender per person, licensed exports.
+`OPEN_DATA = False` gives the stricter release. Table name `references` avoided (reserved word in SQL).

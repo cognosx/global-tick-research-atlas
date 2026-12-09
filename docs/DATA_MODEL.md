@@ -21,11 +21,14 @@ Notebook 28 (`src/gtra/release.py`) builds the release from the outputs of noteb
 | Folder | Table | One row is | Key | From notebook |
 | --- | --- | --- | --- | --- |
 | `1_core` | `papers` | paper | `oa_id` | 01–27 (merged, module columns prefixed) |
-| | `authorships` | paper x author | `oa_id`, `author_order` | 01, 17 |
+| | `authorships` | paper x author (name, ORCID, institutions, affiliation as printed) | `oa_id`, `author_order` | 01, 17 |
+| | `cited_works` | paper x cited work (reference list) | `oa_id`, `cited_oa_id` | 01 |
+| | `authorship_roles` | paper x author x role (CRediT) | `oa_id` | 22 |
 | | `funding` | paper x funder | `oa_id`, funder | 17 |
 | | `grants` | paper x grant | `oa_id`, `award_id` | 17 |
 | | `paper_roles` | paper | `oa_id` | 22 |
-| `2_content` | `facts_*` (sampling, prevalence, infestation, lab_work, strains, control, coinfections, risk_factors, environment) | item reported | `oa_id` + item | 12, 13 |
+| `2_content` | `abstracts_open` | paper under CC BY / CC0 / public domain | `oa_id` | 01 |
+| | `facts_*` (sampling, prevalence, infestation, lab_work, strains, control, coinfections, risk_factors, environment) | item reported | `oa_id` + item | 12, 13 |
 | | `tick_records` | occurrence (Darwin Core) | `occurrenceID` | 13, 14 |
 | | `organism_roles`, `network_links` | paper x organism / link | `oa_id` | 13, 15 |
 | | `sequences`, `resistance` | accession / result | `oa_id` | 18 |
@@ -53,12 +56,20 @@ Notebook 28 (`src/gtra/release.py`) builds the release from the outputs of noteb
 | Biodiversity databases | `tick_records` (Darwin Core, ready for GBIF) |
 | Everyone | `README.md` and `data_dictionary.xlsx` |
 
+## What is shared from open sources
+
+Everything OpenAlex publishes openly (CC0): titles, DOIs, journals, authors with names, ORCID iDs and affiliations
+as printed in the paper (e-mail addresses masked), institutions, countries, keywords, MeSH, topics, concepts, SDGs,
+funders and awards, reference lists, citations by year. Abstracts only of papers published under CC BY, CC0 or
+public domain (licence given per row; compatible with the CC BY 4.0 release). Trials (ClinicalTrials.gov, public
+domain), GenBank accessions and NCBI taxonomy are public.
+
 ## What is never released
 
-- Abstracts, full texts, quotes and evidence sentences (copyright): items are located by section, not quoted.
-- Author names, ORCID, raw affiliations, e-mails (privacy): authors are identified by OpenAlex author ID only.
+- Abstracts of other papers, full texts, quotes and evidence sentences (copyright): items are located by section.
 - Inferred gender per person: only aggregates with at least 10 papers per cell.
-- Raw exports of licensed databases.
+- Raw exports of licensed databases, and data whose licence forbids redistribution (e.g. Overton policy records).
 
-`release.scrub` removes such columns and any text column longer than 400 characters; `release.privacy_check`
-must return nothing before a release is written.
+`release.scrub` removes such columns and any other text column longer than 400 characters; `release.privacy_check`
+must return nothing before a release is written. `OPEN_DATA = False` in notebook 28 gives a stricter release
+(IDs only, no names, no abstracts).

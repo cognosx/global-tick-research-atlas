@@ -19,7 +19,9 @@ def _pre(tmp):
                  ).to_parquet(pre / "screening" / "works_screened_final.parquet")
     harv = tmp / "works.parquet"
     pd.DataFrame({"oa_id": ids + ["W999"], "oa_doi": "https://doi.org/10.1/x", "oa_title": "Ticks", "oa_year": 2010,
-                  "oa_abstract": "secret abstract", "oa_fwci": 1.0}).to_parquet(harv)
+                  "oa_abstract": ["An open abstract about Ixodes ricinus ticks collected in Kenya forests."] * 31,
+                  "oa_license": ["cc-by"] * 10 + ["cc-by-nc"] * 10 + [None] * 11,
+                  "oa_referenced_works": ["W1|W2|W5000"] * 31, "oa_keywords": "ticks|Kenya", "oa_fwci": 1.0}).to_parquet(harv)
     auth = tmp / "authorships.parquet"
     pd.DataFrame({"oa_id": ids * 2, "author_order": [1] * 30 + [2] * 30, "author_id": "A1", "author_name": "Jane Doe",
                   "orcid": "0000-0002-1825-0097", "countries": ["KE"] * 30 + ["US"] * 30, "raw_affiliations": "x@y.org"}
@@ -49,9 +51,13 @@ def test_build_scrub_write(tmp_path):
                     income={"KEN": "lower_middle", "TZA": "low"})
     P = T["papers"]
     assert len(P) == 30 and {"doi", "title", "study_countries", "local_first", "funding_origin", "has_fulltext", "ft_weight"} <= set(P)
-    assert "oa_abstract" not in P and "abstract" not in P and P.doi.iloc[0] == "10.1/x"
-    A = T["authorships"]
-    assert {"author_name", "orcid", "raw_affiliations"}.isdisjoint(A) and A.is_local.sum() == 30
+    assert "oa_abstract" not in P and "abstract" not in P and P.doi.iloc[0] == "10.1/x" and P.keywords.iloc[0] == "ticks|Kenya"
+    A = T["authorships"]                                           # open data: names and ORCID kept, e-mails masked
+    assert {"author_name", "orcid", "raw_affiliations"} <= set(A) and A.is_local.sum() == 30
+    assert A.raw_affiliations.iloc[0] == "[e-mail]" and A.orcid.iloc[0] == "0000-0002-1825-0097"
+    assert len(T["abstracts_open"]) == 10 and set(T["abstracts_open"].license) == {"cc-by"}
+    Rf = T["cited_works"]
+    assert len(Rf) == 90 and Rf.cited_in_corpus.sum() == 60
     assert "sentence" not in T["funding"] and T["funders"].papers.iloc[0] == 5
     assert "first_report_claims" not in T                         # pilot left out by default
     cy = T["country_year"]
@@ -66,6 +72,13 @@ def test_build_scrub_write(tmp_path):
     import duckdb
     con = duckdb.connect(str(out / "gtra_v0.9.duckdb"))
     assert con.execute("select count(*) from papers").fetchone()[0] == 30
+
+
+def test_strict_mode(tmp_path):
+    pre, harv, auth = _pre(tmp_path)
+    T, M = RL.build(pre, harv, auth, pre / "screening" / "works_screened_final.parquet", open_data=False)
+    assert {"author_name", "orcid", "raw_affiliations"}.isdisjoint(T["authorships"]) and "abstracts_open" not in T
+    assert RL.privacy_check(T, open_data=False).empty
 
 
 def test_pilot_and_privacy_check(tmp_path):

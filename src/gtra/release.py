@@ -39,7 +39,14 @@ _PRIVATE_COL = re.compile(
 _SAFE_COL = re.compile(r"^(has_|n_|share_|is_)|_(kind|type|level|class|status|n|count|source|section|year|known|flag)$", re.I)
 _ALLOW_LONG = {"title", "conditions", "interventions", "applicants", "funders", "institution_names", "collaborators",
                "patent_title", "trial_title", "paper_title", "cpc", "pub_keys", "jurisdictions", "keywords", "mesh",
-               "topics_all", "study_designs", "sdgs", "concepts", "nct_ids", "how", "secondary_ids", "ref_pmids"}
+               "topics_all", "study_designs", "sdgs", "concepts", "nct_ids", "how", "secondary_ids", "ref_pmids",
+               "mesh_major", "funders_openalex", "funder_ids_openalex", "award_ids_openalex", "indexed_in",
+               "citations_by_year", "institution_rors", "corresponding_author_ids", "issn", "author_countries_iso2"}
+
+# Published openly by OpenAlex (CC0) or under an open licence: kept although they look personal or long.
+OPEN_ALLOW = {"authorships": {"author_name", "raw_author_name", "orcid", "raw_affiliations", "institution_names"},
+              "abstracts_open": {"abstract", "license"}}
+OPEN_LICENCES = {"cc-by", "cc0", "public-domain", "pd"}     # abstracts shared only for these (compatible with CC BY 4.0)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _ORCID = re.compile(r"\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b")
 
@@ -70,6 +77,12 @@ SPECS = [
          "Funders of each paper (OpenAlex and acknowledgements), funder type and country, strict-view flags."),
     Spec("grants", "1_core", "paper x grant", ["oa_id", "award_id"], ["funding_equity/grants_public.parquet"], "17",
          "full", "Grants linked to papers (OpenAlex awards): funder, years, amount, timing relative to publication."),
+    Spec("cited_works", "1_core", "paper x cited work", ["oa_id", "cited_oa_id"], [], "01", "full",
+         "Reference lists (OpenAlex, CC0): every work a corpus paper cites, and whether it is in the corpus.",
+         "cited_works"),
+    Spec("authorship_roles", "1_core", "paper x author x role", ["oa_id"],
+         ["authorship_private/contributions_private.parquet"], "22", "full",
+         "Contribution roles (CRediT) of each author, parsed from the papers' author contribution statements."),
     Spec("paper_roles", "1_core", "paper", ["oa_id"], ["authorship_private/hands_and_minds.parquet"], "22", "full",
          "Who did what (CRediT statements): local or foreign authors per role, 'local hands, foreign minds' flags."),
     # ---------------------------------------------------------------- 2 content (full run first, then pilot)
@@ -86,6 +99,9 @@ SPECS = [
         ("coinfections", "paper x pathogen combination", "Co-infections in ticks (counts of positive ticks)."),
         ("risk_factors", "paper x factor", "Risk factors with odds or risk ratios and intervals."),
         ("environment", "paper", "Habitats, land use, climate and season of sampling.")]],
+    Spec("abstracts_open", "2_content", "paper", ["oa_id"], [], "01", "full",
+         "Abstracts of papers published under CC BY, CC0 or public domain only (licence given per row).",
+         "abstracts_open"),
     Spec("tick_records", "2_content", "occurrence record (Darwin Core)", ["occurrenceID"],
          ["fulltext_full/occurrence_dwc_*_public.csv", "entities_pilot/occurrence_pilot/occurrence_dwc_public.csv"],
          "13, 14", "full", "Tick occurrence records (species, place, date, life stage) in Darwin Core, ready for GBIF."),
@@ -198,7 +214,20 @@ _BASE = {"oa_id": "oa_id", "oa_doi": "doi", "oa_pmid": "pmid", "oa_title": "titl
          "oa_fwci": "fwci", "oa_citation_pct": "citation_percentile", "oa_oa_status": "oa_status",
          "oa_license": "license", "oa_apc_list_usd": "apc_list_usd", "oa_is_retracted": "retracted",
          "oa_field": "field", "oa_subfield": "subfield", "oa_topic": "topic", "oa_authors_count": "n_authors_all",
-         "oa_countries": "author_countries_iso2"}
+         "oa_countries": "author_countries_iso2",
+         # all other CC0 OpenAlex metadata
+         "oa_issn": "issn", "oa_volume": "volume", "oa_issue": "issue", "oa_first_page": "first_page",
+         "oa_last_page": "last_page", "oa_source_id": "source_id", "oa_source_in_doaj": "in_doaj",
+         "oa_apc_paid_usd": "apc_paid_usd", "oa_is_oa": "is_oa", "oa_oa_url": "oa_url", "oa_status": "pub_status",
+         "oa_has_pdf": "has_pdf_openalex", "oa_any_repository_has_fulltext": "repository_has_fulltext",
+         "oa_top1pct": "top1pct", "oa_top10pct": "top10pct", "oa_referenced_works_count": "n_references",
+         "oa_counts_by_year": "citations_by_year", "oa_domain": "domain", "oa_topic_id": "topic_id",
+         "oa_topics_all": "topics_all", "oa_keywords": "keywords", "oa_mesh": "mesh", "oa_mesh_major": "mesh_major",
+         "oa_concepts": "concepts", "oa_sdgs": "sdgs", "oa_study_designs": "study_designs",
+         "oa_funders": "funders_openalex", "oa_funder_ids": "funder_ids_openalex", "oa_award_ids": "award_ids_openalex",
+         "oa_n_awards": "n_awards_openalex", "oa_indexed_in": "indexed_in", "oa_locations_count": "n_locations",
+         "oa_corresponding_author_ids": "corresponding_author_ids", "oa_institution_rors": "institution_rors",
+         "oa_created_date": "openalex_created", "oa_updated_date": "openalex_updated", "oa_is_xpac": "is_xpac"}
 
 # per-paper module tables merged into `papers`: (path under PRE, prefix, notebook)
 PAPER_MODULES = [
@@ -306,19 +335,44 @@ def build_papers(pre: Path, harv: Path, include_ids: set, log: dict) -> pd.DataF
 
 def build_authorships(auth: Path, papers: pd.DataFrame) -> pd.DataFrame:
     from . import equity as Q
-    keep = ["oa_id", "author_order", "author_position", "author_id", "is_corresponding", "countries", "institution_ids",
-            "institution_names", "institution_rors", "institution_types", "institution_countries"]
+    keep = ["oa_id", "author_order", "author_position", "author_id", "author_name", "raw_author_name", "orcid",
+            "is_corresponding", "countries", "institution_ids", "institution_names", "institution_rors",
+            "institution_types", "institution_countries", "raw_affiliations"]
     import pyarrow.parquet as pq
     A = pd.read_parquet(auth, columns=[c for c in keep if c in set(pq.read_schema(auth).names)])
     A["oa_id"] = A.oa_id.map(G.short_id)
     A = A[A.oa_id.isin(set(papers.oa_id))].copy()
     A["countries_iso3"] = A.countries.fillna("").map(lambda s: "|".join(sorted({Q.to_iso3(c) for c in s.split("|") if c} - {""})))
     A = A.drop(columns=["countries"])
+    if "raw_affiliations" in A:                       # as printed in the paper (OpenAlex, CC0); e-mails masked
+        A["raw_affiliations"] = A.raw_affiliations.fillna("").astype(str).str.replace(_EMAIL, "[e-mail]", regex=True)
+    if "orcid" in A:
+        A["orcid"] = A.orcid.fillna("").astype(str).str.replace(r"^https?://orcid\.org/", "", regex=True)
     if "study_countries" in papers:
         sc = dict(zip(papers.oa_id, papers.study_countries.fillna("").astype(str)))
         A["is_local"] = [bool(set(a.split("|")) & set(sc.get(w, "").split("|")) - {""}) if sc.get(w) else None
                          for w, a in zip(A.oa_id, A.countries_iso3)]
     return A.reset_index(drop=True)
+
+
+def build_references(harv: Path, ids: set) -> pd.DataFrame:
+    R = pd.read_parquet(harv, columns=["oa_id", "oa_referenced_works"])
+    R["oa_id"] = R.oa_id.map(G.short_id)
+    R = R[R.oa_id.isin(ids)].drop_duplicates("oa_id")
+    R["cited_oa_id"] = R.oa_referenced_works.fillna("").astype(str).str.split("|")
+    R = R.explode("cited_oa_id")
+    R = R[R.cited_oa_id.ne("")][["oa_id", "cited_oa_id"]].drop_duplicates()
+    R["cited_in_corpus"] = R.cited_oa_id.isin(ids)
+    return R.reset_index(drop=True)
+
+
+def build_abstracts_open(harv: Path, ids: set) -> pd.DataFrame:
+    A = pd.read_parquet(harv, columns=["oa_id", "oa_abstract", "oa_license"])
+    A["oa_id"] = A.oa_id.map(G.short_id)
+    A = A[A.oa_id.isin(ids)].drop_duplicates("oa_id")
+    lic = A.oa_license.fillna("").astype(str).str.lower().str.strip()
+    A = A[lic.isin(OPEN_LICENCES) & A.oa_abstract.fillna("").astype(str).str.len().gt(50)]
+    return A.rename(columns={"oa_abstract": "abstract", "oa_license": "license"}).reset_index(drop=True)
 
 
 def build_countries(income: dict) -> pd.DataFrame:
@@ -484,8 +538,10 @@ def build_extraction_accuracy(pre: Path) -> pd.DataFrame:
 
 # ---------------------------------------------------------------------------------------------------- assemble
 def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: dict | None = None,
-          only=None) -> tuple[dict, pd.DataFrame]:
-    """Returns (tables, manifest). Pilot files are used only with include_pilot=True (marked stage='pilot')."""
+          only=None, open_data: bool = True) -> tuple[dict, pd.DataFrame]:
+    """Returns (tables, manifest). Pilot files are used only with include_pilot=True (marked stage='pilot').
+    open_data=True keeps what OpenAlex publishes openly (author names, ORCID, affiliations as printed, e-mails masked)
+    and abstracts of CC BY / CC0 / public-domain papers; False gives the stricter release (IDs only, no abstracts)."""
     pre, harv, auth = Path(pre), Path(harv), Path(auth)
     scr = pd.read_parquet(screen_final, columns=["oa_id", "gtra_include"])
     ids = set(scr[scr.gtra_include.fillna(False).astype(bool)].oa_id.map(G.short_id))
@@ -501,7 +557,7 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
             man.append({"table": s.name, "layer": s.layer, "rows": 0, "status": "missing", "source": "", "stage": s.stage})
             continue
         stage = "pilot" if "entities_pilot" in str(p) else s.stage
-        d, dropped = scrub(_read(p))
+        d, dropped = scrub(_read(p), allow=OPEN_ALLOW.get(s.name, set()) if open_data else ())
         if "oa_id" in d:
             d = d[d.oa_id.isin(ids) | d.oa_id.isna()] if s.layer == "2_content" else d
         tables[s.name] = d
@@ -522,6 +578,8 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
     builders = {
         "authorships": lambda: build_authorships(auth, papers) if auth.exists() and papers is not None else None,
         "countries": lambda: build_countries(income),
+        "cited_works": lambda: build_references(harv, ids),
+        "abstracts_open": lambda: build_abstracts_open(harv, ids) if open_data else None,
         "tick_taxa": lambda: build_tick_taxa(pd.read_parquet(lexp)) if lexp.exists() else None,
         "funders": lambda: build_funders(tables.get("funding")),
         "country_year": lambda: build_country_year(papers, gender) if papers is not None else None,
@@ -531,7 +589,7 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
         "women_authors": lambda: build_women_authors(pre),
         "extraction_accuracy": lambda: build_extraction_accuracy(pre),
     }
-    order = ["countries", "authorships", "tick_taxa", "funders", "country_year", "country_profiles", "species_profiles",
+    order = ["countries", "authorships", "cited_works", "abstracts_open", "tick_taxa", "funders", "country_year", "country_profiles", "species_profiles",
              "women_authors", "extraction_accuracy"]
     for name in order:
         s = SPEC[name]
@@ -542,7 +600,7 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
             man.append({"table": name, "layer": s.layer, "rows": 0, "status": "missing", "source": "built", "stage": s.stage})
             continue
         if s.layer != "5_indicators":
-            d, dropped = scrub(d)
+            d, dropped = scrub(d, allow=OPEN_ALLOW.get(name, set()) if open_data else ())
         else:
             dropped = []
         tables[name] = d
@@ -556,10 +614,15 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
     return tables, M.sort_values("order").drop(columns="order").reset_index(drop=True)
 
 
-def privacy_check(tables: dict) -> pd.DataFrame:
+def privacy_check(tables: dict, open_data: bool = True) -> pd.DataFrame:
     probs = []
     for name, d in tables.items():
+        ok = OPEN_ALLOW.get(name, set()) if open_data else set()
         for c in d.columns:
+            if c in ok:
+                if _is_text(d[c]) and d[c].dropna().astype(str).str.contains(_EMAIL).any():
+                    probs.append({"table": name, "column": c, "problem": "e-mail address"})
+                continue
             if (_PRIVATE_COL.search(str(c)) and not _SAFE_COL.search(str(c))
                     and SPEC.get(name, Spec(name, "", "", [])).layer != "5_indicators"):
                 probs.append({"table": name, "column": c, "problem": "private column name"})
@@ -622,8 +685,12 @@ def _readme(version: str, TD: pd.DataFrame, date: str) -> str:
               "- `6_quality/`: how far to trust each column.", "- `data_dictionary.xlsx`: every column explained.", "",
               "```python", "import duckdb", f"con = duckdb.connect('gtra_{version}.duckdb')",
               "con.sql('select study_income, avg(local_first::int) from papers group by 1')", "```", "",
-              "## Not included", "", "Abstracts, full texts and quotes from papers (copyright); author names, ORCID and "
-              "inferred gender per person (privacy: gender is given only as aggregates with at least "
+              "## What is included from open sources", "", "All OpenAlex metadata (CC0): titles, authors with names, "
+              "ORCID iDs and affiliations as printed (e-mail addresses masked), institutions, keywords, MeSH, topics, "
+              "funders, reference lists, citations by year. Abstracts only of papers published under CC BY, CC0 or "
+              "public domain (`2_content/abstracts_open`, licence per row).", "",
+              "## Not included", "", "Abstracts of other papers, full texts, and quotes or evidence sentences from papers "
+              "(copyright); inferred gender per person (privacy: aggregates only, at least "
               f"{MIN_CELL} papers per cell); raw exports of licensed databases.", ""]
     return "\n".join(lines)
 
@@ -664,7 +731,7 @@ def write(tables: dict, manifest: pd.DataFrame, out, version: str, date: str, du
             con = duckdb.connect(str(dbp))
             for s in SPECS:
                 if s.name in tables:
-                    con.execute(f"create table {s.name} as select * from read_parquet(?)",
+                    con.execute(f'create table "{s.name}" as select * from read_parquet(?)',
                                 [str(out / s.layer / f"{s.name}.parquet")])
             con.close()
         except ImportError:
