@@ -51,7 +51,22 @@ _TRY = [f"{ROOT}/preprocessing_data/{_GC}", f"{Path(ROOT).parent}/preprocessing_
 GENDER_CACHE = _KNOWN                                                  # exact paths first: no folder scan (Drive can time out)
 if not GENDER_CACHE:
     GENDER_CACHE = next((f for pat in _TRY for f in sorted(glob.glob(pat))), "")   # or paste the full path here
-print("gender cache:", GENDER_CACHE or "NOT FOUND: paste its path in GENDER_CACHE (file gender_fullname_cache.jsonl)")
+# Laptop-synced folders can time out in Colab: if the path is not reached, download the file once by its Drive ID
+GENDER_CACHE_ID = "1u9w-NX5B-OLA9Fx2pRzwFtOY8DgmuoCM"                   # gender_fullname_cache.jsonl (private file, July 2026)
+LOCAL_GC = "/content/gender_fullname_cache.jsonl"
+if not GENDER_CACHE and GENDER_CACHE_ID:
+    if not os.path.isfile(LOCAL_GC):
+        import io
+        from google.colab import auth; auth.authenticate_user()
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaIoBaseDownload
+        req = build("drive", "v3").files().get_media(fileId=GENDER_CACHE_ID)
+        with io.FileIO(LOCAL_GC, "wb") as fh:
+            dl, done = MediaIoBaseDownload(fh, req, chunksize=16 * 1024 * 1024), False
+            while not done:
+                _, done = dl.next_chunk()
+    GENDER_CACHE = LOCAL_GC
+print("gender cache:", GENDER_CACHE or "NOT FOUND", f"({os.path.getsize(GENDER_CACHE) / 1e6:.0f} MB)" if GENDER_CACHE and os.path.isfile(GENDER_CACHE) else "")
 OUT    = PRE / "authorship_private";  OUT.mkdir(parents=True, exist_ok=True)
 
 # %%
