@@ -272,9 +272,11 @@ QUALIFIER_CATEGORIES = [
                 r"mammals?|reptiles?|lizards?|bats?|hedgehogs?|foxes|wolves|pigs?|boars?|buffalo\w*|donkeys?|poultry|"
                 r"chickens?|chicks?|songbirds?|squirrels?|reindeer|moose|hares?|rabbits?|tortoises?|snakes?|marsupials?)\b|sobre|em (bovinos|cães)|chez|"
                 r"sur (les )?(bovins|chiens)|на (кр|собак|животн|птиц|грызун)|с (кр|собак|животн)|овец|коз\b|кров|寄生|宿主|"
-                r"parasiti[sz]ing|infestation|primary host|ectopar[aá]sit"),
+                r"parasiti[sz]ing|infestation|primary host|ectopar[aá]sit|\bfeeding\b|blood[- ]?meal"),
     ("human_case", r"\bhumans?\b|patients?|\bcases?\b|человек|пациент|случа|humano|paciente|\bcaso|病例|患者"),
     ("in_ticks", r"in ticks?|клещ|garrapata|carrapato|tiques|蜱"),
+    ("tentative", r"putative|tentativ|suspect|possible|probable|presumptive|unconfirmed|unknown pathogenicity|"
+                  r"предположит|возможн|posible|provável"),
     ("experimental_lab", r"experiment|laborator|in vitro|colony|feeding assay|экспериментал|лаборатор|experimental"),
     ("tick_biology_molecular", r"proteom|transcriptom|functional characteri|activity|salivary|saliva|gene expression|"
                                r"protein|parthenogen|phenotyp|протеом|белок"),
@@ -286,7 +288,7 @@ QUALIFIER_CATEGORIES = [
     ("abundance", r"dominant|abundan|density|most common|prevalent|predomin|доминир|численност"),
     ("habitat_setting", r"\burban|peri-?urban|rural|forest|farm|pasture|park|garden|household|kennel|nationwide|"
                         r"городск|лес|urbano"),
-    ("infection_detection", r"infect|detect|positiv|presence|prevalence|rates?\b|выявлен|инфицир|зараж|detecci|detecç"),
+    ("infection_detection", r"infect|detect|positiv|presence|prevalence|circulat|циркуляц|rates?\b|выявлен|инфицир|зараж|detecci|detecç"),
     ("geographic_scope", r"region|province|state|country|island|area|district|regi[oó]n|estado|país|област|район|"
                          r"страны|кра[йеюя]|республик|округ|территори|\b(in|from) (the )?[A-Z][a-z]{3,}|Africa|Europe|"
                          r"Asia|America|Oceania|Mediterranean|省|地区"),
