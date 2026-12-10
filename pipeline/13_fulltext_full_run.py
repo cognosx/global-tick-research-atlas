@@ -373,6 +373,8 @@ if len(CT):
     if "qualifier_category" in CT:
         print("qualifiers by category:", CT.qualifier_category.replace("", "(none)").value_counts().to_dict(),
               "| script:", CT.qualifier_script.replace("", "(none)").value_counts().to_dict())
+        oth = CT[CT.qualifier_category.eq("other")].qualifier.str.lower().str.slice(0, 40).value_counts()
+        print(f"most frequent 'other' qualifiers (short phrases; {len(oth)} distinct):", oth.head(40).to_dict())
     fr = CT[CT.type.eq("first_record") & CT.own & CT.country.ne("")]
     print("own first records per publication decade (tick / pathogen):")
     display(fr.assign(decade=(fr.oa_year // 10 * 10)).groupby(["decade", "organism_kind"]).size().unstack(fill_value=0))

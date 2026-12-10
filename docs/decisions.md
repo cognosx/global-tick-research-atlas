@@ -1292,3 +1292,12 @@ Ixodes mashpiensis (new species) and Haemaphysalis fusca only at genus: left for
 - Gap summaries copied from the paper (2.7 %): already blanked in the public file by `fulltext_gaps.public` (kept in
   the private table for review).
 - Borrelia names stay as written (user decision): B. burgdorferi and B. burgdorferi s.l. are not merged.
+
+## 2026-12-09 (af) · Rerun review (notebook 13, 1,000 papers): GBIF and measure_detail work; qualifiers widened
+
+GBIF settled 25 names (7 exact, 18 LLM corrections confirmed): names left for review 105 -> 79; names not confirmed in
+the dataset 141 -> 112; occurrence records 8,167 from 630 papers (8 failed papers recovered). measure_detail: "other"
+973 -> 100 (test_p_value_only 535, odds_ratio 454, chi_square 131, regression_coefficient 105, correlation 62...).
+Qualifier categories still left 385 / 597 as "other": widened (co_infection, naturally_infected, life_stage,
+genotype_strain, morphological_identification, autochthonous_local, range_extension, more hosts, "in <Place>"),
+and notebook 13 prints the most frequent remaining "other" qualifiers for the next round.

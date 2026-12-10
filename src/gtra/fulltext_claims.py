@@ -243,20 +243,34 @@ COLS = ["oa_id", "n", "type", "organism", "organism_kind", "with", "qualifier", 
 # qualifier categories, whatever the language the paper is written in (the qualifier stays as written)
 QUALIFIER_CATEGORIES = [
     ("questing", r"questing|host[- ]seeking|vegetation|flagg|dragg|free[- ]living|en busca|na vegetação|sur la végétation|"
-                 r"растительност|флаг|洗|游离"),
-    ("on_host", r"\b(on|from|parasiti[sz]ing|feeding on|infesting)\b.{0,30}(cattle|dogs?|cats?|sheep|goats?|horses?|camels?|"
-                r"birds?|rodents?|deer|hosts?|animals?|humans?|livestock|wild)|sobre|em (bovinos|cães)|chez|sur (les )?(bovins|chiens)|"
-                r"на (кр|собак|животн|птиц|грызун)|с (кр|собак|животн)|寄生"),
-    ("established_population", r"establish|population|breeding|reproduc|colon|established|estableci|estabelecid|"
-                               r"популяц|定殖|种群"),
-    ("molecular_detection", r"\bPCR\b|qPCR|molecular|sequenc|DNA|RNA|ПЦР|ДНК|молекуляр|secuenci|分子|测序|PCR"),
+                 r"растительност|флаг|游离"),
+    ("co_infection", r"co-?infect|mixed infection|coinfecci|coinfecç|микст|сочетанн|混合感染"),
+    ("naturally_infected", r"natural(ly)? infect|natural infection|field[- ]collected|naturalmente infectad|"
+                           r"естественн|自然感染"),
+    ("life_stage", r"\b(larva[el]?|nymphs?|adults?|males?|females?|engorged|immature|eggs?)\b|личин|нимф|самк|самц|"
+                   r"ninfa|larva|adulto|hembra|macho|fêmea|若蜱|幼蜱|成蜱"),
+    ("genotype_strain", r"genotyp|strain|variant|lineage|\bST ?\d|haplotyp|clade|genogroup|genospecies|subtyp|"
+                        r"генотип|штамм|cepa|linhagem|基因型|株"),
+    ("molecular_detection", r"\bPCR\b|qPCR|molecular|sequenc|\bDNA\b|\bRNA\b|ПЦР|ДНК|молекуляр|secuenci|分子|测序"),
     ("serology", r"serolog|antibod|ELISA|\bIFA\b|IgG|IgM|антител|серолог|anticuerpo|anticorpo|抗体"),
     ("isolation_culture", r"isolat|cultur|изолят|культур|aislad|isolad|分离"),
-    ("imported_travel", r"import|travel|introduc|завез|импорт|importad|输入"),
-    ("human_case", r"\bhuman|patient|case|человек|пациент|случа|humano|paciente|caso|病例|患者"),
+    ("morphological_identification", r"morpholog|taxonom|redescri|description|identified|identificad|морфолог|形态"),
+    ("autochthonous_local", r"autochthon|locally acquired|local transmission|endemic|native|indigenous|autóctono|"
+                            r"autóctone|местн|эндем|本地"),
+    ("imported_travel", r"import|travel|introduc|invasive|invad|завез|импорт|инвазив|importad|输入|入侵"),
+    ("range_extension", r"range|distribution|northern|southern|eastern|western|northernmost|southernmost|limit|altitude|"
+                        r"elevation|latitude|outside|new localit|locality|expansion|spread|ареал|распростран|границ|"
+                        r"distribuci|distribuiç|分布"),
+    ("on_host", r"\b(on|from|parasiti[sz]ing|feeding on|infesting|associated with|collected from|removed from|in)\b.{0,30}"
+                r"\b(cattle|dogs?|cats?|sheep|goats?|horses?|camels?|birds?|rodents?|deer|hosts?|animals?|livestock|wild\w*|"
+                r"mammals?|reptiles?|lizards?|bats?|hedgehogs?|foxes|wolves|pigs?|boars?|buffalo\w*|donkeys?|poultry|"
+                r"chickens?|reindeer|moose|hares?|rabbits?|tortoises?|snakes?|marsupials?)\b|sobre|em (bovinos|cães)|chez|"
+                r"sur (les )?(bovins|chiens)|на (кр|собак|животн|птиц|грызун)|с (кр|собак|животн)|寄生|宿主"),
+    ("human_case", r"\bhumans?\b|patients?|\bcases?\b|человек|пациент|случа|humano|paciente|\bcaso|病例|患者"),
     ("in_ticks", r"in ticks?|клещ|garrapata|carrapato|tiques|蜱"),
     ("geographic_scope", r"region|province|state|country|island|area|district|regi[oó]n|estado|país|област|район|"
-                         r"страны|кра[йеюя]|республик|округ|省|地区"),
+                         r"страны|кра[йеюя]|республик|округ|территори|\b(in|from) (the )?[A-Z][a-z]{3,}|Africa|Europe|"
+                         r"Asia|America|Oceania|Mediterranean|省|地区"),
 ]
 
 
