@@ -268,13 +268,15 @@ n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)
 records_ = [json.loads(l) for l in open(PRIV)]
 unres, src = E.names_from_records(records_, RS)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
-queue = E.curation_queue(unres, ncbi)
+gbif = L.gbif_names(unres["cleaned"])                 # 2nd authority (GBIF Backbone, free) for names NCBI lacks
+queue = E.curation_queue(unres, ncbi, gbif)
 ctx = E.name_contexts(unres, src, RS)                # LLM suggestion per open name (title as context), as notebook 07;
 todo = ctx.merge(queue[queue["decision"] == ""][["facet", "found_as"]], on=["facet", "found_as"])   # accepted only
 if len(todo):                                        # if the lexicon or NCBI confirms it
     llmn = LL.extract(todo, E.NAMES_PROMPT, E.names_message, E.names_validate, E.NAMES_VERSION,
                       cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
-    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")))
+    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
+                                    gbif_fn=L.gbif_names)
 QUEUE = OUT / "names_to_review_fulltext.xlsx"
 if QUEUE.exists():        # keep the decisions you typed before
     old = pd.read_excel(QUEUE).fillna("")
@@ -287,7 +289,7 @@ queue.to_excel(QUEUE, index=False)
 E.apply_curation(pd.read_excel(QUEUE).fillna(""), ADD_LOCAL)
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)
-print(f"{n:,} records | names not known to any list: {len(unres):,} | accepted from NCBI: {int(queue['auto_accept'].sum()):,} | "
+print(f"{n:,} records | names not known to any list: {len(unres):,} | accepted automatically: {int((queue['auto_accept'] & queue['source'].eq('ncbi_online')).sum()):,} by NCBI, {int((queue['auto_accept'] & queue['source'].eq('gbif')).sum()):,} by GBIF, {int(queue.get('verified_by', pd.Series(dtype=str)).eq('gbif').sum()):,} LLM corrections confirmed by GBIF | "
       f"left for you in {QUEUE.name}: {int((queue['decision'] == '').sum()):,} (edit, then rerun this cell and 9)")
 
 # %%

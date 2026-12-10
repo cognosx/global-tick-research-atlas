@@ -198,7 +198,8 @@ if priv.exists():
     hu, hl = E.hosts_without_group([json.loads(l) for l in open(priv)], sample)
     unres, src = pd.concat([unres, hu], ignore_index=True), pd.concat([src, hl], ignore_index=True)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
-queue = E.curation_queue(unres, ncbi)
+gbif = L.gbif_names(unres["cleaned"])                 # 2nd authority (GBIF Backbone, free) for names NCBI lacks
+queue = E.curation_queue(unres, ncbi, gbif)
 # LLM step: for names NCBI could not settle, gpt-6-luna proposes kind (organism / protein / group word...), a corrected
 # full name (typos, abbreviations, names cut short, using the record's title) and tick-borne status.
 # A correction is accepted only if the lexicon or NCBI confirms it; proteins/group words are proposed as "ignore".
@@ -207,10 +208,11 @@ todo = ctx.merge(queue[queue["decision"] == ""][["facet", "found_as"]], on=["fac
 if len(todo):
     llmn = LL.extract(todo, E.NAMES_PROMPT, E.names_message, E.names_validate, E.NAMES_VERSION,
                       cache_dir=OUT_E / "llm_cache", providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
-    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")))
+    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
+                                    gbif_fn=L.gbif_names)
 QUEUE = OUT_E / "names_to_review.xlsx"
 queue.to_excel(QUEUE, index=False)
-print(f"{len(unres)} names unresolved | {int(queue['auto_accept'].sum())} accepted from NCBI automatically | "
+print(f"{len(unres)} names unresolved | {int((queue['auto_accept'] & queue['source'].eq('ncbi_online')).sum())} accepted by NCBI, {int((queue['auto_accept'] & queue['source'].eq('gbif')).sum())} by GBIF automatically | "
       f"{int((queue['decision'] == '').sum())} for you in {QUEUE.name}")
 print("decision: accept (suggestion) | edit (fill edit_name / edit_facet / edit_level) | ignore (not a taxon) | empty = later")
 print(queue["verified_by"].replace("", "-").value_counts().to_string() if "verified_by" in queue else "")

@@ -1262,3 +1262,19 @@ The Drive connector returns 5 files per call, too slow for hundreds of files, so
 (raw, result, result_private, public, review_sheet, cache, test, report, reference, log, release) and purpose;
 flags older prompt versions, duplicate names and unknown files; reports how much of each check sheet is filled.
 Nothing is moved or deleted.
+
+## 2026-12-09 (ad) · GBIF as second name authority everywhere NCBI was the only check
+
+Notebooks 06, 07 and 13 (names step) checked unknown names and LLM corrections against the lexicon and NCBI only
+(the occurrence step of 13 / 14 already used GBIF for ticks). Now `lookups.gbif_names` (GBIF Backbone, includes the
+Catalogue of Life; free, cached like ncbi_names) is asked for every name NCBI lacks. `curation_queue(unres, ncbi,
+gbif)`: an EXACT GBIF match (accepted or synonym -> accepted name; not doubtful; species / genus rank) in the right
+facet is accepted automatically (`source = gbif`, `gbif_key`); a FUZZY match with confidence >= 90 is only suggested
+(`gbif_fuzzy`). `add_llm_suggestions(..., gbif_fn)`: an LLM correction unconfirmed by lexicon / NCBI is accepted when
+GBIF matches it exactly in the right facet (`verified_by = gbif`). GBIF facets: Ixodida -> ticks; Bacteria, Archaea,
+Viruses, Protozoa, Chromista, Fungi, Apicomplexa, Euglenozoa -> pathogens; Chordata -> hosts; other animals and
+plants -> other organisms. Tick-borne microbe genera that GBIF misplaces (Theileria matched to an animal homonym) or
+leaves without a kingdom (Babesia, Coxiella, Cytauxzoon) are forced to pathogens; a match without a kingdom is never
+accepted. Decisions accepted through GBIF are written to the curated additions with `taxid` empty and
+`note = gbif:<key>`. Live check 2026-12-09: Dermacentor tamokensis, Bothriocroton concolor, Capra hircus exact;
+Ixodes mashpiensis (new species) and Haemaphysalis fusca only at genus: left for review.

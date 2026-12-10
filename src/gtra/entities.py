@@ -1786,6 +1786,47 @@ def _facet_from_ncbi(div: str, sci: str) -> str:
     return ""
 
 
+# Tick-borne microbes GBIF misclassifies (homonyms: "Theileria" also names an animal genus) or leaves without a
+# kingdom ("Babesia", "Coxiella", "Cytauxzoon"): always pathogens.
+GBIF_PATHOGEN_GENERA = {"Theileria", "Babesia", "Cytauxzoon", "Hepatozoon", "Rangelia", "Hemolivia", "Coxiella",
+                        "Francisella", "Bartonella", "Anaplasma", "Ehrlichia", "Rickettsia", "Borrelia", "Borreliella",
+                        "Neoehrlichia", "Candidatus Neoehrlichia", "Midichloria", "Wolbachia", "Rickettsiella",
+                        "Arsenophonus", "Spiroplasma", "Leishmania", "Trypanosoma"}
+
+
+def _facet_from_gbif(r) -> str:
+    """Same facets as _facet_from_ncbi, from the GBIF classification ('' when GBIF gives no kingdom: ambiguous)."""
+    g = lambda c: G.S(r.get(c) if isinstance(r, dict) else getattr(r, c, ""))
+    name = g("gbif_name") or g("canonical")
+    genus = g("genus") or (name.split()[0] if name else "")
+    if g("order") == "Ixodida" or genus in TICK_GENERA:
+        return "tick_taxa"
+    if genus in GBIF_PATHOGEN_GENERA:
+        return "pathogens"
+    if not g("kingdom"):
+        return ""
+    if g("kingdom") in ("Bacteria", "Archaea", "Viruses", "Protozoa", "Chromista", "Fungi") or \
+            g("phylum") in ("Apicomplexa", "Euglenozoa"):
+        return "pathogens"
+    if g("phylum") == "Chordata":
+        return "hosts"
+    if g("kingdom") in ("Animalia", "Plantae"):
+        return "other_organisms"
+    return ""
+
+
+_GBIF_RANK = {"species": "species", "subspecies": "species", "variety": "species", "form": "species", "genus": "genus",
+              "family": "family"}
+
+
+def gbif_exact(r, name: str) -> bool:
+    """A GBIF hit good enough to accept without you: exact match of the name itself, accepted or synonym (not
+    doubtful), at species / genus rank."""
+    g = lambda c: G.S(r.get(c) if isinstance(r, dict) else getattr(r, c, ""))
+    return (g("match_type") == "EXACT" and g("canonical").lower() == G.S(name).lower() and g("gbif_name") != ""
+            and g("status") not in ("DOUBTFUL", "") and g("rank") in _GBIF_RANK and _facet_from_gbif(r) != "")
+
+
 def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "pathogens", "other_organisms")) -> pd.DataFrame:
     """Every name (any layer, or your gold list) that the resolver still cannot place, after automatic cleaning."""
     rows = []
@@ -1813,9 +1854,11 @@ def unresolved_names(layers: pd.DataFrame, resolver, facets=("tick_taxa", "patho
     return pd.DataFrame(out, columns=["facet", "found_as", "cleaned", "need", "known_as"])
 
 
-def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
+def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame, gbif: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per unresolved name with an automatic suggestion. You only fill `decision`:
-    accept (use the suggestion) | edit (your own name/facet in the edit columns) | ignore (not a taxon) | skip."""
+    accept (use the suggestion) | edit (your own name/facet in the edit columns) | ignore (not a taxon) | skip.
+    Names NCBI does not know are looked up in GBIF (`gbif`, from lookups.gbif_names): an exact GBIF match in the
+    right facet is accepted automatically; a close (fuzzy) match is only suggested."""
     q = unres.merge(ncbi.rename(columns={"query": "cleaned"}), on="cleaned", how="left").fillna("")
     if "alternatives" not in q:
         q["alternatives"] = ""
@@ -1834,6 +1877,23 @@ def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
     nh = pd.to_numeric(q["n_hits"], errors="coerce").fillna(0)
     q["auto_accept"] = q["source"].eq("ncbi_online") & nh.eq(1) & q["suggested_facet"].eq(q["facet"]) & \
         q["sci_name"].str.lower().eq(q["cleaned"].str.lower())
+    q["gbif_key"] = ""
+    if gbif is not None and len(gbif):
+        gb = gbif.drop_duplicates("query").set_index("query")
+        for i, r in q[q["source"].eq("none")].iterrows():
+            if r["cleaned"] not in gb.index:
+                continue
+            h = gb.loc[r["cleaned"]].to_dict()
+            ok_exact = gbif_exact(h, r["cleaned"])
+            ok_close = (G.S(h.get("match_type")) == "FUZZY" and int(h.get("confidence") or 0) >= 90
+                        and G.S(h.get("rank")) in _GBIF_RANK and G.S(h.get("gbif_name")) != "")
+            if not (ok_exact or ok_close):
+                continue
+            fct = _facet_from_gbif(h)
+            q.loc[i, ["suggested_name", "suggested_facet", "suggested_level", "gbif_key", "rank"]] = [
+                h["gbif_name"], fct, _GBIF_RANK.get(G.S(h.get("rank")), "species"), G.S(h.get("gbif_key")), h.get("rank")]
+            q.loc[i, "source"] = "gbif" if ok_exact else "gbif_fuzzy"
+            q.loc[i, "auto_accept"] = bool(ok_exact and fct == r["facet"])
     if "need" not in q:
         q["need"], q["known_as"] = "name", ""
     kind_only = q["need"].eq("kind")              # the name is known; only its kind is missing
@@ -1845,7 +1905,7 @@ def curation_queue(unres: pd.DataFrame, ncbi: pd.DataFrame) -> pd.DataFrame:
     for c in ("edit_name", "edit_facet", "edit_level", "edit_kind", "note"):
         q[c] = ""
     cols = ["facet", "found_as", "cleaned", "need", "suggested_name", "suggested_facet", "suggested_level", "division", "taxid",
-            "n_hits", "source", "auto_accept", "decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note"]
+            "gbif_key", "n_hits", "source", "auto_accept", "decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note"]
     return q[cols].sort_values(["auto_accept", "facet", "cleaned"], ascending=[True, True, True]).reset_index(drop=True)
 
 
@@ -1861,9 +1921,12 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
             if dec == "accept" and r.suggested_name:
                 tb = {"yes": "tick_borne", "tick_associated": "tick_associated_virus" if "virus" in G.S(r.suggested_name).lower()
                       else "tick_symbiont", "no": "other_microbe"}.get(G.S(getattr(r, "llm_tick_borne", "")), "")
+                src = G.S(getattr(r, "source", ""))
+                gk = G.S(getattr(r, "gbif_key", ""))
                 new.append({"term": term, "facet": r.suggested_facet or r.facet, "name": r.suggested_name,
                             "level": r.suggested_level, "kind": G.S(getattr(r, "edit_kind", "")) or tb,
-                            "taxid": G.S(r.taxid), "note": "ncbi_online"})
+                            "taxid": "" if src.startswith("gbif") else G.S(r.taxid),
+                            "note": f"gbif:{gk}" if src.startswith("gbif") else "ncbi_online"})
             elif dec == "edit" and (r.edit_name or r.edit_facet):
                 tb = {"yes": "tick_borne", "tick_associated": "tick_associated_virus" if "virus" in G.S(r.edit_name).lower()
                       else "tick_symbiont", "no": "other_microbe"}.get(G.S(getattr(r, "llm_tick_borne", "")), "")
@@ -2012,9 +2075,9 @@ _KIND_FACET = {"tick": "tick_taxa", "pathogen_or_microbe": "pathogens", "other_o
 
 
 def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names: dict, resolver,
-                        ncbi_fn=None) -> pd.DataFrame:
-    """Merge LLM suggestions into the review list. The LLM proposes; the lexicon or NCBI must confirm the corrected
-    name before it is accepted automatically. Proteins/genes, group words, stages and places -> 'ignore' proposed
+                        ncbi_fn=None, gbif_fn=None) -> pd.DataFrame:
+    """Merge LLM suggestions into the review list. The LLM proposes; the lexicon, NCBI or GBIF (exact match, right
+    facet) must confirm the corrected name before it is accepted automatically. Proteins/genes, group words, stages and places -> 'ignore' proposed
     (proteins are kept in tick_material by the extraction, not as organisms)."""
     q = queue.copy()
     key = dict(zip(zip(unres_ctx["facet"], unres_ctx["found_as"]), unres_ctx["oa_id"]))
@@ -2107,6 +2170,21 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
                     q.loc[i, "edit_kind"] = ""
                 elif lk and lk[0]:
                     q.loc[i, "edit_kind"] = lk[0]          # NCBI lineage (lexicon) wins over the LLM estimate
+    left = [t for t in to_check if not G.S(q.loc[t[0], "decision"])]
+    if left and gbif_fn is not None:                       # still unconfirmed -> GBIF Backbone, exact match only
+        gb = gbif_fn([n for _, n, _, _ in left]).drop_duplicates("query").set_index("query")
+        for i, n, f, lv in left:
+            if n not in gb.index:
+                continue
+            h = gb.loc[n].to_dict()
+            if gbif_exact(h, n) and _facet_from_gbif(h) == f:
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = [
+                    "edit", h["gbif_name"], f, _GBIF_RANK.get(G.S(h.get("rank")), lv or "species")]
+                q.loc[i, ["verified_by", "note"]] = ["gbif", f"LLM correction confirmed by GBIF (key {G.S(h.get('gbif_key'))})"]
+                if "gbif_key" in q:
+                    q.loc[i, "gbif_key"] = G.S(h.get("gbif_key"))
+                if f != "other_organisms":
+                    q.loc[i, "edit_kind"] = ""
     return q
 
 

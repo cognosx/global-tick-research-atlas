@@ -775,6 +775,41 @@ def _ncbi_names(names: list[str], api_key=None) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["query", "n_hits", "taxid", "sci_name", "rank", "division", "common", "alternatives"])
 
 
+GBIF_COLS = ["query", "gbif_key", "gbif_name", "canonical", "rank", "status", "match_type", "confidence", "kingdom",
+             "phylum", "class", "order", "family", "genus"]
+
+
+def _gbif_names(names: list[str]) -> pd.DataFrame:
+    """GBIF Backbone Taxonomy (includes the Catalogue of Life; free, no key): best match for each name.
+    gbif_name = the accepted name (a synonym gives its accepted species / genus)."""
+    sess = _session()
+    rows = []
+    for k, n in enumerate(names):
+        j = _get_json(sess, "https://api.gbif.org/v1/species/match", params={"name": n, "verbose": "false"})
+        if j is None:
+            _fail([n])
+            continue
+        j = j if isinstance(j, dict) else {}
+        rank, status = S(j.get("rank")), S(j.get("status"))
+        acc = S(j.get("canonicalName"))
+        if status not in ("ACCEPTED", "DOUBTFUL", ""):        # synonym: its accepted name at the same rank
+            acc = S(j.get("species") if rank in ("SPECIES", "SUBSPECIES") else j.get("genus") if rank == "GENUS" else acc) or acc
+        rows.append({"query": n, "gbif_key": S(j.get("acceptedUsageKey") or j.get("usageKey")), "gbif_name": acc,
+                     "canonical": S(j.get("canonicalName")), "rank": rank.lower(), "status": status,
+                     "match_type": S(j.get("matchType")), "confidence": int(j.get("confidence") or 0),
+                     **{c: S(j.get(c)) for c in ("kingdom", "phylum", "class", "order", "family", "genus")}})
+        time.sleep(0.05)
+        if k % 100 == 0:
+            print(f"  [gbif names] {k + 1:,}/{len(names):,}", file=sys.stderr)
+    return pd.DataFrame(rows, columns=GBIF_COLS)
+
+
+def gbif_names(names) -> pd.DataFrame:
+    """GBIF Backbone match for each name (cached like ncbi_names): second name authority, for names NCBI lacks
+    (NCBI lists only taxa with sequences; many valid tick, host and parasite species have none)."""
+    return cached("gbif_names", list(dict.fromkeys(S(n) for n in names if S(n))), _gbif_names, "query")
+
+
 def ncbi_names(names, api_key=None) -> pd.DataFrame:
     """NCBI Taxonomy esearch [All Names] + esummary for each name (cached)."""
     return cached("ncbi_names", list(dict.fromkeys(S(n) for n in names if S(n))), lambda ks: _ncbi_names(ks, api_key), "query")

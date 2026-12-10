@@ -142,18 +142,20 @@ n = E.write_records(recs, llm["gpt_6_luna"], resolver, PRIV, E.ENTITY_VERSION_V1
 print(PRIV, "|", f"{n:,} records (first pass)")
 
 # 8 · Names step on the full corpus: names no list knows, organisms without a kind, hosts without a group.
-#     NCBI first (unique exact match = accepted automatically), then the LLM (title of one paper as context);
+#     NCBI first, then GBIF for names NCBI lacks (exact match in the right group = accepted automatically), then the LLM (title of one paper as context);
 #     an LLM correction is accepted only if the lexicon or NCBI confirms it. Review names_to_review_full.xlsx.
 records = [json.loads(l) for l in open(PRIV)]
 unres, src = E.names_from_records(records, recs)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
-queue = E.curation_queue(unres, ncbi)
+gbif = L.gbif_names(unres["cleaned"])                 # 2nd authority (GBIF Backbone, free) for names NCBI lacks
+queue = E.curation_queue(unres, ncbi, gbif)
 ctx = E.name_contexts(unres, src, recs)
 todo = ctx.merge(queue[queue["decision"] == ""][["facet", "found_as"]], on=["facet", "found_as"])
 if len(todo):
     llmn = LL.extract(todo, E.NAMES_PROMPT, E.names_message, E.names_validate, E.NAMES_VERSION,
                       cache_dir=LLM_CACHE, providers=("gpt_6_luna",), batch=10)["gpt_6_luna"]
-    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")))
+    queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
+                                    gbif_fn=L.gbif_names)
 QUEUE = OUT_F / "names_to_review_full.xlsx"
 if QUEUE.exists():        # keep the decisions you typed before (Run all must never erase your review)
     old = pd.read_excel(QUEUE).fillna("")
@@ -165,7 +167,7 @@ if QUEUE.exists():        # keep the decisions you typed before (Run all must ne
     print(f"kept {int(keep.sum())} decisions from your earlier review")
 queue.to_excel(QUEUE, index=False)
 print(f"{len(unres):,} names | needs: {unres['need'].value_counts().to_dict()} | "
-      f"{int(queue['auto_accept'].sum())} accepted from NCBI | {int((queue['decision'] == '').sum())} left for you")
+      f"{int((queue['auto_accept'] & queue['source'].eq('ncbi_online')).sum())} accepted by NCBI, {int((queue['auto_accept'] & queue['source'].eq('gbif')).sum())} by GBIF, {int(queue.get('verified_by', pd.Series(dtype=str)).eq('gbif').sum())} LLM corrections confirmed by GBIF | {int((queue['decision'] == '').sum())} left for you")
 queue[queue["decision"] == ""].reindex(columns=["facet", "found_as", "need", "suggested_name", "llm_kind", "llm_name", "llm_reason"])
 
 # 8b · Apply the name decisions (the automatic ones from 8 + any you typed in names_to_review_full.xlsx; empty decision
