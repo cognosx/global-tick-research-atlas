@@ -799,7 +799,38 @@ def tables(answers: dict, sample: pd.DataFrame | None = None) -> dict[str, pd.Da
             "coinfections": ["oa_id", "parser", "n", "pathogens", "n_pathogens", "of_positive", "organism", "unit", "n_coinfected",
                              "n_tested", "place", "country", "evidence"]}
     out = {k: pd.DataFrame(v) if v else pd.DataFrame(columns=cols[k]) for k, v in t.items()}
+    rf = out.get("risk_factors")
+    if rf is not None and len(rf):
+        rf["measure_detail"] = [measure_detail(m, v, pv, e) for m, v, pv, e in
+                                zip(rf.measure, rf.value, rf.get("p_value", pd.Series(None, index=rf.index)),
+                                    rf.get("evidence", pd.Series("", index=rf.index)))]
     return post(out)
+
+
+# what an "other" measure really is, read from the numbers and the evidence (no LLM): keeps `measure` as answered
+_MEASURE_RX = [("odds_ratio", r"\b(a?OR|odds)\b"), ("risk_ratio", r"\b(RR|relative risk|risk ratio)\b"),
+               ("prevalence_ratio", r"\b(a?PR|prevalence ratio)\b"), ("hazard_ratio", r"\b(HR|hazard)\b"),
+               ("incidence_rate_ratio", r"\b(IRR|incidence rate ratio)\b"),
+               ("chi_square", r"χ2|χ²|x2|chi[- ]?sq|chi2|pearson'?s chi"), ("fisher_exact", r"fisher"),
+               ("regression_coefficient", r"\b(β|beta|coefficient|estimate|slope|glmm?|regression)\b"),
+               ("correlation", r"\b(r ?=|rho|ρ|spearman|pearson|correlat)"),
+               ("t_test_anova", r"\b(t-test|t test|anova|f ?=|kruskal|mann[- ]whitney|wilcoxon)\b"),
+               ("percent_difference", r"%.{0,25}\b(vs\.?|versus|compared|higher|lower)\b")]
+
+
+def measure_detail(measure, value, p_value, evidence) -> str:
+    m = G.S(measure)
+    if m and m != "other":
+        return m
+    ev = G.S(evidence)
+    for k, rx in _MEASURE_RX:
+        if re.search(rx, ev, re.I):
+            return k
+    has_v = value is not None and value == value
+    has_p = p_value is not None and p_value == p_value
+    if not has_v and has_p:
+        return "test_p_value_only"           # a comparison reported only by its p-value (chi-square, Fisher...)
+    return "other_estimate" if has_v else "other"
 
 
 _SRC_RX = re.compile(r"\b(?:collected |removed |taken |feeding )?(?:from|on|off)\s+(?:the\s+)?([a-z][\w\s-]{2,40}?)\s*$", re.I)

@@ -86,3 +86,10 @@ def test_citation_check():
     assert list(c.citation_status) == ["earlier_cited", "earlier_not_cited", "no_earlier", "refs_unknown",
                                        "only_mentions_not_cited"]
     assert c.earlier_cited_records[0] == "W2"
+
+
+def test_qualifier_info():
+    from gtra import fulltext_claims as C
+    assert C.qualifier_info("методом ПЦР") == ("molecular_detection", "cyrillic")
+    assert C.qualifier_info("в Ставропольском крае") == ("geographic_scope", "cyrillic")
+    assert C.qualifier_info("questing") == ("questing", "latin") and C.qualifier_info("") == ("", "")

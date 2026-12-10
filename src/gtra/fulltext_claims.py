@@ -240,9 +240,45 @@ COLS = ["oa_id", "n", "type", "organism", "organism_kind", "with", "qualifier", 
         "section", "evidence"]
 
 
+# qualifier categories, whatever the language the paper is written in (the qualifier stays as written)
+QUALIFIER_CATEGORIES = [
+    ("questing", r"questing|host[- ]seeking|vegetation|flagg|dragg|free[- ]living|en busca|na vegetação|sur la végétation|"
+                 r"растительност|флаг|洗|游离"),
+    ("on_host", r"\b(on|from|parasiti[sz]ing|feeding on|infesting)\b.{0,30}(cattle|dogs?|cats?|sheep|goats?|horses?|camels?|"
+                r"birds?|rodents?|deer|hosts?|animals?|humans?|livestock|wild)|sobre|em (bovinos|cães)|chez|sur (les )?(bovins|chiens)|"
+                r"на (кр|собак|животн|птиц|грызун)|с (кр|собак|животн)|寄生"),
+    ("established_population", r"establish|population|breeding|reproduc|colon|established|estableci|estabelecid|"
+                               r"популяц|定殖|种群"),
+    ("molecular_detection", r"\bPCR\b|qPCR|molecular|sequenc|DNA|RNA|ПЦР|ДНК|молекуляр|secuenci|分子|测序|PCR"),
+    ("serology", r"serolog|antibod|ELISA|\bIFA\b|IgG|IgM|антител|серолог|anticuerpo|anticorpo|抗体"),
+    ("isolation_culture", r"isolat|cultur|изолят|культур|aislad|isolad|分离"),
+    ("imported_travel", r"import|travel|introduc|завез|импорт|importad|输入"),
+    ("human_case", r"\bhuman|patient|case|человек|пациент|случа|humano|paciente|caso|病例|患者"),
+    ("in_ticks", r"in ticks?|клещ|garrapata|carrapato|tiques|蜱"),
+    ("geographic_scope", r"region|province|state|country|island|area|district|regi[oó]n|estado|país|област|район|"
+                         r"страны|кра[йеюя]|республик|округ|省|地区"),
+]
+
+
+def qualifier_info(q: str) -> tuple[str, str]:
+    """(category, script) of a claim qualifier: category from QUALIFIER_CATEGORIES ("other" if none), script =
+    latin / cyrillic / cjk / arabic / greek / other (non-English Latin qualifiers stay 'latin')."""
+    t = G.S(q)
+    if not t:
+        return "", ""
+    script = ("cyrillic" if re.search(r"[\u0400-\u04FF]", t) else "cjk" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", t)
+              else "arabic" if re.search(r"[\u0600-\u06FF]", t) else "greek" if re.search(r"[\u0370-\u03FF]", t) else "latin")
+    for k, rx in QUALIFIER_CATEGORIES:
+        if re.search(rx, t, re.I):
+            return k, script
+    return "other", script
+
+
 def table(answers: dict, sample: pd.DataFrame | None = None) -> pd.DataFrame:
     rows = [{"oa_id": w, "n": i + 1, **c} for w, o in answers.items() for i, c in enumerate((o or {}).get("claims") or [])]
     t = pd.DataFrame(rows, columns=COLS)
+    qi = [qualifier_info(q) for q in t.qualifier]
+    t["qualifier_category"], t["qualifier_script"] = [x[0] for x in qi], [x[1] for x in qi]
     if sample is not None and "oa_year" in sample:
         t = t.merge(sample[["oa_id", "oa_year"]].drop_duplicates("oa_id"), on="oa_id", how="left")
     return t

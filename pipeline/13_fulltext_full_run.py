@@ -370,6 +370,9 @@ if len(CT):
     print(f"claims: {len(CT):,} from {CT.oa_id.nunique():,} papers | own {CT.own.mean():.0%} | hedged {CT.hedged.mean():.0%} | "
           f"evidence in the sentences {CT.evidence_in_text.mean():.1%} | own with a citation marker {int(CT.own_suspect.sum())}")
     display(C.summary(CT))
+    if "qualifier_category" in CT:
+        print("qualifiers by category:", CT.qualifier_category.replace("", "(none)").value_counts().to_dict(),
+              "| script:", CT.qualifier_script.replace("", "(none)").value_counts().to_dict())
     fr = CT[CT.type.eq("first_record") & CT.own & CT.country.ne("")]
     print("own first records per publication decade (tick / pathogen):")
     display(fr.assign(decade=(fr.oa_year // 10 * 10)).groupby(["decade", "organism_kind"]).size().unstack(fill_value=0))
@@ -436,6 +439,8 @@ print(f"papers saying where lab work was done: {len(LVF):,} | a research step ab
 RF = T.get("risk_factors", pd.DataFrame())
 print(f"risk factors: {len(RF):,} from {RF.oa_id.nunique() if len(RF) else 0:,} papers"
       + (f" | adjusted {int(RF.adjusted.sum()):,} | measures {RF.measure.value_counts().to_dict()}" if len(RF) else ""))
+if len(RF) and "measure_detail" in RF:
+    print("measures in detail ('other' read from the numbers and the evidence):", RF.measure_detail.value_counts().to_dict())
 SPL = T["sampling"]
 if "env_habitats" in SPL:
     print("habitats (papers):", SPL.env_habitats.fillna("").str.split("; ").explode().loc[lambda x: x.ne("")].value_counts().head(8).to_dict(),

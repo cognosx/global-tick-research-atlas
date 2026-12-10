@@ -1278,3 +1278,17 @@ leaves without a kingdom (Babesia, Coxiella, Cytauxzoon) are forced to pathogens
 accepted. Decisions accepted through GBIF are written to the curated additions with `taxid` empty and
 `note = gbif:<key>`. Live check 2026-12-09: Dermacentor tamokensis, Bothriocroton concolor, Capra hircus exact;
 Ixodes mashpiensis (new species) and Haemaphysalis fusca only at genus: left for review.
+
+## 2026-12-09 (ae) · Review fixes of the 1,000-paper run (no LLM cost)
+
+- Risk factors: `measure` stays as the model answered (v8); new `measure_detail` reads what an "other" measure is from
+  the numbers and the evidence: odds / risk / prevalence / hazard / incidence-rate ratio, chi-square, Fisher,
+  regression coefficient, correlation, t-test / ANOVA / non-parametric, percent difference, test_p_value_only (a
+  comparison reported only by its p-value), other_estimate. 68 % "other" in the run.
+- Claims: qualifiers stay as written (the prompt asks for it); new `qualifier_category` (questing, on_host,
+  established_population, molecular_detection, serology, isolation_culture, imported_travel, human_case, in_ticks,
+  geographic_scope, other) recognises English, Russian, Spanish, Portuguese, French and Chinese wording, and
+  `qualifier_script` (latin / cyrillic / cjk / arabic / greek).
+- Gap summaries copied from the paper (2.7 %): already blanked in the public file by `fulltext_gaps.public` (kept in
+  the private table for review).
+- Borrelia names stay as written (user decision): B. burgdorferi and B. burgdorferi s.l. are not merged.

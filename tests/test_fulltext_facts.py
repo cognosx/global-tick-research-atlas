@@ -206,3 +206,12 @@ def test_v8_environment_risk_factors_genes():
     assert len(t["risk_factors"]) == 3 and t["sampling"].env_habitats[0] == "forest; other"
     assert X.genes("We amplified the 16S rRNA and gltA genes and a fragment of COI; MLST was not done.") == \
         ["16S rRNA", "COI / cox1", "MLST", "gltA"]
+
+
+def test_measure_detail():
+    from gtra import fulltext_facts as F
+    assert F.measure_detail("other", None, 0.01, "χ2 = 12.3") == "chi_square"
+    assert F.measure_detail("other", None, 0.03, "") == "test_p_value_only"
+    assert F.measure_detail("other", 2.4, None, "aOR 2.4 (1.1-5.0)") == "odds_ratio"
+    assert F.measure_detail("odds_ratio", 2.0, None, "") == "odds_ratio"
+    assert F.measure_detail("other", 3.1, None, "") == "other_estimate"
