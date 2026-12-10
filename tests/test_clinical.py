@@ -58,3 +58,12 @@ def test_condition_and_coinf_of_positive():
     c = X.validate_facts({"coinfections": [{"pathogens": ["B. afzelii", "B. valaisiana"], "n_coinfected": 3,
                                             "n_tested": 1294, "evidence": "concurrently infected (3 of 34)"}]})
     assert c["coinfections"][0]["of_positive"] == 34
+
+
+def test_died_le_patients():
+    import pandas as pd
+    from gtra import fulltext_clinical as CL
+    t = pd.DataFrame({"oa_id": ["W1", "W2", "W3"], "evidence": "", "pathogen": "", "condition": "infection",
+                      "n_patients": [3, 1, 2], "n_died": [1, 5, None]})
+    k = CL.checks(t, {"W1": "", "W2": "", "W3": ""})
+    assert k.died_le_patients.tolist() == [True, False, None]

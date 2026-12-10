@@ -168,6 +168,9 @@ def checks(t: pd.DataFrame, texts: dict) -> pd.DataFrame:
                              for w, p in zip(t.oa_id, t.pathogen)]
     if "condition" in t:                               # pathogen check only where an infection is reported
         t["pathogen_in_text"] = t.pathogen_in_text.astype(object).where(t.condition.eq("infection"), None)
+    if "n_died" in t and "n_patients" in t:            # deaths cannot exceed the patients of the record
+        nd, npat = pd.to_numeric(t.n_died, errors="coerce"), pd.to_numeric(t.n_patients, errors="coerce")
+        t["died_le_patients"] = (nd <= npat).astype(object).where(nd.notna(), None)
     return t
 
 

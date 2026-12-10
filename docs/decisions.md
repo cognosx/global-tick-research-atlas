@@ -1336,3 +1336,13 @@ put a flea into the tick records. Now such rows propose "NOT A TICK ... ok = y r
 (or decision `not_a_tick`) sets them aside as non_tick. Medium-confidence names already accepted say "already using
 X (please confirm)". Guesses to check by hand: Haemaphysalis "pitini" -> H. tiptoni; H. leachi -> Haemaphysalis
 elliptica (correct for southern Africa).
+
+## 2026-12-10 (ak) · 6,000-paper run review; clinical deaths check
+
+6,000 papers (about 6 h): 48,935 tick records from 3,730 papers (species in text 99.8 %, country 97 %, coordinates
+22 %, coordinates also found by rules 65 %, hemisphere 99.5 %); 30,373 field prevalence records (99.1 % in the text);
+5,096 claims; 13,060 gaps; 8,777 risk factors; 2,611 co-infections; checklist mean 0.46; all rates as at 1,000 /
+3,000 papers. Clinical deaths jumped to 618 (24 at 3,000): the headline summed every record, clinical surveys of sick
+animals included, while the table leaves them out. New check `died_le_patients`; notebook 13 now splits deaths
+(case reports / series vs clinical surveys) and lists records with 10+ deaths. Notebook 13 defaults now
+LIMIT = 6000 and run switches on (the settings of the last run).

@@ -163,7 +163,7 @@ display(pd.concat(REGS)[lambda d: ~d.passed])
 # %%
 # 5 · Estimate before paying (one paper per call; ≈ 4 characters per token; answers ≈ pilot size)
 #     LIMIT: the same random papers for every prompt (the 200 pilot papers first, already answered); None = all
-LIMIT = 1000
+LIMIT = 6000
 def first(S):
     if LIMIT is None or len(S) <= LIMIT:
         return S
@@ -203,8 +203,8 @@ print(f"time ≈ {(E5.loc[['entities', 'facts', 'occurrences'], 'to ask'].sum())
 # %%
 # 6 · LLM runs (set RUN_ENTITIES / RUN_FACTS / RUN_OCCURRENCES / RUN_CLAIMS = True after reading 4b and 5). In chunks;
 #     safe to stop and rerun (one prompt per session is easiest).
-RUN_ENTITIES, RUN_FACTS, RUN_OCCURRENCES, RUN_CLAIMS = False, False, False, False
-RUN_GAPS, RUN_CLINICAL = False, False
+RUN_ENTITIES, RUN_FACTS, RUN_OCCURRENCES, RUN_CLAIMS = True, True, True, True
+RUN_GAPS, RUN_CLINICAL = True, True
 CHUNK = 1000
 LL.WORKERS = 10                                      # more in parallel = faster, if your OpenAI rate limit allows
 if RUN_ENTITIES or RUN_FACTS or RUN_OCCURRENCES or RUN_CLAIMS or RUN_GAPS or RUN_CLINICAL:
@@ -427,6 +427,15 @@ if len(KT):
           f"{int(pd.to_numeric(KT.n_died, errors='coerce').fillna(0).sum()):,} | imported "
           f"{int((KT.home_country.ne('') & KT.home_country.ne(KT.country)).sum()):,} | conditions {KT.condition.value_counts().to_dict()}")
     display(CL.summary(KT).head(15))
+    nd = pd.to_numeric(KT.n_died, errors="coerce").fillna(0)
+    surv = KT.design.eq("clinical_survey") if "design" in KT else pd.Series(False, index=KT.index)
+    print(f"deaths: case reports / series {int(nd[~surv].sum()):,} | clinical surveys (sick animals sampled) {int(nd[surv].sum()):,} | "
+          f"records with more deaths than patients: {int(KT.get('died_le_patients', pd.Series(dtype=object)).eq(False).sum())}")
+    big = KT.assign(n_died=nd)[nd.ge(10)].sort_values("n_died", ascending=False)
+    if len(big):
+        print("records with 10+ deaths (check them in the paper):")
+        display(big[[c for c in ("oa_id", "design", "patient", "condition", "pathogen", "n_patients", "n_died", "country",
+                                 "died_le_patients") if c in big]].head(15))
 LVF = X.lab_vs_field(T, ENT)                     # where the lab work was done vs where the ticks were collected
 LVF.to_parquet(OUT / "lab_vs_field.parquet", index=False)
 print(f"papers saying where lab work was done: {len(LVF):,} | a research step abroad: {int(LVF.research_abroad.sum()):,} | "
