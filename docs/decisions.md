@@ -1301,3 +1301,10 @@ the dataset 141 -> 112; occurrence records 8,167 from 630 papers (8 failed paper
 Qualifier categories still left 385 / 597 as "other": widened (co_infection, naturally_infected, life_stage,
 genotype_strain, morphological_identification, autochthonous_local, range_extension, more hosts, "in <Place>"),
 and notebook 13 prints the most frequent remaining "other" qualifiers for the next round.
+
+## 2026-12-09 (ag) · Qualifier categories, round 2 (from the 210 distinct "other" qualifiers of the run)
+
+Restored `established_population` (lost in round 1, so "established populations" fell to other) and added
+novel_taxon, genome_sequence, vector_role, acaricide_control, clinical_disease, abundance, habitat_setting,
+infection_detection; broad groups are tested last so specific ones win ("seropositive" -> serology). Run before:
+254 / 597 qualifiers "other"; the most frequent of them are now placed.

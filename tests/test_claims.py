@@ -93,3 +93,12 @@ def test_qualifier_info():
     assert C.qualifier_info("методом ПЦР") == ("molecular_detection", "cyrillic")
     assert C.qualifier_info("в Ставропольском крае") == ("geographic_scope", "cyrillic")
     assert C.qualifier_info("questing") == ("questing", "latin") and C.qualifier_info("") == ("", "")
+
+
+def test_qualifier_categories_order():
+    from gtra import fulltext_claims as C
+    assert C.qualifier_info("seropositive")[0] == "serology"
+    assert C.qualifier_info("established populations")[0] == "established_population"
+    assert C.qualifier_info("complete mitochondrial genome")[0] == "genome_sequence"
+    assert C.qualifier_info("acaricide resistance")[0] == "acaricide_control"
+    assert C.qualifier_info("in ticks associated with horses")[0] == "on_host"
