@@ -1308,3 +1308,11 @@ Restored `established_population` (lost in round 1, so "established populations"
 novel_taxon, genome_sequence, vector_role, acaricide_control, clinical_disease, abundance, habitat_setting,
 infection_detection; broad groups are tested last so specific ones win ("seropositive" -> serology). Run before:
 254 / 597 qualifiers "other"; the most frequent of them are now placed.
+
+## 2026-12-09 (ah) · Qualifier categories, round 3
+
+Rerun: "other" 385 -> 254 -> 131 of 597 qualifiers (22 %), 125 distinct, nearly all single phrases. Added
+experimental_lab and tick_biology_molecular, and more words to on_host (squirrel, parasitizing, infestation, primary
+host, Russian "sheep / goats / blood"), life_stage (unfed), novel_taxon (novel), range_extension (northward),
+imported_travel (invasion), clinical_disease (outbreak). What remains "other" is vague wording ("possible
+occurrence", "new records", "untargeted species"): left as is.

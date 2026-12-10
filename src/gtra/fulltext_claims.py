@@ -246,13 +246,14 @@ QUALIFIER_CATEGORIES = [
                  r"растительност|флаг|游离"),
     ("established_population", r"establish|populations?\b|breeding|reproduc|coloni[sz]|estableci|estabelecid|популяц|定殖|种群"),
     ("novel_taxon", r"novel (viral |virus )?species|new species|novel (virus|genus|taxon|genotype|species)|undescribed|"
+                    r"\bnovel\b|distinct species|"
                     r"sp\. nov|new genus|новый вид|nueva especie|nova espécie|新种"),
     ("genome_sequence", r"(mitochondrial|complete|whole|draft)[ -]genome|genome|mitogenome|genetic characteri[sz]|"
                         r"full[- ]length|геном|genoma|基因组"),
     ("co_infection", r"co-?infect|mixed infection|coinfecci|coinfecç|микст|сочетанн|混合感染"),
     ("naturally_infected", r"natural(ly)? infect|natural infection|field[- ]collected|naturalmente infectad|"
                            r"естественн|自然感染"),
-    ("life_stage", r"\b(larva[el]?|nymphs?|adults?|males?|females?|engorged|immature|eggs?)\b|личин|нимф|самк|самц|"
+    ("life_stage", r"\b(larva[el]?|nymphs?|adults?|males?|females?|engorged|unfed|immature|eggs?)\b|личин|нимф|самк|самц|"
                    r"ninfa|larva|adulto|hembra|macho|fêmea|若蜱|幼蜱|成蜱"),
     ("genotype_strain", r"genotyp|strain|variant|lineage|\bST ?\d|haplotyp|clade|genogroup|genospecies|subtyp|"
                         r"генотип|штамм|cepa|linhagem|基因型|株"),
@@ -262,22 +263,26 @@ QUALIFIER_CATEGORIES = [
     ("morphological_identification", r"morpholog|taxonom|redescri|description|identified|identificad|морфолог|形态"),
     ("autochthonous_local", r"autochthon|locally acquired|local transmission|endemic|native|indigenous|natural foc|природн\w* оч|autóctono|"
                             r"autóctone|местн|эндем|本地"),
-    ("imported_travel", r"import|travel|introduc|invasive|invad|transported|migrat|завез|импорт|инвазив|importad|输入|入侵"),
+    ("imported_travel", r"import|travel|introduc|invasi|invad|transported|migrat|завез|импорт|инвазив|importad|输入|入侵"),
     ("range_extension", r"range|distribution|northern|southern|eastern|western|northernmost|southernmost|limit|altitude|"
-                        r"elevation|latitude|outside|new localit|locality|expansion|spread|ареал|распростран|границ|"
+                        r"elevation|latitude|outside|new localit|locality|expansion|spread|northward|southward|poleward|ареал|распростран|границ|"
                         r"distribuci|distribuiç|分布"),
     ("on_host", r"\b(on|from|parasiti[sz]ing|feeding on|infesting|associated with|collected from|removed from|in)\b.{0,30}"
                 r"\b(cattle|dogs?|cats?|sheep|goats?|horses?|camels?|birds?|rodents?|deer|hosts?|animals?|livestock|wild\w*|"
                 r"mammals?|reptiles?|lizards?|bats?|hedgehogs?|foxes|wolves|pigs?|boars?|buffalo\w*|donkeys?|poultry|"
-                r"chickens?|chicks?|songbirds?|reindeer|moose|hares?|rabbits?|tortoises?|snakes?|marsupials?)\b|sobre|em (bovinos|cães)|chez|"
-                r"sur (les )?(bovins|chiens)|на (кр|собак|животн|птиц|грызун)|с (кр|собак|животн)|寄生|宿主"),
+                r"chickens?|chicks?|songbirds?|squirrels?|reindeer|moose|hares?|rabbits?|tortoises?|snakes?|marsupials?)\b|sobre|em (bovinos|cães)|chez|"
+                r"sur (les )?(bovins|chiens)|на (кр|собак|животн|птиц|грызун)|с (кр|собак|животн)|овец|коз\b|кров|寄生|宿主|"
+                r"parasiti[sz]ing|infestation|primary host|ectopar[aá]sit"),
     ("human_case", r"\bhumans?\b|patients?|\bcases?\b|человек|пациент|случа|humano|paciente|\bcaso|病例|患者"),
     ("in_ticks", r"in ticks?|клещ|garrapata|carrapato|tiques|蜱"),
+    ("experimental_lab", r"experiment|laborator|in vitro|colony|feeding assay|экспериментал|лаборатор|experimental"),
+    ("tick_biology_molecular", r"proteom|transcriptom|functional characteri|activity|salivary|saliva|gene expression|"
+                               r"protein|parthenogen|phenotyp|протеом|белок"),
     ("vector_role", r"possible vector|potential vector|vector (competence|role|status)|\bvectors?\b|tick-borne|"
                     r"transmi|переносчик|vetor|vector"),
     ("acaricide_control", r"acaricid|carrapatici|garrapaticid|resistan|organochlor|pyrethroid|amitraz|ivermectin|"
                           r"repellen|control|акарицид|резистент"),
-    ("clinical_disease", r"\w+osis\b|\w+iasis\b|disease|fever|syndrome|clinical|болезн|заболеван|лихорад|enfermedad|doença"),
+    ("clinical_disease", r"\w+osis\b|\w+iasis\b|disease|fever|syndrome|clinical|outbreak|болезн|заболеван|лихорад|enfermedad|doença"),
     ("abundance", r"dominant|abundan|density|most common|prevalent|predomin|доминир|численност"),
     ("habitat_setting", r"\burban|peri-?urban|rural|forest|farm|pasture|park|garden|household|kennel|nationwide|"
                         r"городск|лес|urbano"),
