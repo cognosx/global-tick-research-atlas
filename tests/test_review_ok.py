@@ -56,3 +56,13 @@ def test_occurrence_ok():
                         "ok": ["y", "n"], "decision": ["", ""], "corrected_name": ["", ""], "now": ["", ""]})
     out = O.apply_names_review(d, rev, R())
     assert out.loc[0, "name_method"] == "reviewed" and out.loc[1, "name_method"] == "reviewed_as_written"
+
+
+def test_occurrence_not_a_tick():
+    from gtra import fulltext_occurrence as O
+    d = pd.DataFrame({"oa_id": ["W1"], "scientificName": ["C. felis"], "species": ["C. felis"], "taxonID": "",
+                      "name_method": "unmatched", "taxon_group": "tick", "identificationQualifier": ""})
+    rev = pd.DataFrame({"paper": ["W1"], "name": ["C. felis"], "suggested": ["Ctenocephalides felis"], "ok": ["y"],
+                        "decision": [""], "corrected_name": [""], "now": [""]})
+    out = O.apply_names_review(d, rev, None)
+    assert out.loc[0, "taxon_group"] == "non_tick" and out.loc[0, "name_method"] == "reviewed_not_tick"

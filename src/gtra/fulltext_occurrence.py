@@ -684,8 +684,15 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
                                       "reason", "now"])
     out["context"] = [ctx.get((p, n), "") for p, n in zip(out.paper, out.name)]
     out["ok"], out["decision"], out["corrected_name"], out["note"] = "", "", "", ""
-    out["proposal"] = [f"use {sg} ({cf} confidence): {rs}" if sg else "no suggestion: genus_only / keep_as_written / corrected_name"
-                       for sg, cf, rs in zip(out.suggested, out.confidence, out.reason)]
+    def _prop(sg, cf, rs, now):
+        if not sg:
+            return "no suggestion: genus_only / keep_as_written / corrected_name"
+        if taxon_group(sg) == "non_tick":           # the LLM says it is a flea, louse, mite...: set the records aside
+            return f"NOT A TICK ({sg}, {cf} confidence): {rs} -> ok = y removes these records from the tick data"
+        if G.S(now).startswith("accepted:"):
+            return f"already using {sg} ({cf} confidence; please confirm): {rs}"
+        return f"use {sg} ({cf} confidence): {rs}"
+    out["proposal"] = [_prop(sg, cf, rs, nw) for sg, cf, rs, nw in zip(out.suggested, out.confidence, out.reason, out.now)]
     out = out[["ok", "proposal"] + [c for c in out.columns if c not in ("ok", "proposal")]]
     try:
         old = pd.read_excel(path, sheet_name="review", dtype=str).fillna("")
@@ -701,7 +708,8 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
         out.to_excel(xw, sheet_name="review", index=False)
         pd.DataFrame({"how to fill": [
             "ok = y: use the suggested name (the 'proposal' column); ok = n: keep it as written. Otherwise: "
-            "candidates = the closest valid tick species in NCBI and GBIF. decision: use_suggested (take the LLM "
+            "candidates = the closest valid tick species in NCBI and GBIF. decision: not_a_tick (flea, louse, mite: "
+            "set aside) / use_suggested (take the LLM "
             "suggestion) / use_corrected_name (type it, e.g. one of the candidates, in corrected_name) / "
             "genus_only (record at genus level) / keep_as_written. Rows left empty get the automatic rule: a name "
             "that is not a recognised species is recorded at genus level with a remark."]}).to_excel(
@@ -719,7 +727,7 @@ def apply_names_review(d: pd.DataFrame, review: pd.DataFrame | None, resolver, p
         dec = G.S(r.get("decision")).strip()
         ok = G.S(r.get("ok")).strip().lower()
         if not dec and ok in ("y", "yes", "ok", "x", "oui", "o", "1", "true", "✓") and G.S(r.get("suggested")):
-            dec = "use_suggested"                       # ok = y: the suggestion is validated
+            dec = "not_a_tick" if taxon_group(r.get("suggested")) == "non_tick" else "use_suggested"   # ok = y: validated
         elif not dec and ok in ("n", "no", "non", "0", "false"):
             dec = "keep_as_written"
         if not dec:
@@ -737,6 +745,9 @@ def apply_names_review(d: pd.DataFrame, review: pd.DataFrame | None, resolver, p
                 f"published as '{r.get('as_written') or r['name']}'; recorded at genus level after review"]
         elif dec == "keep_as_written":
             d.loc[m, "name_method"] = "reviewed_as_written"
+        elif dec == "not_a_tick":                       # flea, louse, mite...: set aside with the other non-ticks
+            d.loc[m, ["taxon_group", "name_method", "identificationRemarks"]] = [
+                "non_tick", "reviewed_not_tick", f"not a tick: {G.S(r.get('suggested'))} (reviewed)"]
     left = d.taxon_group.eq("tick") & d.name_method.eq("unmatched") & d.scientificName.map(_wants_species) \
         & d.identificationQualifier.eq("")
     for i in d.index[left]:

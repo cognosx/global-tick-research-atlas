@@ -1327,3 +1327,12 @@ keeps what was typed before (ok, decision, edit columns) when the sheet is rebui
 "how to fill" sheet; `apply_curation` also reads `ok`, so editing the sheet and rerunning only the apply cell works.
 Occurrence tick names (`occurrence_names_to_review.xlsx`, notebooks 13 / 14): same `ok` + `proposal` columns;
 `ok = y` = use_suggested, `ok = n` = keep_as_written.
+
+## 2026-12-10 (aj) · Occurrence names sheet: non-ticks and medium-confidence rows
+
+Review of the rebuilt `occurrence_names_to_review.xlsx` (37 rows): the LLM correctly flags fleas / lice (C. felis ->
+Ctenocephalides felis, F. subrostratus -> Felicola subrostratus) but the proposal read "use ...", so ok = y would have
+put a flea into the tick records. Now such rows propose "NOT A TICK ... ok = y removes these records" and `ok = y`
+(or decision `not_a_tick`) sets them aside as non_tick. Medium-confidence names already accepted say "already using
+X (please confirm)". Guesses to check by hand: Haemaphysalis "pitini" -> H. tiptoni; H. leachi -> Haemaphysalis
+elliptica (correct for southern Africa).
