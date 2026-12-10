@@ -1914,6 +1914,8 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
     from .taxa_lexicon import ADDITION_COLS
     from pathlib import Path
     q = queue.fillna("")
+    if "ok" in q and "proposal_action" in q:      # ok = y / n typed in the sheet, decision left empty
+        q = ok_to_decision(q).fillna("")
     new = []
     for r in q.itertuples():
         dec = G.S(r.decision).strip().lower()
@@ -2185,6 +2187,119 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
                     q.loc[i, "gbif_key"] = G.S(h.get("gbif_key"))
                 if f != "other_organisms":
                     q.loc[i, "edit_kind"] = ""
+    return q
+
+
+# --------------------------------------------------------------------------- one-click validation of the review list
+_YES = {"y", "yes", "ok", "x", "oui", "o", "1", "true", "✓"}
+_NO = {"n", "no", "non", "0", "false"}
+_MOVE_KIND = {"protein_or_gene": "molecule", "life_stage": "stage", "place": "place"}
+_FACET_WORD = {"tick_taxa": "tick", "pathogens": "pathogen / microbe", "hosts": "host", "other_organisms": "other organism",
+               "molecule": "molecule", "stage": "life stage", "place": "place"}
+
+
+def _proposal(r) -> tuple[str, str, str, str, str]:
+    """(action, name, facet, level, text) of what `ok = y` will do for one review row."""
+    g = lambda c: G.S(r.get(c))
+    src, sug = g("source"), g("suggested_name")
+    if sug and src in ("ncbi_online", "gbif", "gbif_fuzzy"):
+        who = {"ncbi_online": "NCBI", "gbif": "GBIF", "gbif_fuzzy": "GBIF (near match)"}[src]
+        fct = g("suggested_facet") or g("facet")
+        return ("accept", sug, fct, g("suggested_level"),
+                f"{who}: {sug} ({_FACET_WORD.get(fct, fct)}, {g('suggested_level') or 'species'})")
+    k, nm = g("llm_kind"), g("llm_name")
+    why = f": {g('llm_reason')}" if g("llm_reason") else ""
+    if k in _MOVE_KIND:
+        t = _MOVE_KIND[k]
+        return ("move", nm or g("cleaned"), t, "", f"LLM: not an organism, a {_FACET_WORD[t]} -> moved there{why}")
+    if k in ("group_word", "not_a_name"):
+        return ("ignore", "", "", "", f"LLM: {k.replace('_', ' ')} -> ignored{why}")
+    if nm:
+        fct = _KIND_FACET.get(k, g("facet"))
+        lv = "species" if len(nm.split()) >= 2 and not nm.lower().endswith((" sp.", " spp.", " sp")) else "genus"
+        return ("llm_edit", nm, fct, lv, f"LLM: {nm} ({_FACET_WORD.get(fct, fct)}, {lv}){why}")
+    return ("", "", "", "", "no suggestion: fill the edit columns, or ok = n to keep it as written")
+
+
+def add_proposals(queue: pd.DataFrame) -> pd.DataFrame:
+    q = queue.copy()
+    p = [_proposal(r) for r in q.fillna("").to_dict("records")]
+    for j, c in enumerate(("proposal_action", "proposal_name", "proposal_facet", "proposal_level", "proposal")):
+        q[c] = [x[j] for x in p]
+    if "ok" not in q:
+        q["ok"] = ""
+    return q
+
+
+def ok_to_decision(queue: pd.DataFrame) -> pd.DataFrame:
+    """Turns `ok` into a decision where no decision was typed: y = do what `proposal` says; n = keep the name as written
+    (decision 'skip', not asked again)."""
+    q = queue.copy()
+    for i, r in q.fillna("").iterrows():
+        ok = G.S(r.get("ok")).strip().lower()
+        if G.S(r.get("decision")).strip() or not ok:
+            continue
+        if ok in _NO:
+            q.loc[i, ["decision", "note"]] = ["skip", "kept as written (ok = n)"]
+            continue
+        if ok not in _YES or not G.S(r.get("proposal_action")):
+            continue
+        act, nm, fct, lv = (G.S(r.get(c)) for c in ("proposal_action", "proposal_name", "proposal_facet", "proposal_level"))
+        if act == "accept":
+            q.loc[i, "decision"] = "accept"
+        elif act == "llm_edit":
+            q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", nm, fct, lv or "species"]
+            q.loc[i, "note"] = "LLM suggestion validated by you"
+        elif act == "move":
+            q.loc[i, ["decision", "edit_name", "edit_facet", "note"]] = ["move", nm, fct, "LLM suggestion validated by you"]
+        elif act == "ignore":
+            q.loc[i, ["decision", "note"]] = ["ignore", "LLM: not a name (validated by you)"]
+    return q
+
+
+REVIEW_FIRST = ["ok", "proposal", "facet", "found_as", "cleaned", "decision", "edit_name", "edit_facet", "edit_level",
+                "edit_kind", "note"]
+_TYPED = ["ok", "decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note"]
+
+
+def save_review_queue(queue: pd.DataFrame, path) -> pd.DataFrame:
+    """Writes the names review sheet: keeps what you typed before (ok, decision, edit columns), adds the proposal,
+    turns ok = y / n into decisions, puts ok + proposal first, adds a 'how to fill' sheet. Returns the queue with
+    decisions (pass it, or the file, to apply_curation)."""
+    from pathlib import Path
+    path = Path(path)
+    q = add_proposals(queue)
+    for c in _TYPED:
+        if c not in q:
+            q[c] = ""
+    if path.exists():
+        try:
+            old = pd.read_excel(path, sheet_name=0, dtype=str).fillna("")
+            if {"facet", "found_as"} <= set(old):
+                typed = old[[c for c in _TYPED if c in old]].apply(lambda r: r.str.strip().ne("")).any(axis=1)
+                old = old[typed].drop_duplicates(["facet", "found_as"], keep="last").set_index(["facet", "found_as"])
+                cols = [c for c in _TYPED if c in old]
+                k = q.set_index(["facet", "found_as"]).index
+                keep = k.isin(old.index) & q["decision"].fillna("").eq("").to_numpy()
+                q.loc[keep, cols] = old.loc[k[keep], cols].to_numpy()
+        except Exception as e:
+            print("could not read the earlier sheet:", e)
+    q = ok_to_decision(q)
+    first = [c for c in REVIEW_FIRST if c in q]
+    q = q[first + [c for c in q.columns if c not in first]]
+    left = q["decision"].fillna("").eq("")
+    q = pd.concat([q[left], q[~left]])            # open rows on top
+    with pd.ExcelWriter(path) as xw:
+        q.to_excel(xw, sheet_name="review", index=False)
+        pd.DataFrame({"how to fill": [
+            "ok = y : do what the 'proposal' column says (an NCBI / GBIF match, or the LLM's corrected name, or "
+            "moving / ignoring a word that is not an organism).",
+            "ok = n : keep the name as written (not asked again).",
+            "Something else: leave ok empty and fill decision = edit with edit_name / edit_facet (tick_taxa, pathogens, "
+            "hosts, other_organisms) / edit_level (species, genus...), or decision = ignore.",
+            "Rows already decided (automatically or by you) are at the bottom; you can change them.",
+            "Then rerun the names cell and the cells after it: what you typed is kept."]}).to_excel(
+            xw, sheet_name="how to fill", index=False)
     return q
 
 

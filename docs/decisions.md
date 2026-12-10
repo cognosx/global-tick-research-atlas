@@ -1316,3 +1316,14 @@ experimental_lab and tick_biology_molecular, and more words to on_host (squirrel
 host, Russian "sheep / goats / blood"), life_stage (unfed), novel_taxon (novel), range_extension (northward),
 imported_travel (invasion), clinical_disease (outbreak). What remains "other" is vague wording ("possible
 occurrence", "new records", "untargeted species"): left as is.
+
+## 2026-12-09 (ai) · One-click validation of name suggestions (ok column)
+
+Names review sheets of notebooks 06, 07, 13 (`names_to_review*.xlsx`): new first columns `ok` and `proposal` (what
+`ok = y` will do, in words: an NCBI / GBIF match, the LLM's corrected name with its reason, or moving / ignoring a word
+that is not an organism). `ok = y` -> the proposal becomes the decision (accept / edit / move / ignore); `ok = n` ->
+kept as written (`skip`, not asked again); the edit columns stay for anything else. `entities.save_review_queue`
+keeps what was typed before (ok, decision, edit columns) when the sheet is rebuilt, puts open rows on top and adds a
+"how to fill" sheet; `apply_curation` also reads `ok`, so editing the sheet and rerunning only the apply cell works.
+Occurrence tick names (`occurrence_names_to_review.xlsx`, notebooks 13 / 14): same `ok` + `proposal` columns;
+`ok = y` = use_suggested, `ok = n` = keep_as_written.

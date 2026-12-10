@@ -683,19 +683,24 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
     out = pd.DataFrame(rows, columns=["paper", "name", "as_written", "records", "candidates", "suggested", "confidence",
                                       "reason", "now"])
     out["context"] = [ctx.get((p, n), "") for p, n in zip(out.paper, out.name)]
-    out["decision"], out["corrected_name"], out["note"] = "", "", ""
+    out["ok"], out["decision"], out["corrected_name"], out["note"] = "", "", "", ""
+    out["proposal"] = [f"use {sg} ({cf} confidence): {rs}" if sg else "no suggestion: genus_only / keep_as_written / corrected_name"
+                       for sg, cf, rs in zip(out.suggested, out.confidence, out.reason)]
+    out = out[["ok", "proposal"] + [c for c in out.columns if c not in ("ok", "proposal")]]
     try:
         old = pd.read_excel(path, sheet_name="review", dtype=str).fillna("")
-        typed = {(a, b): r for a, b, r in zip(old.paper, old.name, old.to_dict("records")) if r.get("decision", "").strip()}
+        typed = {(a, b): r for a, b, r in zip(old.paper, old.name, old.to_dict("records"))
+                 if r.get("decision", "").strip() or r.get("ok", "").strip()}
         for i, (a, b) in enumerate(zip(out.paper, out.name)):
             if (a, b) in typed:
-                for c in ("decision", "corrected_name", "note"):
+                for c in ("ok", "decision", "corrected_name", "note"):
                     out.loc[i, c] = typed[(a, b)].get(c, "")
     except Exception:
         pass
     with pd.ExcelWriter(path) as xw:
         out.to_excel(xw, sheet_name="review", index=False)
         pd.DataFrame({"how to fill": [
+            "ok = y: use the suggested name (the 'proposal' column); ok = n: keep it as written. Otherwise: "
             "candidates = the closest valid tick species in NCBI and GBIF. decision: use_suggested (take the LLM "
             "suggestion) / use_corrected_name (type it, e.g. one of the candidates, in corrected_name) / "
             "genus_only (record at genus level) / keep_as_written. Rows left empty get the automatic rule: a name "
@@ -712,6 +717,11 @@ def apply_names_review(d: pd.DataFrame, review: pd.DataFrame | None, resolver, p
         d["identificationRemarks"] = ""
     for r in (review.fillna("").to_dict("records") if review is not None and len(review) else []):
         dec = G.S(r.get("decision")).strip()
+        ok = G.S(r.get("ok")).strip().lower()
+        if not dec and ok in ("y", "yes", "ok", "x", "oui", "o", "1", "true", "✓") and G.S(r.get("suggested")):
+            dec = "use_suggested"                       # ok = y: the suggestion is validated
+        elif not dec and ok in ("n", "no", "non", "0", "false"):
+            dec = "keep_as_written"
         if not dec:
             continue
         m = d.oa_id.eq(r["paper"]) & (d.scientificName.eq(r["name"]) | d.scientificName.eq(G.S(r.get("now"))[10:]))

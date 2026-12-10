@@ -1,0 +1,58 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import pandas as pd
+
+from gtra import entities as E
+
+
+def _queue():
+    base = {"need": "name", "suggested_name": "", "suggested_facet": "", "suggested_level": "", "division": "", "taxid": "",
+            "gbif_key": "", "n_hits": 0, "source": "none", "auto_accept": False, "decision": "", "edit_name": "",
+            "edit_facet": "", "edit_level": "", "edit_kind": "", "note": "", "llm_kind": "", "llm_name": "",
+            "llm_tick_borne": "", "llm_reason": "", "verified_by": ""}
+    rows = [dict(base, facet="tick_taxa", found_as="H. dromaderii", cleaned="H. dromaderii", llm_kind="tick",
+                 llm_name="Hyalomma dromedarii", llm_reason="abbreviation expanded from the title"),
+            dict(base, facet="tick_taxa", found_as="Ixodes foo", cleaned="Ixodes foo", source="gbif_fuzzy",
+                 suggested_name="Ixodes fuscipes", suggested_facet="tick_taxa", suggested_level="species"),
+            dict(base, facet="pathogens", found_as="Bm86", cleaned="Bm86", llm_kind="protein_or_gene", llm_name="Bm86"),
+            dict(base, facet="hosts", found_as="weird", cleaned="weird")]
+    return pd.DataFrame(rows)
+
+
+def test_ok_flow(tmp_path):
+    path = tmp_path / "names.xlsx"
+    q = E.save_review_queue(_queue(), path)
+    assert list(q.columns[:2]) == ["ok", "proposal"] and q.proposal.str.startswith("LLM: Hyalomma dromedarii").any()
+    sheet = pd.read_excel(path, sheet_name="review", dtype=str).fillna("")
+    sheet.loc[sheet.found_as.eq("H. dromaderii"), "ok"] = "y"
+    sheet.loc[sheet.found_as.eq("Ixodes foo"), "ok"] = "Y"
+    sheet.loc[sheet.found_as.eq("Bm86"), "ok"] = "y"
+    sheet.loc[sheet.found_as.eq("weird"), "ok"] = "n"
+    with pd.ExcelWriter(path) as xw:
+        sheet.to_excel(xw, sheet_name="review", index=False)
+    q2 = E.save_review_queue(_queue(), path).set_index("found_as")             # rebuilt: typed ok kept and applied
+    assert q2.loc["H. dromaderii", ["decision", "edit_name", "edit_facet", "edit_level"]].tolist() == \
+        ["edit", "Hyalomma dromedarii", "tick_taxa", "species"]
+    assert q2.loc["Ixodes foo", "decision"] == "accept" and q2.loc["Bm86", "decision"] == "move"
+    assert q2.loc["weird", "decision"] == "skip"
+    add = E.apply_curation(pd.read_excel(path).fillna(""), tmp_path / "additions.csv")
+    a = add.set_index("term")
+    assert a.loc["H. dromaderii", "name"] == "Hyalomma dromedarii" and a.loc["Ixodes foo", "name"] == "Ixodes fuscipes"
+    assert a.loc["Bm86", "facet"] == "molecule" and "weird" not in a.index
+
+
+def test_occurrence_ok():
+    from gtra import fulltext_occurrence as O
+
+    class R:
+        def resolve_name(self, n):
+            return [{"facet": "tick_taxa", "name": n, "level": "species", "taxid": "1"}] if n == "Hyalomma dromedarii" else []
+    d = pd.DataFrame({"oa_id": ["W1", "W1"], "scientificName": ["H. dromaderii", "X y"], "species": ["H. dromaderii", "X y"],
+                      "taxonID": "", "name_method": "unmatched", "taxon_group": "tick", "identificationQualifier": ""})
+    rev = pd.DataFrame({"paper": ["W1", "W1"], "name": ["H. dromaderii", "X y"], "suggested": ["Hyalomma dromedarii", ""],
+                        "ok": ["y", "n"], "decision": ["", ""], "corrected_name": ["", ""], "now": ["", ""]})
+    out = O.apply_names_review(d, rev, R())
+    assert out.loc[0, "name_method"] == "reviewed" and out.loc[1, "name_method"] == "reviewed_as_written"

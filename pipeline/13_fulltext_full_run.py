@@ -278,14 +278,7 @@ if len(todo):                                        # if the lexicon or NCBI co
     queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
                                     gbif_fn=L.gbif_names)
 QUEUE = OUT / "names_to_review_fulltext.xlsx"
-if QUEUE.exists():        # keep the decisions you typed before
-    old = pd.read_excel(QUEUE).fillna("")
-    old = old[old["decision"] != ""].drop_duplicates(["facet", "found_as"], keep="last").set_index(["facet", "found_as"])
-    cols = [c for c in ("decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note") if c in old]
-    k = queue.set_index(["facet", "found_as"]).index
-    keep = k.isin(old.index) & queue["decision"].eq("").to_numpy()
-    queue.loc[keep, cols] = old.loc[k[keep], cols].to_numpy()
-queue.to_excel(QUEUE, index=False)
+queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y validates the proposal (NCBI / GBIF / LLM)
 E.apply_curation(pd.read_excel(QUEUE).fillna(""), ADD_LOCAL)
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)

@@ -157,15 +157,7 @@ if len(todo):
     queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
                                     gbif_fn=L.gbif_names)
 QUEUE = OUT_F / "names_to_review_full.xlsx"
-if QUEUE.exists():        # keep the decisions you typed before (Run all must never erase your review)
-    old = pd.read_excel(QUEUE).fillna("")
-    old = old[old["decision"] != ""].drop_duplicates(["facet", "found_as"], keep="last").set_index(["facet", "found_as"])
-    cols = [c for c in ("decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note") if c in old]
-    k = queue.set_index(["facet", "found_as"]).index
-    keep = k.isin(old.index) & queue["decision"].eq("").to_numpy()
-    queue.loc[keep, cols] = old.loc[k[keep], cols].to_numpy()
-    print(f"kept {int(keep.sum())} decisions from your earlier review")
-queue.to_excel(QUEUE, index=False)
+queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y validates the proposal (NCBI / GBIF / LLM)
 print(f"{len(unres):,} names | needs: {unres['need'].value_counts().to_dict()} | "
       f"{int((queue['auto_accept'] & queue['source'].eq('ncbi_online')).sum())} accepted by NCBI, {int((queue['auto_accept'] & queue['source'].eq('gbif')).sum())} by GBIF, {int(queue.get('verified_by', pd.Series(dtype=str)).eq('gbif').sum())} LLM corrections confirmed by GBIF | {int((queue['decision'] == '').sum())} left for you")
 queue[queue["decision"] == ""].reindex(columns=["facet", "found_as", "need", "suggested_name", "llm_kind", "llm_name", "llm_reason"])

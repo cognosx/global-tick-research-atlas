@@ -211,7 +211,7 @@ if len(todo):
     queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
                                     gbif_fn=L.gbif_names)
 QUEUE = OUT_E / "names_to_review.xlsx"
-queue.to_excel(QUEUE, index=False)
+queue = E.save_review_queue(queue, QUEUE)   # ok = y validates the proposal (NCBI / GBIF / LLM)
 print(f"{len(unres)} names unresolved | {int((queue['auto_accept'] & queue['source'].eq('ncbi_online')).sum())} accepted by NCBI, {int((queue['auto_accept'] & queue['source'].eq('gbif')).sum())} by GBIF automatically | "
       f"{int((queue['decision'] == '').sum())} for you in {QUEUE.name}")
 print("decision: accept (suggestion) | edit (fill edit_name / edit_facet / edit_level) | ignore (not a taxon) | empty = later")
