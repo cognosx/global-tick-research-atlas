@@ -1346,3 +1346,20 @@ elliptica (correct for southern Africa).
 animals included, while the table leaves them out. New check `died_le_patients`; notebook 13 now splits deaths
 (case reports / series vs clinical surveys) and lists records with 10+ deaths. Notebook 13 defaults now
 LIMIT = 6000 and run switches on (the settings of the last run).
+
+## 2026-12-11 (al) · Full run of notebook 13 (all 10,922 full texts): review
+
+597 min; only unanswered papers sent (entities 4,922, facts 4,924, occurrences 4,941 incl. retries, claims 6,971,
+gaps 8,720, clinical 142). Answers: entities 10,922, facts 10,919, occurrences 10,896 / 10,922; claims 10,334 /
+10,334; gaps 13,649 / 13,649; clinical 369 / 369. Results: 91,084 tick records (Darwin Core) from 6,846 papers
+(13,809 absences; species in text 99.8 %, country 97 %, date 80 %, coordinates 22.5 %, coordinates also found by rules
+65 %, hemisphere 99.7 %); 55,713 field prevalence records (99.1 % in text); 147,243 organism items; 143,332
+host-tick-pathogen links; 14,339 claims from 7,543 papers (evidence 99.7 %); 29,573 gaps from 11,817 papers (11,753
+open); 15,479 risk factors (2,229 papers); 4,852 co-infection records; checklist on 10,919 papers (mean 0.46);
+375 clinical records (deaths 65 in case reports / series, 589 in clinical surveys; none above the patients; 10+ deaths:
+lumpy skin disease cattle 459 / 459 KAZ, wildlife infestation 110 / 110 USA, CCHF 17 / 34 IND, TBE 14 / 14 MNG,
+Theileria cattle 11 / 20 ZWE). Names: 622 entity names and the occurrence sheet left for review.
+Changes: occurrence names the LLM says with high confidence are not ticks (fleas, lice, mites, keds) are set aside
+automatically (`name_method = llm_not_tick`) and listed in the sheet to confirm (ok = n puts them back); qualifier
+categories round 4 (n. sp. / first described -> novel_taxon, nymphal, morphological_anomaly, genetic diversity /
+phylogenetic -> genotype_strain, wild-caught, exotic, host words).

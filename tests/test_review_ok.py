@@ -66,3 +66,18 @@ def test_occurrence_not_a_tick():
                         "decision": [""], "corrected_name": [""], "now": [""]})
     out = O.apply_names_review(d, rev, None)
     assert out.loc[0, "taxon_group"] == "non_tick" and out.loc[0, "name_method"] == "reviewed_not_tick"
+
+
+def test_llm_not_tick_set_aside():
+    from gtra import fulltext_occurrence as O
+    d = pd.DataFrame({"oa_id": ["W1", "W1"], "scientificName": ["D. gallinae", "H. foo"], "species": ["D. gallinae", "H. foo"],
+                      "taxonID": "", "name_method": "unmatched", "taxon_group": "tick"})
+    q = pd.DataFrame({"oa_id": ["k1", "k2"], "paper": ["W1", "W1"], "name": ["D. gallinae", "H. foo"], "candidates": ["", ""]})
+    ans = {"k1": {"name": "Dermanyssus gallinae", "confidence": "high", "reason": "poultry red mite"},
+           "k2": {"name": "Hyalomma foo", "confidence": "low", "reason": "?"}}
+    class R:
+        def resolve_name(self, n):
+            return []
+    out, dec = O.apply_llm_names(d, q, ans, R())
+    assert out.loc[0, "taxon_group"] == "non_tick" and out.loc[0, "name_method"] == "llm_not_tick"
+    assert out.loc[1, "taxon_group"] == "tick" and dec.set_aside.tolist() == [True, False]

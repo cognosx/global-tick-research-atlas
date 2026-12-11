@@ -551,9 +551,16 @@ def apply_llm_names(d: pd.DataFrame, queue: pd.DataFrame, answers: dict, resolve
             g2 = gbif(sug) or gbif.listed(sug)
             name, tid = (g2["name"], f"GBIF:{g2['key']}") if g2 else (name, tid)
         ok = bool(tid) and (not _wants_species(q.name) or _wants_species(name))
+        # the LLM is sure it is not a tick (flea, louse, mite, ked...): set the records aside (listed for you to confirm)
+        aside = (not ok and bool(sug) and a.get("confidence") == "high" and taxon_group(sug) == "non_tick"
+                 and taxon_group(q.name) != "unidentified")
         rows.append({"paper": q.paper, "name": q.name, "candidates": " | ".join(cands), "suggested": sug,
                      "from_candidates": bool(sug) and sug == choice and choice in cands, "confidence": a.get("confidence", ""),
-                     "reason": a.get("reason", ""), "accepted": ok, "resolved": name if ok else "", "taxonID": tid if ok else ""})
+                     "reason": a.get("reason", ""), "accepted": ok, "resolved": name if ok else "", "taxonID": tid if ok else "",
+                     "set_aside": aside})
+        if aside:
+            m = d.oa_id.eq(q.paper) & d.scientificName.eq(q.name)
+            d.loc[m, ["taxon_group", "name_method"]] = ["non_tick", "llm_not_tick"]
         if ok:
             m = d.oa_id.eq(q.paper) & d.scientificName.eq(q.name)
             d.loc[m, ["scientificName", "taxonID", "name_method"]] = [name, tid, "llm+" + _method(tid)]
@@ -673,6 +680,12 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
                      "candidates": r.candidates.iloc[0] if len(r) and "candidates" in r else "",
                      "suggested": r.suggested.iloc[0] if len(r) else "", "confidence": r.confidence.iloc[0] if len(r) else "",
                      "reason": r.reason.iloc[0] if len(r) else "", "now": "unmatched"})
+    if "set_aside" in dec:
+        for r in dec[dec.set_aside.fillna(False).astype(bool)].itertuples(index=False):
+            rows.append({"paper": r.paper, "name": r.name, "as_written": r.name,
+                         "records": int(((d.oa_id == r.paper) & (d.scientificName == r.name)).sum()),
+                         "candidates": getattr(r, "candidates", ""), "suggested": r.suggested, "confidence": r.confidence,
+                         "reason": r.reason, "now": f"set aside: not a tick ({r.suggested})"})
     for r in dec[dec.accepted & dec.confidence.eq("medium")].itertuples(index=False):
         rows.append({"paper": r.paper, "name": r.name, "as_written": r.name,
                      "records": int(((d.oa_id == r.paper) & (d.scientificName == r.resolved)).sum()),
@@ -687,6 +700,8 @@ def names_review_sheet(d: pd.DataFrame, decisions: pd.DataFrame, queue: pd.DataF
     def _prop(sg, cf, rs, now):
         if not sg:
             return "no suggestion: genus_only / keep_as_written / corrected_name"
+        if G.S(now).startswith("set aside"):
+            return f"SET ASIDE automatically as not a tick ({sg}, {cf} confidence): {rs} -> ok = y confirms, n = keep it as a tick"
         if taxon_group(sg) == "non_tick":           # the LLM says it is a flea, louse, mite...: set the records aside
             return f"NOT A TICK ({sg}, {cf} confidence): {rs} -> ok = y removes these records from the tick data"
         if G.S(now).startswith("accepted:"):
@@ -745,6 +760,8 @@ def apply_names_review(d: pd.DataFrame, review: pd.DataFrame | None, resolver, p
                 f"published as '{r.get('as_written') or r['name']}'; recorded at genus level after review"]
         elif dec == "keep_as_written":
             d.loc[m, "name_method"] = "reviewed_as_written"
+            if G.S(r.get("now")).startswith("set aside"):
+                d.loc[m, "taxon_group"] = "tick"        # you say it is a tick after all
         elif dec == "not_a_tick":                       # flea, louse, mite...: set aside with the other non-ticks
             d.loc[m, ["taxon_group", "name_method", "identificationRemarks"]] = [
                 "non_tick", "reviewed_not_tick", f"not a tick: {G.S(r.get('suggested'))} (reviewed)"]
