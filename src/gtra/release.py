@@ -665,6 +665,9 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
         man.append({"table": "papers", "layer": "1_core", "rows": len(papers), "columns": papers.shape[1], "status": "ok",
                     "source": "built: harvest + " + "; ".join(log.get("papers", [])), "stage": "full", "dropped_columns": ""})
     M = pd.DataFrame(man)
+    for i, r in M.iterrows():                         # a builder may have moved columns (facts_environment)
+        if r.status == "ok" and r.table in tables:
+            M.loc[i, ["rows", "columns"]] = [len(tables[r.table]), tables[r.table].shape[1]]
     M["order"] = M.table.map({s.name: i for i, s in enumerate(SPECS)})
     return tables, M.sort_values("order").drop(columns="order").reset_index(drop=True)
 
