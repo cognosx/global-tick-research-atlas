@@ -88,3 +88,31 @@ def test_pilot_and_privacy_check(tmp_path):
     bad = {"x": pd.DataFrame({"oa_id": ["W1"], "author_orcid": ["0000-0002-1825-0097"], "note2": ["write to a@b.org"]})}
     pr = RL.privacy_check(bad)
     assert {"private column name", "e-mail address"} <= set(pr.problem)
+
+
+def test_release_fixes_nb28():
+    import pandas as pd
+    from gtra import release as RL
+    t = {"papers": pd.DataFrame({"oa_id": ["W1"], "doi": ["10.1/abcd-1234-5678-9012-345X"], "oa_url": ["http://x/" + "a" * 900],
+                                 "repository_has_fulltext": [True], "funding_funders": ["F" * 900]}),
+         "authorships": pd.DataFrame({"oa_id": ["W1"], "author_name": ["A. B [e-mail]"]}),
+         "grants": pd.DataFrame({"oa_id": ["W1"], "award_title": ["t" * 900]})}
+    assert RL.privacy_check(t).empty
+    bad = {"facts_prevalence": pd.DataFrame({"oa_id": ["W1"], "comment": ["x" * 900], "evidence": ["quote"]})}
+    assert set(RL.privacy_check(bad).column) == {"comment", "evidence"}
+    sp = pd.DataFrame({"oa_id": ["W1", "W2"], "host": ["cattle", "dog"], "env_habitats": ["forest", ""], "env_land_use": ["", ""]})
+    tabs = {"facts_sampling": sp}
+    env = RL.build_environment(tabs)
+    assert list(env.oa_id) == ["W1"] and "env_habitats" not in tabs["facts_sampling"]
+    assert list(RL.build_tick_taxa(pd.DataFrame({"taxid": [1, 2], "name": ["Ixodes", "Homo"],
+                                                 "facet": ["tick_taxa", "hosts"]})).name) == ["Ixodes"]
+
+
+def test_write_mixed_types(tmp_path):
+    import pandas as pd
+    from gtra import release as RL
+    T = {"women_authors": pd.DataFrame({"by": ["decade", "income"], "group": [2010, "high"], "papers": [20, 30]})}
+    M = pd.DataFrame([{"table": "women_authors", "layer": "5_indicators", "rows": 2, "columns": 3, "status": "ok",
+                       "source": "built", "stage": "full", "dropped_columns": ""}])
+    RL.write(T, M, tmp_path / "rel", "v0", "2026-12-12")
+    assert pd.read_parquet(tmp_path / "rel" / "5_indicators" / "women_authors.parquet").group.tolist() == ["2010", "high"]

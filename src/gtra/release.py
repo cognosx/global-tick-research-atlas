@@ -41,7 +41,21 @@ _ALLOW_LONG = {"title", "conditions", "interventions", "applicants", "funders", 
                "patent_title", "trial_title", "paper_title", "cpc", "pub_keys", "jurisdictions", "keywords", "mesh",
                "topics_all", "study_designs", "sdgs", "concepts", "nct_ids", "how", "secondary_ids", "ref_pmids",
                "mesh_major", "funders_openalex", "funder_ids_openalex", "award_ids_openalex", "indexed_in",
-               "citations_by_year", "institution_rors", "corresponding_author_ids", "issn", "author_countries_iso2"}
+               "citations_by_year", "institution_rors", "corresponding_author_ids", "issn", "author_countries_iso2",
+               "award_title", "oa_url", "doi", "earlier_papers", "earlier_mentions", "accessions", "deposited", "ranges",
+               "coordinates", "altitude", "primers"}
+_NO_ORCID_CHECK = re.compile(r"doi|url|issn|isbn|accession", re.I)   # ORCID-shaped digits occur in DOIs and URLs
+
+
+def _allowed_long(c: str) -> bool:
+    """Long text allowed: open metadata and lists of short items; module prefixes in papers (funding_funders) count."""
+    return c in _ALLOW_LONG or (c.split("_", 1)[-1] in _ALLOW_LONG and "_" in c)
+
+
+def _private_name(c: str, s: pd.Series | None = None) -> bool:
+    if s is not None and (pd.api.types.is_bool_dtype(s) or pd.api.types.is_numeric_dtype(s)):
+        return False                                   # a flag or a count is never a quote
+    return bool(_PRIVATE_COL.search(str(c))) and not _SAFE_COL.search(str(c))
 
 # Published openly by OpenAlex (CC0) or under an open licence: kept although they look personal or long.
 OPEN_ALLOW = {"authorships": {"author_name", "raw_author_name", "orcid", "raw_affiliations", "institution_names"},
@@ -62,6 +76,7 @@ class Spec:
     stage: str = "full"           # full / pilot / context
     description: str = ""
     builder: str = ""             # name of a builder function instead of a file
+    pilot_folder_is_full: bool = False   # file kept in entities_pilot/ but covering every full text
 
 
 SPECS = [
@@ -88,7 +103,7 @@ SPECS = [
     # ---------------------------------------------------------------- 2 content (full run first, then pilot)
     *[Spec(f"facts_{k}", "2_content", r, ["oa_id"],
            [f"fulltext_full/facts_{k}_public.parquet", f"entities_pilot/fulltext_facts/facts_{k}.parquet"], "12, 13",
-           "full", d) for k, r, d in [
+           "full", d, builder="facts_environment" if k == "environment" else "") for k, r, d in [
         ("sampling", "paper", "How ticks were sampled: hosts, methods, places, dates, specimens, lab countries."),
         ("prevalence", "paper x tick x pathogen x test", "Pathogen prevalence in ticks: tested, positive, method."),
         ("infestation", "paper x host x tick", "Tick infestation of hosts: hosts examined, infested, burden."),
@@ -132,7 +147,8 @@ SPECS = [
          "Ethics, permits, data availability and conflict-of-interest statements found in full texts."),
     Spec("rules_per_paper", "2_content", "paper", ["oa_id"],
          ["fulltext_full/facts_rules.parquet", "entities_pilot/fulltext_facts/facts_rules.parquet"], "12", "full",
-         "Rule-based items from full texts: genes, primers, coordinates, permits, data links, figure kinds."),
+         "Rule-based items from full texts (every parsed full text): genes, primers, coordinates, permits, data links, "
+         "figure kinds.", pilot_folder_is_full=True),
     Spec("identification_keys", "2_content", "paper x key", ["oa_id"],
          ["publication_profile/identification_keys.parquet"], "21", "full",
          "Identification keys used to identify ticks (standardised name, year)."),
@@ -301,14 +317,14 @@ def _flat(v):
 def scrub(df: pd.DataFrame, allow=()) -> tuple[pd.DataFrame, list[str]]:
     """Drops private / long-text columns; flattens lists. Returns (table, dropped columns)."""
     d = df.copy()
-    drop = [c for c in d.columns if _PRIVATE_COL.search(str(c)) and not _SAFE_COL.search(str(c)) and c not in allow]
+    drop = [c for c in d.columns if _private_name(c, d[c]) and c not in allow]
     d = d.drop(columns=drop)
     for c in d.columns:
         if _is_text(d[c]):
             if d[c].map(lambda v: isinstance(v, (list, tuple, np.ndarray, dict))).any():
                 d[c] = d[c].map(_flat)
             s = d[c].dropna().astype(str)
-            if c not in _ALLOW_LONG and c not in allow and len(s) and s.str.len().quantile(0.95) > MAX_TEXT:
+            if not _allowed_long(c) and c not in allow and len(s) and s.str.len().quantile(0.95) > MAX_TEXT:
                 drop.append(c)
     d = d.drop(columns=[c for c in drop if c in d.columns])
     if "oa_id" in d:
@@ -364,6 +380,9 @@ def build_authorships(auth: Path, papers: pd.DataFrame) -> pd.DataFrame:
     A = A.drop(columns=["countries"])
     if "raw_affiliations" in A:                       # as printed in the paper (OpenAlex, CC0); e-mails masked
         A["raw_affiliations"] = A.raw_affiliations.fillna("").astype(str).str.replace(_EMAIL, "[e-mail]", regex=True)
+    for c in ("author_name", "raw_author_name"):
+        if c in A:
+            A[c] = A[c].fillna("").astype(str).str.replace(_EMAIL, "[e-mail]", regex=True)
     if "orcid" in A:
         A["orcid"] = A.orcid.fillna("").astype(str).str.replace(r"^https?://orcid\.org/", "", regex=True)
     if "study_countries" in papers:
@@ -390,6 +409,7 @@ def build_abstracts_open(harv: Path, ids: set) -> pd.DataFrame:
     A = A[A.oa_id.isin(ids)].drop_duplicates("oa_id")
     lic = A.oa_license.fillna("").astype(str).str.lower().str.strip()
     A = A[lic.isin(OPEN_LICENCES) & A.oa_abstract.fillna("").astype(str).str.len().gt(50)]
+    A["oa_abstract"] = A.oa_abstract.astype(str).str.replace(_EMAIL, "[e-mail]", regex=True)   # masked (allowed by CC BY)
     return A.rename(columns={"oa_abstract": "abstract", "oa_license": "license"}).reset_index(drop=True)
 
 
@@ -415,9 +435,23 @@ def build_countries(income: dict) -> pd.DataFrame:
 def build_tick_taxa(lex: pd.DataFrame) -> pd.DataFrame:
     d = lex.copy()
     if "facet" in d:
-        d = d[d.facet.astype(str).str.lower().eq("tick")]
+        d = d[d.facet.astype(str).str.lower().isin({"tick", "tick_taxa", "ticks"})]
     keep = [c for c in ("taxid", "name", "name_class", "rank", "accepted", "level") if c in d]
     return d[keep].drop_duplicates().reset_index(drop=True)
+
+
+def build_environment(tables: dict) -> pd.DataFrame | None:
+    """facts_environment = the env_ columns of facts_sampling (one row per paper), moved out of facts_sampling."""
+    sp = tables.get("facts_sampling")
+    if sp is None or not len(sp):
+        return None
+    env = [c for c in sp.columns if c.startswith("env_")]
+    if not env:
+        return None
+    d = sp[["oa_id"] + env].rename(columns={c: c[4:] for c in env})
+    d = d[d.drop(columns="oa_id").replace("", pd.NA).notna().any(axis=1)]
+    tables["facts_sampling"] = sp.drop(columns=env)
+    return d.reset_index(drop=True)
 
 
 def build_funders(funding: pd.DataFrame) -> pd.DataFrame:
@@ -539,6 +573,7 @@ def build_women_authors(pre: Path) -> pd.DataFrame:
         by = re.search(r"by_(.+?)_AGGREGATE", p).group(1)
         d = pd.read_csv(p)
         d = d.rename(columns={d.columns[0]: "group"})
+        d["group"] = d["group"].astype(str)
         d.insert(0, "by", by)
         if "papers" in d:
             d = d[d.papers >= MIN_CELL]
@@ -569,12 +604,12 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
     for s in want:
         if s.builder:
             continue
-        srcs = s.sources if include_pilot else [x for x in s.sources if "entities_pilot" not in x]
+        srcs = s.sources if include_pilot or s.pilot_folder_is_full else [x for x in s.sources if "entities_pilot" not in x]
         p = _find(pre, srcs)
         if p is None:
             man.append({"table": s.name, "layer": s.layer, "rows": 0, "status": "missing", "source": "", "stage": s.stage})
             continue
-        stage = "pilot" if "entities_pilot" in str(p) else s.stage
+        stage = "pilot" if "entities_pilot" in str(p) and not s.pilot_folder_is_full else s.stage
         d, dropped = scrub(_read(p), allow=OPEN_ALLOW.get(s.name, set()) if open_data else ())
         if "oa_id" in d:
             d = d[d.oa_id.isin(ids) | d.oa_id.isna()] if s.layer == "2_content" else d
@@ -592,7 +627,8 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
     if gp.exists():
         gender = pd.read_parquet(gp, columns=None)
         gender["oa_id"] = gender.oa_id.map(G.short_id)
-    lexp = pre / "lexicon" / "taxa_lexicon.parquet"
+    lexs = sorted((pre / "lexicon").glob("taxa_lexicon*.parquet"), key=lambda q: q.stat().st_mtime)
+    lexp = lexs[-1] if lexs else pre / "lexicon" / "taxa_lexicon.parquet"
     builders = {
         "authorships": lambda: build_authorships(auth, papers) if auth.exists() and papers is not None else None,
         "countries": lambda: build_countries(income),
@@ -606,8 +642,9 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
         "species_profiles": lambda: build_species_profiles(records),
         "women_authors": lambda: build_women_authors(pre),
         "extraction_accuracy": lambda: build_extraction_accuracy(pre),
+        "facts_environment": lambda: build_environment(tables),
     }
-    order = ["countries", "authorships", "cited_works", "abstracts_open", "tick_taxa", "funders", "country_year", "country_profiles", "species_profiles",
+    order = ["facts_environment", "countries", "authorships", "cited_works", "abstracts_open", "tick_taxa", "funders", "country_year", "country_profiles", "species_profiles",
              "women_authors", "extraction_accuracy"]
     for name in order:
         s = SPEC[name]
@@ -641,19 +678,18 @@ def privacy_check(tables: dict, open_data: bool = True) -> pd.DataFrame:
                 if _is_text(d[c]) and d[c].dropna().astype(str).str.contains(_EMAIL).any():
                     probs.append({"table": name, "column": c, "problem": "e-mail address"})
                 continue
-            if (_PRIVATE_COL.search(str(c)) and not _SAFE_COL.search(str(c))
-                    and SPEC.get(name, Spec(name, "", "", [])).layer != "5_indicators"):
+            if _private_name(c, d[c]) and SPEC.get(name, Spec(name, "", "", [])).layer != "5_indicators":
                 probs.append({"table": name, "column": c, "problem": "private column name"})
             if _is_text(d[c]):
                 s = d[c].dropna().astype(str)
                 if not len(s):
                     continue
                 smp = s.sample(min(len(s), 5000), random_state=1)
-                if c not in _ALLOW_LONG and s.str.len().max() > 2 * MAX_TEXT:
+                if not _allowed_long(c) and s.str.len().max() > 2 * MAX_TEXT:
                     probs.append({"table": name, "column": c, "problem": f"text up to {s.str.len().max()} characters"})
                 if smp.str.contains(_EMAIL).any():
                     probs.append({"table": name, "column": c, "problem": "e-mail address"})
-                if smp.str.contains(_ORCID).any() and "isbn" not in c.lower():
+                if smp.str.contains(_ORCID).any() and not _NO_ORCID_CHECK.search(c):
                     probs.append({"table": name, "column": c, "problem": "ORCID-like identifier"})
     return pd.DataFrame(probs, columns=["table", "column", "problem"])
 
@@ -721,7 +757,10 @@ def write(tables: dict, manifest: pd.DataFrame, out, version: str, date: str, du
     for s in SPECS:
         if s.name not in tables:
             continue
-        d = tables[s.name]
+        d = tables[s.name].copy()
+        for c in d.columns:                            # mixed types (e.g. 2010 and "high") -> text, else Arrow refuses
+            if d[c].dtype == object and d[c].dropna().map(type).nunique() > 1:
+                d[c] = d[c].map(lambda v: v if v is None or (isinstance(v, float) and np.isnan(v)) else str(v))
         folder = out / s.layer
         folder.mkdir(exist_ok=True)
         d.to_parquet(folder / f"{s.name}.parquet", index=False)

@@ -1363,3 +1363,17 @@ Changes: occurrence names the LLM says with high confidence are not ticks (fleas
 automatically (`name_method = llm_not_tick`) and listed in the sheet to confirm (ok = n puts them back); qualifier
 categories round 4 (n. sp. / first described -> novel_taxon, nymphal, morphological_anomaly, genetic diversity /
 phylogenetic -> genotype_strain, wild-caught, exotic, host words).
+
+## 2026-12-12 (am) · Notebook 28 first preview: privacy check and write fixed
+
+Preview v0.9: 53 of 58 tables. Privacy check flagged 17 items, none a real leak: long cells that are lists of IDs or
+items (grant titles, earlier papers of a claim, accessions, primers, coordinates, funder lists, URLs), ORCID-shaped
+digits inside DOIs / URLs, a boolean flag named `repository_has_fulltext`, and e-mail addresses inside OpenAlex author
+names and CC BY abstracts. Now: those columns are allowed as long; DOI / URL / ISSN / accession columns skip the ORCID
+test; boolean and numeric columns are never "private names"; e-mails are masked as "[e-mail]" in author names and open
+abstracts (as already done for affiliations). Free text from the papers (evidence, quotes, context) is still refused.
+Write failed on `women_authors.group` (decades and labels mixed): mixed columns are written as text. Built tables:
+`facts_environment` from the `env_` columns of facts_sampling (moved out of it); `tick_taxa` from the versioned
+lexicon file (`taxa_lexicon_<version>.parquet`, facet `tick_taxa`); `rules_per_paper` is marked full (the rule scan
+covered every parsed full text; its file is in the pilot folder). Still missing by design: patents (key),
+extraction_accuracy (after the check sheets, notebook 26).
