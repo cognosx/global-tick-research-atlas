@@ -36,6 +36,21 @@ SOFT_GENERA = {"Argas", "Ornithodoros", "Otobius", "Carios", "Antricola", "Notho
                "Alveonasus", "Ogadenus", "Pavlovskyella", "Chiropterargas", "Persicargas", "Microargas", "Navis",
                "Proknekalia", "Secretargas", "Argasidae", "Nuttalliella"}
 
+# typing errors in the GBIF (Plazi) version of the checklist
+GENUS_FIX = {"Amblyoma": "Amblyomma", "Demacentor": "Dermacentor"}
+
+
+def fix_world_list(wl: pd.DataFrame) -> pd.DataFrame:
+    """Corrects genus typos of the GBIF version of the checklist (Amblyoma, Demacentor)."""
+    d = wl.copy()
+    for bad, good in GENUS_FIX.items():
+        m = d.name.str.startswith(bad + " ")
+        d.loc[m, "name"] = d.loc[m, "name"].str.replace(bad + " ", good + " ", n=1)
+        d.loc[d.genus.eq(bad), "genus"] = good
+    d["genus"] = d.name.str.split().str[0]
+    return d
+
+
 # names written in a country list that country_converter does not read
 _ALIAS = {"ivory coast": "CIV", "east timor": "TLS", "great britain": "GBR", "saba": "BES", "saint eustatius": "BES",
           "bonaire": "BES", "usa virgin islands": "VIR", "united kingdom virgin islands": "VGB", "british virgin islands": "VGB", "usa": "USA", "kosovo": "XKX",
@@ -65,6 +80,17 @@ COMPLEXES = [
     {"name": "Dermacentor variabilis", "before": 2021, "countries": {"USA", "CAN"},
      "label": "Dermacentor variabilis s.l. (western populations described as D. similis in 2021)"},
 ]
+# Names often used in a broad sense: a record outside the range of the species in its narrow sense (as the world list
+# defines it) is kept as the group (s.l.), not flagged as an error. `countries` limits the rule when given.
+RANGE_COMPLEXES = [
+    {"name": "Rhipicephalus sanguineus", "countries": None,
+     "label": "Rhipicephalus sanguineus s.l. (outside the range of R. sanguineus s.s.; tropical lineage = R. linnaei)"},
+    {"name": "Rhipicephalus turanicus", "countries": None,
+     "label": "Rhipicephalus turanicus s.l. (the world list restricts R. turanicus s.s. to Uzbekistan)"},
+    {"name": "Haemaphysalis leachi", "countries": {"ZAF", "NAM", "BWA", "LSO", "SWZ", "MOZ", "ZWE"},
+     "label": "Haemaphysalis leachi s.l. (southern African records: probably H. elliptica, separated in 2007)"},
+]
+
 # trinomials and old combinations still common in papers -> valid species of the world list
 OLD_NAMES = {"hyalomma marginatum rufipes": "Hyalomma rufipes", "hyalomma marginatum turanicum": "Hyalomma turanicum",
              "hyalomma marginatum isaaci": "Hyalomma isaaci", "hyalomma marginatum marginatum": "Hyalomma marginatum",
@@ -73,7 +99,10 @@ OLD_NAMES = {"hyalomma marginatum rufipes": "Hyalomma rufipes", "hyalomma margin
              "boophilus decoloratus": "Rhipicephalus decoloratus", "boophilus geigyi": "Rhipicephalus geigyi",
              "boophilus kohlsi": "Rhipicephalus kohlsi", "aponomma hydrosauri": "Bothriocroton hydrosauri",
              "rhipicephalus sanguineus sensu lato": "Rhipicephalus sanguineus", "rhipicephalus sanguineus s.l.": "Rhipicephalus sanguineus",
-             "rhipicephalus sanguineus s.s.": "Rhipicephalus sanguineus"}
+             "rhipicephalus sanguineus s.s.": "Rhipicephalus sanguineus",
+             "hyalomma detritum": "Hyalomma scupense", "hyalomma scupense detritum": "Hyalomma scupense",
+             "hyalomma plumbeum": "Hyalomma marginatum", "hyalomma marginatum plumbeum": "Hyalomma marginatum",
+             "amblyomma transversale": "Africaniella transversale", "aponomma transversale": "Africaniella transversale"}
 
 
 # ---------------------------------------------------------------- world list
@@ -189,7 +218,7 @@ def fetch_world_list(cache: str | Path | None = None, refresh: bool = False) -> 
                     "countries_iso3": "|".join(p["iso3"]), "regions": "|".join(p["regions"]),
                     "unmatched_places": "|".join(p["unmatched"]), "distribution_text": dist[:4000]})
         time.sleep(0.05)
-    wl = pd.DataFrame(out)
+    wl = fix_world_list(pd.DataFrame(out))
     if cache is not None and len(wl):
         cache.parent.mkdir(parents=True, exist_ok=True)
         wl.to_parquet(cache, index=False)
@@ -205,8 +234,9 @@ def _clean(name: str) -> str:
 
 
 def check_names(names, wl: pd.DataFrame, gbif: pd.DataFrame | None = None) -> pd.DataFrame:
-    """One row per distinct name. gbif = lookups.gbif_names() result (query, gbif_key, gbif_name, status...): a
+    """One row per distinct name (the list's genus typos are corrected first). gbif = lookups.gbif_names() result (query, gbif_key, gbif_name, status...): a
     backbone synonym whose accepted name or key is in the world list becomes "synonym"."""
+    wl = fix_world_list(wl)
     valid = {n.lower(): n for n in wl.name}
     by_key = {k: n for k, n in zip(wl.backbone_key.astype(str), wl.name) if k}
     genera = set(wl.genus)
@@ -219,7 +249,9 @@ def check_names(names, wl: pd.DataFrame, gbif: pd.DataFrame | None = None) -> pd
         low = n.lower()
         words = n.split()
         st, wn, via = "not_listed", "", ""
-        if low in OLD_NAMES:
+        if re.search(r"\s(and|or|&)\s|,|/", n):
+            st, via = "not_species", "several names"
+        elif low in OLD_NAMES:
             st, wn, via = "synonym", OLD_NAMES[low], "old combination"
         elif low in valid:
             st, wn, via = "valid", valid[low], "world list"
@@ -236,6 +268,8 @@ def check_names(names, wl: pd.DataFrame, gbif: pd.DataFrame | None = None) -> pd
                 st, wn, via = "synonym" if acc.lower() != low else "valid", by_key[key], "GBIF backbone key"
             elif acc.lower() in valid:
                 st, wn, via = "synonym", valid[acc.lower()], "GBIF backbone synonym"
+            elif G.S(r.get("family")) == "Ixodidae" and G.S(r.get("status")) == "ACCEPTED" and G.S(r.get("rank")) == "species":
+                via = "not in the world list but accepted by GBIF (recent, disputed, or a list gap): check"
         rows.append({"name": raw, "wl_status": st, "wl_name": wn, "wl_via": via})
     return pd.DataFrame(rows, columns=["name", "wl_status", "wl_name", "wl_via"])
 
@@ -265,7 +299,8 @@ def check_records(dwc: pd.DataFrame, wl: pd.DataFrame, names: pd.DataFrame, year
     """Adds wl_status, wl_name, in_known_range, taxon_complex to Darwin Core tick records (scientificName,
     countryCode ISO2 or ISO3, eventDate; `year` = publication year per row when given, used for dated complexes)."""
     d = dwc.copy()
-    st = names.set_index("name")
+    wl = fix_world_list(wl)
+    st = names.drop_duplicates("name").set_index("name")
     rng = {n: set(G.S(c).split("|")) - {""} for n, c in zip(wl.name, wl.countries_iso3)}
     nm = d.scientificName.fillna("").astype(str)
     d["wl_status"] = nm.map(lambda x: st.wl_status.get(x, "") if x else "")
@@ -275,10 +310,16 @@ def check_records(dwc: pd.DataFrame, wl: pd.DataFrame, names: pd.DataFrame, year
         if not w or not c or w not in rng or not rng[w]:
             return None
         return c in rng[w]
-    d["in_known_range"] = [inr(w, c) for w, c in zip(d.wl_name, iso3)]
+    d["in_known_range"] = pd.Series([inr(w, c) for w, c in zip(d.wl_name, iso3)], index=d.index, dtype=object)
     yr = year if year is not None else pd.to_numeric(d.get("eventDate", pd.Series("", index=d.index)).astype(str).str[:4],
                                                      errors="coerce")
     d["taxon_complex"] = [complex_label(w or n, c, y) for w, n, c, y in zip(d.wl_name, nm, iso3, yr)]
+    for rc in RANGE_COMPLEXES:                         # broad-sense use outside the narrow range: group, not error
+        m = d.wl_name.eq(rc["name"]) & d.in_known_range.eq(False)
+        if rc["countries"]:
+            m &= iso3.isin(rc["countries"])
+        d.loc[m, "taxon_complex"] = rc["label"]
+        d.loc[m, "in_known_range"] = None
     return d
 
 

@@ -1410,3 +1410,21 @@ extraction_accuracy (after the check sheets, notebook 26).
   homonyms (Lithuanian "erke" as a brand, "Puuk" as a village, "Flatt" as a surname). A word check finds about 240
   with tick or tick-borne words, many of them disease-only (out of scope). Expected gap: well under 1 % of the
   corpus; notebook 31 screens the candidates with gtra-screen-v1 for the number to report.
+
+## 2026-12-13 (ao) · Notebook 30 first run reviewed; notebook 31 searched (not screened yet)
+
+Notebook 30: 91,030 records; names 523 valid, 17 synonyms, 24 genera, 174 soft ticks, 81 not listed, 72 not species.
+Records: 81,323 valid, 6,576 genus only, 2,465 soft ticks, 619 not listed; 5,493 present records (8.2 % of the
+checkable ones) outside the known range; 3,828 kept at complex level. Fixes after reading the output:
+- The GBIF (Plazi) version of the list has genus typos ("Amblyoma tigrinum", "Demacentor kamshadalus"): corrected
+  (`fix_world_list`), which removes the 2nd and 4th most frequent "not listed" names (287 + 40 mentions).
+- Old names added: *H. detritum* -> *H. scupense*, *H. plumbeum* -> *H. marginatum*, *Amblyomma transversale* ->
+  *Africaniella transversale*. Strings with several names ("X and Y") -> not_species. Names missing from the list but
+  accepted by GBIF in Ixodidae are marked "check" (list gap, recent or disputed).
+- Most out-of-range records were *R. sanguineus* and *R. turanicus*: the list uses the narrow sense (R. sanguineus s.s.
+  in 12 countries after the 2018 neotype; R. turanicus s.s. in Uzbekistan only). Outside those ranges the records are
+  now kept as the group (s.l.), range not checkable, not errors (`RANGE_COMPLEXES`; also southern African *H. leachi*
+  = probably *H. elliptica*). What remains outside the range is the real review list (e.g. *H. marginatum* in
+  Germany: 46 records from 2 papers, the adult ticks carried by birds since 2018 — genuine new records).
+Notebook 31: 4,919 records in 24 languages, 1,999 with a Block A term, 1,460 already harvested, 2,916 candidates
+(2,415 with an abstract). Screening not run yet (RUN_SCREEN False).

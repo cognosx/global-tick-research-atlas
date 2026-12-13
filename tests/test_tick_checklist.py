@@ -52,3 +52,17 @@ def test_check_records():
     assert s["outside known range (to review)"] == 1 and s["kept at complex level (dated)"] == 2
     o = TC.outside_range(d)
     assert o.iloc[0].tolist() == ["Rhipicephalus microplus", "AU", 1, 1]
+
+
+def test_list_fixes_and_range_complexes():
+    wl = pd.DataFrame([{"name": "Amblyoma tigrinum", "genus": "Amblyoma", "backbone_key": "", "countries_iso3": "ARG"},
+                       {"name": "Rhipicephalus sanguineus", "genus": "Rhipicephalus", "backbone_key": "", "countries_iso3": "FRA|ESP"},
+                       {"name": "Hyalomma scupense", "genus": "Hyalomma", "backbone_key": "", "countries_iso3": "RUS"}])
+    n = TC.check_names(["Amblyomma tigrinum", "Hyalomma detritum", "Ixodes a and Ixodes b", "Rhipicephalus sanguineus"], wl).set_index("name")
+    assert n.loc["Amblyomma tigrinum", "wl_status"] == "valid"
+    assert n.loc["Hyalomma detritum", "wl_name"] == "Hyalomma scupense"
+    assert n.loc["Ixodes a and Ixodes b", "wl_status"] == "not_species"
+    dwc = pd.DataFrame({"scientificName": ["Rhipicephalus sanguineus", "Rhipicephalus sanguineus"], "countryCode": ["IR", "FR"],
+                        "eventDate": ["2023", "2023"], "references": ["W1", "W2"]})
+    d = TC.check_records(dwc, wl, TC.check_names(dwc.scientificName, wl))
+    assert d.in_known_range.iloc[0] is None and "s.l." in d.taxon_complex.iloc[0] and d.in_known_range.iloc[1] == True
