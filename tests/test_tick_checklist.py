@@ -46,12 +46,13 @@ def test_check_records():
                         "references": ["W1", "W2", "W3", "W4", "W5"]})
     names = TC.check_names(dwc.scientificName, wl)
     d = TC.check_records(dwc, wl, names, year=pd.Series([2012, 2006, 2009, 2020, 2019]))
-    assert d.in_known_range.tolist()[:4] == [True, False, True, True] and d.in_known_range.iloc[4] is None
+    # R. microplus in Australia = R. australis (group, not an error)
+    assert d.in_known_range.tolist()[:4] == [True, None, True, True] and d.in_known_range.iloc[4] is None
     assert "R. australis" in d.taxon_complex.iloc[1] and "s.l." in d.taxon_complex.iloc[2] and d.taxon_complex.iloc[0] == ""
     s = TC.summary(d).set_index("what").records
-    assert s["outside known range (to review)"] == 1 and s["kept at complex level (dated)"] == 2
-    o = TC.outside_range(d)
-    assert o.iloc[0].tolist() == ["Rhipicephalus microplus", "AU", 1, 1]
+    assert s["outside known range (to review)"] == 0 and s["kept at complex level (dated)"] == 2
+    d2 = TC.check_records(dwc.assign(countryCode=["BR", "US", "BR", "ZA", "TZ"]), wl, names, year=pd.Series([2012, 2016, 2009, 2020, 2019]))
+    assert TC.outside_range(d2).iloc[0].tolist() == ["Rhipicephalus microplus", "US", 1, 1]
 
 
 def test_list_fixes_and_range_complexes():

@@ -1428,3 +1428,23 @@ checkable ones) outside the known range; 3,828 kept at complex level. Fixes afte
   Germany: 46 records from 2 papers, adults found since 2018, brought in as immatures by migrating birds — genuine new records).
 Notebook 31: 4,919 records in 24 languages, 1,999 with a Block A term, 1,460 already harvested, 2,916 candidates
 (2,415 with an abstract). Screening not run yet (RUN_SCREEN False).
+
+## 2026-12-13 (ap) · Second runs of notebooks 13 (cell 9d), 30 and 31 reviewed
+
+- **Evidence levels (13, 9d)**: 47,482 pathogen-in-tick field records + 3,458 experimental records (no longer
+  dropped). Records: found in fed / unknown-origin ticks 20,812; in questing ticks 14,750; isolated 434; passed between
+  stages or to eggs 1,266; transmission shown 826; tested negative 12,852. Links (6,529 pathogen x tick): 194 with
+  vector evidence (level 4-5), 4,669 found only, 1,666 never positive. Levels 4-5 come from a sentence cue, which can
+  also fire on background sentences about other studies: the sentence is now kept (private `evidence_cue`) and a
+  60-record check sheet (`network/evidence_levels_check.xlsx`, ok = y / n) gives their precision.
+- **World list (30)**: after the fixes, outside the known range 2,074 present records (3.2 % of 64,183 checkable;
+  was 8.2 %); not listed 169 records (was 619); 6,465 kept as groups. Still outside the range: a cluster of African or
+  Mediterranean species reported from Pakistan (*H. marginatum*, *H. excavatum*, *R. decoloratus*, *H. truncatum*,
+  *R. appendiculatus*, *A. variegatum*), likely misidentifications; *A. cajennense* outside the Amazon and *R.
+  microplus* in Australia are now kept as groups (s.l.) too; adventive records (*H. marginatum* in Germany, *A.
+  americanum* in Canada) are genuine. 434 species x country pairs to review.
+- **Language probe (31)**: 2,916 candidates screened (2,859 agree, 57 tiebreak): 106 tick-research papers missed by
+  the search (+0.3 % of the corpus), 15 uncertain. Most: Persian 26, Turkish 17, Japanese 11, Chinese 10. Some
+  inclusions look wrong (event notices such as "Noc vědců 2019", "Den biologie 2018"), and 171 answers have evidence
+  that is not a verbatim span: the 106 + 15 are to be read by a person before deciding. Search recall for languages
+  outside Block A: at least 99.7 % of the included corpus size.

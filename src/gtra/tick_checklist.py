@@ -87,6 +87,11 @@ RANGE_COMPLEXES = [
      "label": "Rhipicephalus sanguineus s.l. (outside the range of R. sanguineus s.s.; tropical lineage = R. linnaei)"},
     {"name": "Rhipicephalus turanicus", "countries": None,
      "label": "Rhipicephalus turanicus s.l. (the world list restricts R. turanicus s.s. to Uzbekistan)"},
+    {"name": "Amblyomma cajennense", "countries": None,
+     "label": "Amblyomma cajennense s.l. (outside the Amazonian range of A. cajennense s.s.; e.g. A. mixtum, A. sculptum, "
+              "A. patinoi)"},
+    {"name": "Rhipicephalus microplus", "countries": {"AUS", "NCL"},
+     "label": "Rhipicephalus microplus s.l. (in Australia and New Caledonia: R. australis)"},
     {"name": "Haemaphysalis leachi", "countries": {"ZAF", "NAM", "BWA", "LSO", "SWZ", "MOZ", "ZWE"},
      "label": "Haemaphysalis leachi s.l. (southern African records: probably H. elliptica, separated in 2007)"},
 ]

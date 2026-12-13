@@ -333,15 +333,19 @@ def evidence_levels(e: pd.DataFrame, texts: dict | None = None) -> pd.DataFrame:
             # species: the epithet (works for "B. afzelii" and "Borrelia afzelii"); genus or virus: the whole name
             key = wds[-1] if len(wds) >= 2 and not re.search(r"(?i)virus|\bsp+\.?$", pg) else pg
             ss = [x for x in _sentences_with(G.S(texts.get(w)), key) if not _NEGATED.search(x)]
-            cue[k] = (any(_VERTICAL.search(x) for x in ss), any(_TRANSMIT.search(x) for x in ss))
+            v = next((x for x in ss if _VERTICAL.search(x)), "")
+            t = next((x for x in ss if _TRANSMIT.search(x)), "")
+            cue[k] = (bool(v), bool(t), (t or v)[:400])
         return cue[k]
-    lv = []
+    lv, sent = [], []
     for r in d[m].itertuples():
         pos = pd.to_numeric(r.n_positive, errors="coerce")
         if pd.notna(pos) and pos == 0:
             lv.append(0)
+            sent.append("")
             continue
-        vert, trans = cues(r.oa_id, G.S(r.pathogen)) if texts else (False, False)
+        vert, trans, s_ = cues(r.oa_id, G.S(r.pathogen)) if texts else (False, False, "")
+        sent.append(s_)
         if r.kind == "pathogen_tick_experiment":
             lv.append(5 if (trans or not texts) else (4 if vert else 3 if G.S(r.test) == "culture" else 1))
             continue
@@ -353,7 +357,22 @@ def evidence_levels(e: pd.DataFrame, texts: dict | None = None) -> pd.DataFrame:
         lv.append(L)
     d.loc[m, "evidence_level"] = lv
     d.loc[m, "evidence_label"] = [LEVELS[x] for x in lv]
+    d["evidence_cue"] = ""                               # the sentence behind level 4-5 (private: text from the paper)
+    d.loc[m, "evidence_cue"] = [x if L >= 4 else "" for x, L in zip(sent, lv)]
     return d
+
+
+def evidence_check_sheet(e: pd.DataFrame, n: int = 60, seed: int = 2026) -> pd.DataFrame:
+    """Random level 4-5 records (one per paper x pathogen x tick) with the sentence behind them, for a person to judge
+    (ok = y: the sentence shows this tick passes on / transmits this pathogen in this study; n: background, another
+    tick, or a statement about other studies)."""
+    x = e[pd.to_numeric(e.get("evidence_level"), errors="coerce").ge(4)]
+    x = x.drop_duplicates(["oa_id", "pathogen", "tick"])
+    x = x.sample(min(n, len(x)), random_state=seed) if len(x) else x
+    out = x[["oa_id", "pathogen", "tick", "kind", "evidence_label", "evidence_cue"]].copy()
+    out.insert(0, "ok", "")
+    out["note"] = ""
+    return out.reset_index(drop=True)
 
 
 def _tkey(name: str) -> tuple:
@@ -364,7 +383,7 @@ def _tkey(name: str) -> tuple:
 
 def public(e: pd.DataFrame) -> pd.DataFrame:
     """No text from the papers: the evidence quote is dropped, the table reference ('Table 2') kept."""
-    return e.drop(columns=["evidence"])
+    return e.drop(columns=["evidence", "evidence_cue"], errors="ignore")
 
 
 # ---------------------------------------------------------------- views

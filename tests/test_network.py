@@ -105,3 +105,12 @@ def test_evidence_levels():
     s = N.summary(lv2)
     assert {"evidence_level", "evidence_label", "papers_vector_evidence"} <= set(s.columns)
     assert s[(s.kind == "pathogen_tick") & (s.papers_vector_evidence > 0)].shape[0] == 1
+
+
+def test_evidence_cue_and_sheet():
+    t, occ = _tables()
+    e = N.evidence_levels(N.edges(t, occ), {"W2": "Borrelia afzelii was transmitted by infected nymphs to naive mice."})
+    assert "naive mice" in e[e.evidence_level.eq(5)].evidence_cue.iloc[0]
+    assert "evidence_cue" not in N.public(e)
+    sh = N.evidence_check_sheet(e)
+    assert list(sh.columns[:2]) == ["ok", "oa_id"] and len(sh) >= 1

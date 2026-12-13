@@ -394,6 +394,18 @@ _ls = NS[NS.kind.eq("pathogen_tick")]
 print(f"pathogen-tick links: {len(_ls):,} | with vector evidence (level 4-5): {int((_ls.evidence_level >= 4).sum()):,} | "
       f"found only (level 1-3): {int(_ls.evidence_level.between(1, 3).sum()):,} | never positive: {int((_ls.evidence_level == 0).sum()):,}")
 print("write 'found in' for levels 1-3 and 'vector' only for levels 4-5")
+_ev_f = NET_OUT / "evidence_levels_check.xlsx"          # 60 random level 4-5 records with their sentence (private)
+_EV = N.evidence_check_sheet(NET)
+if _ev_f.exists():                                       # answers already typed are kept
+    _old = pd.read_excel(_ev_f, dtype=str).fillna("").set_index(["oa_id", "pathogen", "tick"])[["ok", "note"]].to_dict("index")
+    for i, r in _EV.iterrows():
+        k = _old.get((r.oa_id, r.pathogen, r.tick))
+        if k: _EV.loc[i, ["ok", "note"]] = [k["ok"], k["note"]]
+    _keep = pd.read_excel(_ev_f, dtype=str).fillna("")
+    _EV = pd.concat([_EV, _keep[~_keep.set_index(["oa_id", "pathogen", "tick"]).index.isin(_EV.set_index(["oa_id", "pathogen", "tick"]).index)]])
+_EV.to_excel(_ev_f, index=False)
+print(f"check sheet: {_ev_f.name} | {len(_EV)} level 4-5 records | answered {int(_EV.ok.ne('').sum())} "
+      f"| precision of levels 4-5 so far: {(_EV.ok.str.lower().eq('y').sum() / max(_EV.ok.ne('').sum(), 1)):.2f}")
 for k in ("tick_host", "pathogen_tick", "pathogen_tick_host", "pathogen_host"):
     print(f"\n{k}: most documented links")
     display(NS[NS.kind.eq(k)].head(8)[["pathogen", "tick", "host_group", "papers", "records", "n_positive", "n_tested",
