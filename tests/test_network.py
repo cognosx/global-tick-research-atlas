@@ -40,13 +40,14 @@ def test_names():
 def test_edges_summary_gaps():
     t, occ = _tables()
     e = N.edges(t, occ)
-    assert sorted(e.kind.value_counts().items()) == [("pathogen_host", 1), ("pathogen_tick", 3), ("pathogen_tick_host", 2),
+    assert sorted(e.kind.value_counts().items()) == [("pathogen_host", 1), ("pathogen_tick", 3),
+                                                     ("pathogen_tick_experiment", 1), ("pathogen_tick_host", 2),
                                                      ("tick_host", 2)]
     pth = e[e.kind == "pathogen_tick_host"].set_index("host")
     assert pth.loc["cattle", "basis"] == "stated" and pth.loc["cattle", "n_positive"] == 9
     assert N.QUESTING not in pth.index                                       # questing ticks have no host
     assert pth.loc["Capreolus capreolus", "basis"] == "same_paper"          # W2 took its ticks from roe deer only
-    assert "experimental" not in e.basis.tolist() and "W3" not in set(e.oa_id)  # lab results are not field links
+    assert set(e[e.oa_id == "W3"].kind) == {"pathogen_tick_experiment"}     # lab results are not field links
     s = N.summary(e)
     r = s[(s.kind == "pathogen_tick") & (s.pathogen == "Crimean-Congo hemorrhagic fever virus")].iloc[0] \
         if (s.pathogen == "Crimean-Congo hemorrhagic fever virus").any() else s[(s.kind == "pathogen_tick")].iloc[0]
@@ -84,3 +85,23 @@ def test_questing_is_not_a_host():
     e = N.edges({"prevalence": prev})
     assert e.kind.value_counts().to_dict() == {"pathogen_tick": 2, "pathogen_tick_host": 1}
     assert e[e.kind == "pathogen_tick_host"].host_group.tolist() == ["dogs"]
+
+
+def test_evidence_levels():
+    t, occ = _tables()
+    e = N.edges(t, occ)
+    lv = N.evidence_levels(e)
+    pt = lv[lv.kind == "pathogen_tick"].set_index("tick_origin")
+    assert pt.loc["from_host", "evidence_level"] == 1 and pt.loc["questing", "evidence_level"] == 0   # 0 of 80
+    assert pt.loc["not_stated", "evidence_label"] == "detected_fed"
+    texts = {"W2": "Borrelia afzelii was transmitted by infected nymphs to naive mice in the experiment. "
+                   "Transstadial passage of B. afzelii was not studied.",
+             "W1": "CCHFV was detected in questing ticks."}
+    lv2 = N.evidence_levels(e, texts)
+    assert lv2[(lv2.kind == "pathogen_tick") & (lv2.oa_id == "W2")].evidence_level.iloc[0] == 5
+    t["prevalence"].loc[1, "n_positive"] = 3                    # questing ticks positive -> level 2
+    lv3 = N.evidence_levels(N.edges(t, occ))
+    assert lv3[(lv3.kind == "pathogen_tick") & (lv3.tick_origin == "questing")].evidence_level.iloc[0] == 2
+    s = N.summary(lv2)
+    assert {"evidence_level", "evidence_label", "papers_vector_evidence"} <= set(s.columns)
+    assert s[(s.kind == "pathogen_tick") & (s.papers_vector_evidence > 0)].shape[0] == 1

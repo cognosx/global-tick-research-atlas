@@ -163,7 +163,7 @@ display(pd.concat(REGS)[lambda d: ~d.passed])
 # %%
 # 5 · Estimate before paying (one paper per call; ≈ 4 characters per token; answers ≈ pilot size)
 #     LIMIT: the same random papers for every prompt (the 200 pilot papers first, already answered); None = all
-LIMIT = 6000
+LIMIT = None
 def first(S):
     if LIMIT is None or len(S) <= LIMIT:
         return S
@@ -378,6 +378,7 @@ NET_OUT = OUT / "network";  NET_OUT.mkdir(parents=True, exist_ok=True)
 KNOWN_N = {w: [N.pathogen_name(k[0].upper() + k[1:]) for k in list(F._items(o, "tick_mentions"))
                + list(F._items(o, "pathogens")) if k] for w, o in ENT.items()}
 NET = N.edges(T, FIELD, resolver=resolver, known=KNOWN_N)
+NET = N.evidence_levels(NET, XTEXT)          # detection is not transmission: level 1-5 per pathogen-tick record
 NET.to_parquet(NET_OUT / "network_links_private.parquet", index=False)
 N.public(NET).to_csv(NET_OUT / "network_links_public.csv", index=False)
 NS = N.summary(NET); NS.to_csv(NET_OUT / "network_summary.csv", index=False)
@@ -387,6 +388,12 @@ NP.to_csv(NET_OUT / "gaps_always_negative.csv", index=False)
 N.nodes(NET).to_csv(NET_OUT / "network_nodes.csv", index=False); N.graph_edges(NS).to_csv(NET_OUT / "network_edges.csv", index=False)
 print("links by kind:", NET.kind.value_counts().to_dict(), "| pathogen -> tick -> host basis:",
       NET[NET.kind.eq("pathogen_tick_host")].basis.value_counts().to_dict())
+_pt = NET[NET.kind.isin(["pathogen_tick", "pathogen_tick_experiment"])]
+print("evidence level of pathogen-in-tick records:", _pt.evidence_label.value_counts().to_dict())
+_ls = NS[NS.kind.eq("pathogen_tick")]
+print(f"pathogen-tick links: {len(_ls):,} | with vector evidence (level 4-5): {int((_ls.evidence_level >= 4).sum()):,} | "
+      f"found only (level 1-3): {int(_ls.evidence_level.between(1, 3).sum()):,} | never positive: {int((_ls.evidence_level == 0).sum()):,}")
+print("write 'found in' for levels 1-3 and 'vector' only for levels 4-5")
 for k in ("tick_host", "pathogen_tick", "pathogen_tick_host", "pathogen_host"):
     print(f"\n{k}: most documented links")
     display(NS[NS.kind.eq(k)].head(8)[["pathogen", "tick", "host_group", "papers", "records", "n_positive", "n_tested",

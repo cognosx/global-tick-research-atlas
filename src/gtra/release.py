@@ -99,7 +99,8 @@ SPECS = [
          ["authorship_private/contributions_private.parquet"], "22", "full",
          "Contribution roles (CRediT) of each author, parsed from the papers' author contribution statements."),
     Spec("paper_roles", "1_core", "paper", ["oa_id"], ["authorship_private/hands_and_minds.parquet"], "22", "full",
-         "Who did what (CRediT statements): local or foreign authors per role, 'local hands, foreign minds' flags."),
+         "Who did what (CRediT statements): local or foreign authors per role group (field / lab / resources vs "
+         "design / analysis / writing)."),
     # ---------------------------------------------------------------- 2 content (full run first, then pilot)
     *[Spec(f"facts_{k}", "2_content", r, ["oa_id"],
            [f"fulltext_full/facts_{k}_public.parquet", f"entities_pilot/fulltext_facts/facts_{k}.parquet"], "12, 13",
@@ -118,7 +119,8 @@ SPECS = [
          "Abstracts of papers published under CC BY, CC0 or public domain only (licence given per row).",
          "abstracts_open"),
     Spec("tick_records", "2_content", "occurrence record (Darwin Core)", ["occurrenceID"],
-         ["fulltext_full/occurrence_dwc_*_public.csv", "entities_pilot/occurrence_pilot/occurrence_dwc_public.csv"],
+         ["fulltext_full/world_list/occurrence_dwc_world_list_public.csv", "fulltext_full/occurrence_dwc_*_public.csv",
+          "entities_pilot/occurrence_pilot/occurrence_dwc_public.csv"],
          "13, 14", "full", "Tick occurrence records (species, place, date, life stage) in Darwin Core, ready for GBIF."),
     Spec("organism_roles", "2_content", "paper x organism", ["oa_id", "organism"],
          ["fulltext_full/organism_roles_public.parquet"], "13", "full",
@@ -184,6 +186,13 @@ SPECS = [
     # ---------------------------------------------------------------- 4 reference
     Spec("countries", "4_reference", "country", ["iso3"], [], "17", "full",
          "Countries: ISO3, name, continent, UN region, World Bank income group.", "countries"),
+    Spec("world_list_hard_ticks", "4_reference", "hard-tick species", ["name"],
+         ["fulltext_full/world_list/world_list_hard_ticks.parquet"], "30", "full",
+         "World list of hard ticks with their countries (Guglielmone, Nava & Robbins 2023, Zootaxa 5251; GBIF "
+         "checklist doi:10.15468/2b9vbx, CC0)."),
+    Spec("tick_name_check", "6_quality", "tick name", ["name"], ["fulltext_full/world_list/tick_names_world_list.csv"],
+         "30", "full", "Every tick name of the atlas against the world list: valid / synonym / genus / soft tick / "
+         "not listed, with the valid name."),
     Spec("tick_taxa", "4_reference", "tick name", ["taxid", "name"], ["lexicon/taxa_lexicon.parquet"], "06", "full",
          "Tick names (accepted and synonyms) with NCBI taxonomy IDs.", "tick_taxa"),
     Spec("funders", "4_reference", "funder", ["funder_key"], [], "17", "full",
@@ -234,12 +243,34 @@ COLUMN_DOCS = {
     "study_income": "World Bank income group of the study country (blank if several or unknown)",
     "study_continent": "Continent of the study country", "local_first": "First author based in a study country",
     "local_last": "Last author based in a study country", "local_any": "At least one author based in a study country",
-    "parachute": "No author based in a study country", "funding_origin": "domestic / foreign_only / "
+    "no_author_in_study_country": "No author based in a study country (among papers whose authors all have a known "
+    "country)", "local_in_field_lab_roles": "A local author did fieldwork, lab work or provided resources",
+    "local_in_design_analysis_roles": "A local author did conception, analysis, writing, supervision or funding",
+    "foreign_in_design_analysis_roles": "A foreign author did conception, analysis, writing, supervision or funding",
+    "local_only_in_field_lab_roles": "Local authors only in field / lab / resources roles; design, analysis and "
+    "writing all by foreign authors", "funding_origin": "domestic / foreign_only / "
     "foreign_and_international / international_only (funders vs study country)",
     "has_fulltext": "A full text was parsed", "ft_weight": "Weight that makes full-text papers stand for the corpus",
     "iso3": "ISO 3166 alpha-3 country code", "taxid": "NCBI taxonomy ID", "author_id": "OpenAlex author ID (A...)",
     "author_order": "Position in the byline (1 = first)", "is_local": "Author based in a study country of the paper",
 }
+
+# Per-paper equity columns get plain factual names in the release: labels such as "parachute" are kept for aggregate
+# tables (country, income group, decade), never next to named authors.
+NEUTRAL = {"parachute": "no_author_in_study_country", "local_hands": "local_in_field_lab_roles",
+           "local_minds": "local_in_design_analysis_roles", "foreign_minds": "foreign_in_design_analysis_roles",
+           "local_hands_foreign_minds": "local_only_in_field_lab_roles"}
+
+
+def neutral_names(d: pd.DataFrame) -> pd.DataFrame:
+    """Renames per-paper equity flags (also with a module prefix such as roles_) to factual names."""
+    ren = {}
+    for c in d.columns:
+        for old, new in NEUTRAL.items():
+            if c == old or (c.endswith("_" + old) and c[: -len(old) - 1] in {"roles", "equity", "funding"}):
+                ren[c] = c[: -len(old)] + new if c != old else new
+    return d.rename(columns=ren)
+
 
 _BASE = {"oa_id": "oa_id", "oa_doi": "doi", "oa_pmid": "pmid", "oa_title": "title", "oa_year": "year",
          "oa_type": "type", "oa_language": "language", "oa_journal": "journal", "oa_issn_l": "issn_l",
@@ -664,6 +695,9 @@ def build(pre, harv, auth, screen_final, include_pilot: bool = False, income: di
     if papers is not None:
         man.append({"table": "papers", "layer": "1_core", "rows": len(papers), "columns": papers.shape[1], "status": "ok",
                     "source": "built: harvest + " + "; ".join(log.get("papers", [])), "stage": "full", "dropped_columns": ""})
+    for name in list(tables):
+        if SPEC.get(name) is not None and SPEC[name].layer != "5_indicators":
+            tables[name] = neutral_names(tables[name])
     M = pd.DataFrame(man)
     for i, r in M.iterrows():                         # a builder may have moved columns (facts_environment)
         if r.status == "ok" and r.table in tables:
@@ -746,6 +780,10 @@ def _readme(version: str, TD: pd.DataFrame, date: str) -> str:
               "ORCID iDs and affiliations as printed (e-mail addresses masked), institutions, keywords, MeSH, topics, "
               "funders, reference lists, citations by year. Abstracts only of papers published under CC BY, CC0 or "
               "public domain (`2_content/abstracts_open`, licence per row).", "",
+              "## Intended use", "", "Per-paper fields describe where authors were based and which roles they "
+              "took (`no_author_in_study_country`, `local_only_in_field_lab_roles`). They are facts about papers, not "
+              "judgements about people. Please use them for aggregate analyses (countries, income groups, periods, "
+              "topics) and do not rank or single out named researchers or institutions.", "",
               "## Not included", "", "Abstracts of other papers, full texts, and quotes or evidence sentences from papers "
               "(copyright); inferred gender per person (privacy: aggregates only, at least "
               f"{MIN_CELL} papers per cell); raw exports of licensed databases.", ""]

@@ -54,8 +54,8 @@ ADD_LOCAL = PRE / "lexicon" / "curated_additions_local_v8.csv"
 
 # %%
 # 3 · Inputs: facts tables and occurrence records of notebook 13, entity answers for full names, the name resolver
-T = {k: pd.read_parquet(FT / f"facts_{k}_private.parquet") for k in ("prevalence", "infestation")}
-T["prevalence"] = X.add_source(T["prevalence"])          # tables saved before facts v5: source from the text
+T = {k: pd.read_parquet(FT / f"facts_{k}_private.parquet") for k in ("prevalence", "infestation", "sampling")}
+T["prevalence"] = X.add_source(T["prevalence"], T["sampling"])   # host-only papers: a "vegetation" default is cleared
 OCC = pd.read_parquet(FT / "occurrences_checked_private.parquet")
 OCC = OCC[~OCC.get("review_paper", pd.Series(False, index=OCC.index))]
 papers = sorted(set(T["prevalence"].oa_id) | set(T["infestation"].oa_id) | set(OCC.oa_id))
@@ -72,12 +72,18 @@ print("source of tested ticks:", p[p.sample_type.eq("tick")].get("source_basis",
 # %%
 # 4 · Links (one row per record) and link summary
 E = N.edges(T, OCC, resolver=resolver, known=KNOWN)
+E = N.evidence_levels(E)          # levels 0-3 here (and 5 for experiments); notebook 13 adds 4-5 from the full texts
 E.to_parquet(OUT / "network_links_private.parquet", index=False)
 N.public(E).to_csv(OUT / "network_links_public.csv", index=False)
 S = N.summary(E)
 S.to_csv(OUT / "network_summary.csv", index=False)
 print("links by kind:", E.kind.value_counts().to_dict())
+print("evidence level of pathogen-in-tick records:", E[E.kind.isin(["pathogen_tick", "pathogen_tick_experiment"])].evidence_label.value_counts().to_dict())
 print("pathogen -> tick -> host, basis:", E[E.kind.eq("pathogen_tick_host")].basis.value_counts().to_dict())
+q = T["prevalence"]; q = q[q.setting.eq("field") & q.sample_type.eq("tick")]
+print(f"field tick records: {len(q):,} | questing (no host): {int(q.source.eq('vegetation').sum()):,} | "
+      f"host stated: {int(q.source.ne('vegetation').mul(q.source.ne('')).sum()):,} | not stated: {int(q.source.eq('').sum()):,}")
+print("host groups:", E.host_group.value_counts().to_dict())
 for k in ("tick_host", "pathogen_tick", "pathogen_tick_host", "pathogen_host"):
     print(f"\n{k}: most documented links")
     display(S[S.kind.eq(k)].head(10)[["pathogen", "tick", "host_group", "papers", "records", "n_positive", "n_tested",

@@ -1377,3 +1377,26 @@ Write failed on `women_authors.group` (decades and labels mixed): mixed columns 
 lexicon file (`taxa_lexicon_<version>.parquet`, facet `tick_taxa`); `rules_per_paper` is marked full (the rule scan
 covered every parsed full text; its file is in the pilot folder). Still missing by design: patents (key),
 extraction_accuracy (after the check sheets, notebook 26).
+
+## 2026-12-13 (an) · Answers to the specialist review: evidence levels, neutral equity fields, world list of ticks
+
+- **Detection is not transmission** (`network.evidence_levels`): every pathogen-in-tick record gets a level:
+  1 found in fed ticks from a host or of unknown origin, 2 found in questing ticks, 3 isolated / cultured,
+  4 transstadial / transovarial (a sentence naming the pathogen with that cue, not negated), 5 transmission or vector
+  competence shown (experiment record, or a sentence with a transmission cue), 0 tested and never found. Experimental
+  records are no longer dropped: they are kind `pathogen_tick_experiment`, kept out of prevalence sums. Summary per
+  link: `evidence_level` (highest), `papers_vector_evidence` (papers with level 4-5). Papers write "found in" for
+  levels 1-3 and "vector" only for 4-5. Notebook 13 cell 9d uses the full texts; notebook 15 gives levels 0-3 and 5.
+- **Neutral per-paper fields in the release**: `parachute` -> `no_author_in_study_country`; "local hands, foreign
+  minds" columns -> `local_in_field_lab_roles`, `local_in_design_analysis_roles`, `foreign_in_design_analysis_roles`,
+  `local_only_in_field_lab_roles`. Judgement words stay in aggregate tables only (`share_parachute` per country).
+  README "Intended use": aggregate analyses, no ranking of named people or institutions.
+- **World list of ticks** (`gtra/tick_checklist.py`, notebook 30): Guglielmone, Nava & Robbins (2023) Zootaxa 5251,
+  GBIF checklist doi:10.15468/2b9vbx (CC0): 763 hard-tick species (5 fossil), countries parsed for 752 (4,851
+  species x country pairs; 1 phrase left unparsed: an exclusion). Saved in `data/lexicon/world_list_hard_ticks.parquet`.
+  Names: valid / synonym (old combinations such as *Boophilus*, subspecies, GBIF backbone synonyms) / genus /
+  soft_tick (Argasidae not covered: the 2010 world list on GBIF holds only families) / not_listed. Records: in or
+  outside the species' country list (outside = review sheet with `ok`), and dated complexes (`COMPLEXES`: *A.
+  cajennense* before 2015, *R. sanguineus* before 2022, *R. microplus* in Australasia before 2013, *I. ricinus* in
+  the range of *I. inopinatus* before 2015, *D. variabilis* before 2021): a starting list for a tick taxonomist.
+  Release: `tick_records` takes the checked file when present; new tables `world_list_hard_ticks`, `tick_name_check`.

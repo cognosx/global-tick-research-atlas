@@ -106,7 +106,7 @@ for layer in sorted(p.name for p in OUT.iterdir() if p.is_dir()):
 import duckdb
 con = duckdb.connect(str(OUT / f"gtra_{VERSION}.duckdb"), read_only=True)
 print(con.execute("show tables").df().name.tolist())
-q = """select study_income, count(*) papers, round(avg(local_first::int), 3) local_first, round(avg(parachute::int), 3) parachute
+q = """select study_income, count(*) papers, round(avg(local_first::int), 3) local_first, round(avg(no_author_in_study_country::int), 3) no_local_author
        from papers where study_income is not null and study_income != '' group by 1 order by 2 desc"""
 try:
     display(con.execute(q).df())

@@ -116,3 +116,14 @@ def test_write_mixed_types(tmp_path):
                        "source": "built", "stage": "full", "dropped_columns": ""}])
     RL.write(T, M, tmp_path / "rel", "v0", "2026-12-12")
     assert pd.read_parquet(tmp_path / "rel" / "5_indicators" / "women_authors.parquet").group.tolist() == ["2010", "high"]
+
+
+def test_neutral_equity_names():
+    import pandas as pd
+    from gtra import release as RL
+    d = pd.DataFrame({"oa_id": ["W1"], "parachute": [True], "roles_local_hands": [True], "roles_foreign_minds": [True],
+                      "roles_local_hands_foreign_minds": [True], "share_parachute": [0.2]})
+    out = RL.neutral_names(d)
+    assert list(out.columns) == ["oa_id", "no_author_in_study_country", "roles_local_in_field_lab_roles",
+                                 "roles_foreign_in_design_analysis_roles", "roles_local_only_in_field_lab_roles",
+                                 "share_parachute"]

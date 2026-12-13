@@ -16,6 +16,16 @@ Link kinds (one row per record in `edges`):
     tick_gaps(e, occ)              tick species often collected but rarely or never tested
     negative_pairs(e)              pathogen x tick pairs tested in several papers and never found
     nodes(e)                       node list (for Gephi / Cytoscape / a web explorer)
+    evidence_levels(e, texts)      evidence level of every pathogen-tick record (detection is not transmission)
+
+Evidence levels (pathogen in tick; a positive record, highest level found for the link):
+    1 detected_fed          found in ticks taken from a host (blood meal possible) or of unknown origin
+    2 detected_questing     found in questing / unfed ticks (vegetation, traps)
+    3 isolated              isolated or cultured from ticks
+    4 vertical_or_stage     passed between life stages or to the eggs (transstadial / transovarial), from the text
+    5 transmission_shown    transmission or vector competence shown by experiment (setting experimental + text cue)
+    0 tested_negative       tested, never found
+Write "found in" for levels 1-3 and "vector" only for levels 4-5.
 """
 from __future__ import annotations
 
@@ -190,7 +200,16 @@ def harmonize(names: pd.Series, papers: pd.Series, known: dict | None = None) ->
 
 # ---------------------------------------------------------------- links
 COLS = ["kind", "pathogen", "tick", "host", "host_group", "n_tested", "n_positive", "n_examined", "n_infested",
-        "n_ticks", "life_stage", "country", "place", "basis", "oa_id", "ref", "evidence"]
+        "n_ticks", "life_stage", "country", "place", "basis", "oa_id", "ref", "evidence", "test", "tick_origin", "setting"]
+
+_NEGATED = re.compile(r"(?i)\b(not|no evidence|failed to|unable to|could not|did not|absence of)\b")
+LEVELS = {0: "tested_negative", 1: "detected_fed", 2: "detected_questing", 3: "isolated", 4: "vertical_or_stage",
+          5: "transmission_shown"}
+_VERTICAL = re.compile(r"(?i)trans-?stadial|trans-?ovarial|vertical(ly)? transmi|filial infection|"
+                       r"(infected|positive) (eggs|larvae|egg masses|progeny|offspring)")
+_TRANSMIT = re.compile(r"(?i)vector competen|transmission experiment|experimental(ly)? transmi|xenodiagnos|"
+                       r"transmitted (\w+ ){0,6}to (naive|naïve|uninfected|susceptible|healthy)|"
+                       r"(ticks?|nymphs?|adults?|larvae) (were )?(able|capable) (of|to) transmi|co-?feeding transmi")
 
 
 def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=None,
@@ -232,31 +251,43 @@ def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=
 
     prev = t.get("prevalence", pd.DataFrame())
     if len(prev):
-        prev = prev[prev.get("setting", pd.Series("field", index=prev.index)).eq("field")]
+        sett = prev.get("setting", pd.Series("field", index=prev.index)).fillna("field")
+        expt = prev[sett.eq("experimental") & prev.get("sample_type", pd.Series("", index=prev.index)).eq("tick")]
+        for r in expt.to_dict("records"):          # lab infection / transmission: not prevalence, kept apart
+            tk = c(tick_name, r.get("tested_organism"))
+            if tk:
+                rows.append({"kind": "pathogen_tick_experiment", "pathogen": c(pathogen_name, r.get("pathogen")),
+                             "tick": tk, "n_tested": r.get("n_tested"), "n_positive": r.get("n_positive"),
+                             "life_stage": r.get("life_stage", ""), "oa_id": r["oa_id"], "ref": _ref(r.get("evidence")),
+                             "evidence": G.S(r.get("evidence")), "test": G.S(r.get("test")), "setting": "experimental",
+                             "basis": "prevalence", "country": r.get("country", "")})
+        prev = prev[sett.eq("field")]
     for r in prev.to_dict("records") if len(prev) else []:
         pg = c(pathogen_name, r.get("pathogen"))
         base = {"pathogen": pg, "n_tested": r.get("n_tested"), "n_positive": r.get("n_positive"),
                 "life_stage": r.get("life_stage", ""), "country": r.get("country", ""), "place": r.get("place", ""),
-                "oa_id": r["oa_id"], "ref": _ref(r.get("evidence")), "evidence": G.S(r.get("evidence"))}
+                "oa_id": r["oa_id"], "ref": _ref(r.get("evidence")), "evidence": G.S(r.get("evidence")),
+                "test": G.S(r.get("test")), "setting": "field"}
         st = G.S(r.get("sample_type"))
         if st == "tick":
             tk = c(tick_name, r.get("tested_organism"))
             if not tk:
                 continue
-            rows.append({**base, "kind": "pathogen_tick", "tick": tk, "basis": "prevalence"})
             src = G.S(r.get("source"))
+            origin = ("questing" if c(host_name, src)[1] == "environment" else "from_host") if src else "not_stated"
+            rows.append({**base, "kind": "pathogen_tick", "tick": tk, "basis": "prevalence", "tick_origin": origin})
             if src:
                 h, g = c(host_name, src)
                 if g == "environment":                 # questing ticks: no host (counted by questing_share)
                     continue
                 rows.append({**base, "kind": "pathogen_tick_host", "tick": tk, "host": h, "host_group": g,
-                             "basis": G.S(r.get("source_basis")) or "stated"})
+                             "basis": G.S(r.get("source_basis")) or "stated", "tick_origin": "from_host"})
             else:
                 hs = hosts_of.get((r["oa_id"], _tkey(tk)), set())
                 if len({g for _, g in hs}) == 1:        # the paper took this tick from one host group only
                     h, g = sorted(hs)[0] if len(hs) == 1 else (next(iter(hs))[1], next(iter(hs))[1])
                     rows.append({**base, "kind": "pathogen_tick_host", "tick": tk, "host": h, "host_group": g,
-                                 "basis": "same_paper"})
+                                 "basis": "same_paper", "tick_origin": "from_host"})
         elif st.startswith(("host_", "human_")):
             h, g = c(host_name, "humans" if st.startswith("human_") else r.get("tested_organism"))
             if h:
@@ -275,6 +306,54 @@ def edges(t: dict[str, pd.DataFrame], occ: pd.DataFrame | None = None, resolver=
     for col in ("n_tested", "n_positive", "n_examined", "n_infested", "n_ticks"):
         e[col] = pd.to_numeric(e[col], errors="coerce")
     return e
+
+
+def _sentences_with(text: str, word: str) -> list[str]:
+    if not text or not word:
+        return []
+    return [x for x in re.split(r"(?<=[.!?])\s+", text) if word.lower() in x.lower()]
+
+
+def evidence_levels(e: pd.DataFrame, texts: dict | None = None) -> pd.DataFrame:
+    """Adds evidence_level (0-5) and evidence_label to pathogen_tick and pathogen_tick_experiment records.
+    texts = {oa_id: full text}: levels 4 and 5 need a sentence naming the pathogen's genus (or the whole name for
+    viruses) together with a transstadial / transovarial or transmission cue. Without texts only levels 0-3 and 5 for
+    experimental records with a positive tick are given (5 only if the text cue is there when texts are given)."""
+    d = e.copy()
+    d["evidence_level"], d["evidence_label"] = pd.NA, ""
+    m = d.kind.isin(["pathogen_tick", "pathogen_tick_experiment"])
+    if not m.any():
+        return d
+    texts = texts or {}
+    cue: dict = {}
+    def cues(w, pg):
+        k = (w, pg)
+        if k not in cue:
+            wds = pg.split()
+            # species: the epithet (works for "B. afzelii" and "Borrelia afzelii"); genus or virus: the whole name
+            key = wds[-1] if len(wds) >= 2 and not re.search(r"(?i)virus|\bsp+\.?$", pg) else pg
+            ss = [x for x in _sentences_with(G.S(texts.get(w)), key) if not _NEGATED.search(x)]
+            cue[k] = (any(_VERTICAL.search(x) for x in ss), any(_TRANSMIT.search(x) for x in ss))
+        return cue[k]
+    lv = []
+    for r in d[m].itertuples():
+        pos = pd.to_numeric(r.n_positive, errors="coerce")
+        if pd.notna(pos) and pos == 0:
+            lv.append(0)
+            continue
+        vert, trans = cues(r.oa_id, G.S(r.pathogen)) if texts else (False, False)
+        if r.kind == "pathogen_tick_experiment":
+            lv.append(5 if (trans or not texts) else (4 if vert else 3 if G.S(r.test) == "culture" else 1))
+            continue
+        L = 3 if G.S(r.test) == "culture" else 2 if G.S(r.tick_origin) == "questing" else 1
+        if vert:
+            L = max(L, 4)
+        if trans:
+            L = 5
+        lv.append(L)
+    d.loc[m, "evidence_level"] = lv
+    d.loc[m, "evidence_label"] = [LEVELS[x] for x in lv]
+    return d
 
 
 def _tkey(name: str) -> tuple:
@@ -306,6 +385,16 @@ def summary(e: pd.DataFrame, by_host: str = "host_group") -> pd.DataFrame:
                       "hosts": g.host.agg(lambda x: "; ".join(sorted({h for h in x if h}))[:200]),
                       "basis": g.basis.agg(lambda x: ", ".join(sorted(set(x)))),
                       "paper_ids": g.oa_id.agg(lambda x: " ".join(sorted(set(x)))[:400])}).reset_index()
+    if "evidence_level" in d:
+        lvl = pd.to_numeric(d.evidence_level, errors="coerce")
+        d["_lv"] = lvl
+        g2 = d.groupby(["kind", "pathogen", "tick", by_host])
+        best = g2._lv.max()
+        s = s.merge(pd.DataFrame({"evidence_level": best,
+                                  "papers_vector_evidence": d[lvl >= 4].groupby(["kind", "pathogen", "tick", by_host]).oa_id.nunique()
+                                  }).reset_index(), on=["kind", "pathogen", "tick", by_host], how="left")
+        s["evidence_label"] = s.evidence_level.map(lambda x: LEVELS.get(int(x), "") if pd.notna(x) else "")
+        s["papers_vector_evidence"] = s.papers_vector_evidence.fillna(0).astype(int)
     s["prevalence_pct"] = (100 * s.n_positive / s.n_tested).round(1)
     return s.sort_values(["kind", "papers"], ascending=[True, False]).reset_index(drop=True)
 
