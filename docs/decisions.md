@@ -1425,6 +1425,6 @@ checkable ones) outside the known range; 3,828 kept at complex level. Fixes afte
   in 12 countries after the 2018 neotype; R. turanicus s.s. in Uzbekistan only). Outside those ranges the records are
   now kept as the group (s.l.), range not checkable, not errors (`RANGE_COMPLEXES`; also southern African *H. leachi*
   = probably *H. elliptica*). What remains outside the range is the real review list (e.g. *H. marginatum* in
-  Germany: 46 records from 2 papers, the adult ticks carried by birds since 2018 — genuine new records).
+  Germany: 46 records from 2 papers, adults found since 2018, brought in as immatures by migrating birds — genuine new records).
 Notebook 31: 4,919 records in 24 languages, 1,999 with a Block A term, 1,460 already harvested, 2,916 candidates
 (2,415 with an abstract). Screening not run yet (RUN_SCREEN False).
