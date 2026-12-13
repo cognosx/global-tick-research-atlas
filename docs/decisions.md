@@ -1400,3 +1400,13 @@ extraction_accuracy (after the check sheets, notebook 26).
   cajennense* before 2015, *R. sanguineus* before 2022, *R. microplus* in Australasia before 2013, *I. ricinus* in
   the range of *I. inopinatus* before 2015, *D. variabilis* before 2021): a starting list for a tick taxonomist.
   Release: `tick_records` takes the checked file when present; new tables `world_list_hard_ticks`, `tick_name_check`.
+- **Language recall probe** (`gtra/language_probe.py`, notebook 31): the word for "tick" in 24 more languages
+  (Russian, Ukrainian, Bulgarian, Serbian / Croatian, Polish, Czech, Slovak, Hungarian, Romanian, Baltic, Finnish,
+  Scandinavian, Dutch, Greek, Turkish, Persian, Arabic, Hebrew, Chinese, Japanese, Korean, Thai, Indonesian / Malay).
+  OpenAlex ignores accents, so "fästing" (= fasting) and "flåt" (= flat) are left out, and Vietnamese "ve" is too
+  common. First run here (2026-12-13, without an API key, page paging): 4,923 records, 1,999 with a Block A term
+  (the harvest could see them), 2,924 candidates. Reading samples: most candidates are mites (蜱螨亚纲 = Acari,
+  Russian / Ukrainian / Persian "клещ / кліщ / کنه" for spider mites), the pesticide chlorpyrifos (毒死蜱), or
+  homonyms (Lithuanian "erke" as a brand, "Puuk" as a village, "Flatt" as a surname). A word check finds about 240
+  with tick or tick-borne words, many of them disease-only (out of scope). Expected gap: well under 1 % of the
+  corpus; notebook 31 screens the candidates with gtra-screen-v1 for the number to report.

@@ -47,6 +47,7 @@ Cost: **free** = no paid API; **LLM** = paid language-model calls (estimate prin
 | 28 | `01_corpus/28_data_release` | Assemble the release: linked tables, data dictionary, datapackage, DuckDB, zip | free | `ROOT/release/gtra_<version>/` | **to run** (preview now; v1.0 after 13) |
 | 29 | `01_corpus/29_drive_inventory` | Every file on the Drive: notebook, kind, purpose, size, rows; check-sheet progress | free | `inventory/` | **to run** |
 | 30 | `01_corpus/30_tick_names_world_list` | Tick names and ranges against the world list of hard ticks (Guglielmone et al. 2023, GBIF CC0); out-of-range records to review | free | `fulltext_full/world_list/` | **to run** (after 13) |
+| 31 | `01_corpus/31_language_recall_probe` | Word "tick" in 24 more languages: records with no Block A term and not harvested, screened with the corpus prompt (recall gap per language) | LLM (small) | `language_probe/` | **to run** |
 
 ## Suggested order from here
 
