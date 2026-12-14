@@ -99,3 +99,18 @@ if (OUT / "probe_screened.parquet").exists():
     ids = R5[R5.gtra_include.fillna(False).astype(bool)].oa_id
     ids.to_frame().to_csv(OUT / "missed_tick_papers_ids.csv", index=False)
     print(f"{len(ids):,} IDs saved to missed_tick_papers_ids.csv (for an extra harvest block if you decide to add them)")
+    # review sheet: the papers screened as tick research + the uncertain ones (ok = y: tick research, n: not)
+    rv_f = OUT / "probe_review.xlsx"
+    rv = R5[R5.gtra_include.fillna(False).astype(bool) | R5.gtra_layer.eq("uncertain")].copy()
+    rv["link"] = "https://openalex.org/" + rv.oa_id
+    rv["abstract_start"] = rv.oa_abstract.fillna("").str[:600]
+    rv = rv[["oa_id", "link", "oa_year", "oa_language", "probe_term", "gtra_layer", "gtra_class", "oa_title", "abstract_start"]]
+    rv.insert(0, "ok", ""); rv["note"] = ""
+    if rv_f.exists():
+        old = pd.read_excel(rv_f, dtype=str).fillna("").set_index("oa_id")[["ok", "note"]].to_dict("index")
+        for i, r in rv.iterrows():
+            k = old.get(r.oa_id)
+            if k: rv.loc[i, ["ok", "note"]] = [k["ok"], k["note"]]
+    rv.sort_values(["gtra_layer", "oa_language"]).to_excel(rv_f, index=False)
+    print(f"review sheet: {rv_f.name} | {len(rv)} papers | answered {int(rv.ok.ne('').sum())} | "
+          f"confirmed tick research: {int(rv.ok.str.lower().eq('y').sum())}")
