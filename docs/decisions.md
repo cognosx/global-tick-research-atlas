@@ -1448,3 +1448,15 @@ Notebook 31: 4,919 records in 24 languages, 1,999 with a Block A term, 1,460 alr
   inclusions look wrong (event notices such as "Noc vědců 2019", "Den biologie 2018"), and 171 answers have evidence
   that is not a verbatim span: the 106 + 15 are to be read by a person before deciding. Search recall for languages
   outside Block A: at least 99.7 % of the included corpus size.
+
+## 2026-12-14 (aq) · Second coder and fresh check sample (notebook 32)
+
+- **Second coder** (`review_sheets.second_coder_sample`): 150 of the 598 coded records, same strata in the same
+  shares, the same text coder 1 saw; the file holds no label of coder 1 or of the models (hidden key: stratum and
+  coder 1's record number). Agreement = coder 1's blind codes (before adjudication) vs coder 2: Cohen's kappa on the 9
+  classes and on include / exclude, bootstrap 95 % intervals, disagreements listed.
+- **Fresh sample** (`review_sheets.fresh_sheets`): 100 full-run papers outside the 200-paper pilot, proportional to
+  the parser, drawn once and kept; up to 6 rows per paper per extractor (facts, occurrences, claims, gaps, clinical,
+  organism roles) + a coordinates tab (records with coordinates from 30 papers, 5 per paper, map link). Registered in
+  `extraction_validation.SHEETS`, so notebook 26 reports precision per tab and parser with paper-level intervals.
+  The pilot sheets stay as a second, optimistic estimate.

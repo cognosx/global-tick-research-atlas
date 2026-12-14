@@ -48,6 +48,7 @@ Cost: **free** = no paid API; **LLM** = paid language-model calls (estimate prin
 | 29 | `01_corpus/29_drive_inventory` | Every file on the Drive: notebook, kind, purpose, size, rows; check-sheet progress | free | `inventory/` | **to run** |
 | 30 | `01_corpus/30_tick_names_world_list` | Tick names and ranges against the world list of hard ticks (Guglielmone et al. 2023, GBIF CC0); out-of-range records to review | free | `fulltext_full/world_list/` | **to run** (after 13) |
 | 31 | `01_corpus/31_language_recall_probe` | Word "tick" in 24 more languages: records with no Block A term and not harvested, screened with the corpus prompt (recall gap per language) | LLM (small) | `language_probe/` | **to run** |
+| 32 | `01_corpus/32_review_sheets` | Blind second-coder screening sheet (150 of the 598) + kappa; fresh random sample of 100 full-run papers (not pilot) with one tab per extractor and a coordinates tab | free | `screening/`, `fulltext_full/fresh_check/` | **to run** |
 
 ## Suggested order from here
 
