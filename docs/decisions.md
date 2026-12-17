@@ -1501,3 +1501,15 @@ The atlas keeps the name the literature uses as the display name and the taxid a
 be carried beside it as `accepted_name` so virologists can search either (to implement).
 Two real corrections found this way: *Boophilus calcaratus* (typed) is a synonym of *Rhipicephalus annulatus*, and
 "Rhipicephalus allguilleus" is not a species (NCBI matched the genus only; probably *R. appendiculatus* misread).
+
+## 2026-12-17 (at) · Two names per organism: as the literature writes it, and as the authority writes it today
+
+`accepted_name` added beside `name` everywhere a name is stored: `taxa_lexicon.ADDITION_COLS`, the mentions the
+resolver returns, `paper_organisms.org_accepted_name`, `ref_taxa.accepted_name` and the release's `curated_names`
+table. `name` stays the name the papers use (what the atlas shows and what a reader searches); `accepted_name` is
+what NCBI, GBIF or ICTV uses today, filled by `verify_edits` when the two differ, and kept, not substituted. The
+review sheet shows it in `edit_accepted_name` next to the typed name. On the current sheet 99 rows gain one: 76
+viruses (the ICTV binomials: Dhori virus / *Thogotovirus dhoriense*, Hantaan virus / *Orthohantavirus hantanense*,
+CCHFV / *Orthonairovirus haemorrhagiae*) and 6 ticks (*Boophilus calcaratus* / *Rhipicephalus annulatus*,
+*Ornithodoros puertoricensis* / *Alectorobius puertoricensis*). A name accepted straight from an authority (ok = y on
+an NCBI or GBIF match) needs no second name: there the name already is the accepted one.

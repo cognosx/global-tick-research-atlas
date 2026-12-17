@@ -202,7 +202,8 @@ SPECS = [
     Spec("vocabulary", "4_reference", "term", [], ["entities_full/release_*/public/ref_vocabulary_*.csv"], "07", "full",
          "Controlled vocabulary of the abstract dataset (study designs, drivers, control tools, habitats...)."),
     Spec("curated_names", "4_reference", "name decision", [], ["entities_full/release_*/public/ref_curated_names_*.csv"],
-         "07", "full", "Names decided by hand (abbreviations, misspellings, vernacular names) and their resolution."),
+         "07", "full", "Names decided by hand (abbreviations, misspellings, vernacular names) and their resolution: "
+         "`name` as the literature writes it, `accepted_name` as NCBI / GBIF / ICTV writes it today when it differs."),
     Spec("journals", "4_reference", "journal", ["journal"], ["publication_profile/journals.csv"], "21", "full",
          "Journals of the corpus: papers, open access, DOAJ, APC, regional journal."),
     # ---------------------------------------------------------------- 5 indicators

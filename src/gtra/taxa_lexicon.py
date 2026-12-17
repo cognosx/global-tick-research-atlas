@@ -315,7 +315,10 @@ def _genus_of(t, parent, rank, sci):
 
 # ----------------------------------------------------------------------------------------- resolve
 ADDITIONS_REPO = Path(__file__).resolve().parents[2] / "data" / "lexicon" / "curated_additions.csv"
-ADDITION_COLS = ["term", "facet", "name", "level", "kind", "taxid", "note"]
+# `name` = the name the literature uses (what the atlas shows); `accepted_name` = the name the authority (NCBI /
+# GBIF / ICTV) uses today, when it differs. Both are kept: virus papers say "Dhori virus", ICTV says
+# "Thogotovirus dhoriense", and a reader must be able to search either.
+ADDITION_COLS = ["term", "facet", "name", "accepted_name", "level", "kind", "taxid", "note"]
 
 
 def load_additions(paths=None) -> pd.DataFrame:
@@ -394,7 +397,8 @@ def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
         short = (" " not in k and len(k) <= 4 and not _CJK.search(k)    # "Ir", "BDT", "Man": per-paper acronyms
                  or (r.level == "unspecified" and r.facet in ("pathogens", "hosts"))   # "RNA virus", "febrile patients"
                  or (r.facet == "hosts" and r.level == "breed" and hit is None))     # a breed/local name: LLM names only
-        rows.append({"key": k, "name": r.term,
+        acc = G.S(getattr(r, "accepted_name", ""))
+        rows.append({"key": k, "name": r.term, "accepted_name": acc,
                      "taxid": int(r.taxid) if str(r.taxid).isdigit() else (int(hit["taxid"]) if hit is not None else None),
                      "facet": r.facet, "cls": "curated_short" if short else "curated",
                      "rank": r.level or (hit["rank"] if hit is not None else ""),
@@ -454,6 +458,7 @@ class Resolver:
             elif e.get("rank") == "subgenus" and e.get("genus"):
                 e["display"], e["level"] = e["genus"], "genus"
         return {"facet": facet, "as_written": written, "start": start, "name": name or e.get("display", e.get("accepted", "")),
+                "accepted_name": G.S(e.get("accepted_name", "")),
                 "taxid": int(e["taxid"]) if e.get("taxid") is not None and pd.notna(e.get("taxid")) else None, "rank": e.get("rank", ""),
                 "level": level or e.get("level", ""), "method": method, "candidates": cands,
                 "genus": e.get("genus", ""), "host_group": e.get("host_group", "") if facet == "hosts" else "",

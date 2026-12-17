@@ -1398,7 +1398,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                 if not m["name"] and not m.get("kind") and not m["method"].endswith("ambiguous"):
                     continue
                 key = m["name"] or (m.get("kind") and f"[{m['kind']}]") or f"? {m['as_written']}"
-                e = out.setdefault(key, {"name": m["name"], "taxid": m["taxid"], "level": m["level"],
+                e = out.setdefault(key, {"name": m["name"], "accepted_name": m.get("accepted_name", ""),
+                                         "taxid": m["taxid"], "level": m["level"],
                                          "kind": m.get("kind", ""), "host_group": m.get("host_group", ""),
                                          "as_written": [], "methods": [], "sources": [], "candidates": m["candidates"],
                                          "note": m.get("note", "")})
@@ -1451,7 +1452,8 @@ def record_json(row, llm_obj: dict | None, mentions: list[dict], kw_mentions: li
                 continue                            # group word: informs the level, not a taxon
             for m in named or [None]:
                 key = m["name"] if m else n
-                e = out.setdefault(key, {"name": key, "taxid": m["taxid"] if m else None, "level": m["level"] if m else "",
+                e = out.setdefault(key, {"name": key, "accepted_name": (m or {}).get("accepted_name", ""),
+                                         "taxid": m["taxid"] if m else None, "level": m["level"] if m else "",
                                          "kind": (m or {}).get("kind", ""), "host_group": (m or {}).get("host_group", ""),
                                          "as_written": [], "methods": [], "sources": [], "candidates": "",
                                          "note": "" if m else "not in lexicon (kept as written by the LLM)"})
@@ -1928,6 +1930,7 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                 new.append({"term": term, "facet": r.suggested_facet or r.facet, "name": r.suggested_name,
                             "level": r.suggested_level, "kind": G.S(getattr(r, "edit_kind", "")) or tb,
                             "taxid": "" if src.startswith("gbif") else G.S(r.taxid),
+                            "accepted_name": "",         # the accepted name IS the name here (an authority match)
                             "note": f"gbif:{gk}" if src.startswith("gbif") else "ncbi_online"})
             elif dec == "edit" and (r.edit_name or r.edit_facet):
                 tb = {"yes": "tick_borne", "tick_associated": "tick_associated_virus" if "virus" in G.S(r.edit_name).lower()
@@ -1936,6 +1939,7 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                 kd = (r.edit_kind if r.edit_kind in PATHOGEN_GROUPS else tb) if fct == "pathogens" else \
                     "" if fct == "tick_taxa" else (r.edit_kind or tb)
                 new.append({"term": term, "facet": fct, "name": r.edit_name or r.cleaned,
+                            "accepted_name": G.S(getattr(r, "edit_accepted_name", "")),   # the authority's name today
                             "level": r.edit_level or "species", "kind": kd,
                             "taxid": G.S(getattr(r, "edit_taxid", "")),      # found by verify_edits (NCBI / GBIF)
                             "note": G.S(r.note) or "edited"})
@@ -2305,7 +2309,7 @@ def verify_edits(queue: pd.DataFrame, ncbi_fn=None, gbif_fn=None) -> pd.DataFram
     authority's accepted name differs, a note asking whether to use it. Nothing is changed automatically: a typed
     name is the reviewer's, and the authority may be using another combination."""
     q = queue.copy()
-    for c in ("edit_taxid", "edit_authority", "note"):
+    for c in ("edit_taxid", "edit_authority", "edit_accepted_name", "note"):
         if c not in q:
             q[c] = ""
     m = q.decision.fillna("").eq("edit") & q.edit_name.fillna("").ne("") & q.edit_taxid.fillna("").eq("")
@@ -2332,14 +2336,15 @@ def verify_edits(queue: pd.DataFrame, ncbi_fn=None, gbif_fn=None) -> pd.DataFram
         who, tid, acc = got
         q.loc[i, ["edit_taxid", "edit_authority"]] = [tid, who]
         if acc and acc.lower() != nmx.lower():
-            q.at[i, "note"] = (G.S(q.at[i, "note"]) + f" | {who.upper()} calls it \"{acc}\": type that name to use it, "
-                               "or leave yours").strip(" |")
+            q.at[i, "edit_accepted_name"] = acc            # kept beside your name, not instead of it
+            q.at[i, "note"] = (G.S(q.at[i, "note"]) + f" | {who.upper()} calls it \"{acc}\" (kept as the accepted "
+                               "name beside yours)").strip(" |")
     return q
 
 
-REVIEW_FIRST = ["ok", "proposal", "facet", "found_as", "cleaned", "decision", "edit_name", "edit_facet", "edit_level",
-                "edit_kind", "note"]
-_TYPED = ["ok", "decision", "edit_name", "edit_facet", "edit_level", "edit_kind", "note"]
+REVIEW_FIRST = ["ok", "proposal", "facet", "found_as", "cleaned", "decision", "edit_name", "edit_accepted_name",
+                "edit_facet", "edit_level", "edit_kind", "note"]
+_TYPED = ["ok", "decision", "edit_name", "edit_accepted_name", "edit_facet", "edit_level", "edit_kind", "note"]
 
 
 def save_review_queue(queue: pd.DataFrame, path) -> pd.DataFrame:
@@ -2382,6 +2387,8 @@ def save_review_queue(queue: pd.DataFrame, path) -> pd.DataFrame:
             "hosts, other_organisms) / edit_level (species, genus...), or decision = ignore.",
             "A disease is not an organism: for ECF, HFRS, NSD, TBE write the pathogen (Theileria parva, "
             "Orthohantavirus, Nairobi sheep disease virus, tick-borne encephalitis virus), not the disease.",
+            "edit_accepted_name is filled for you when NCBI / GBIF uses another name today (Dhori virus -> "
+            "Thogotovirus dhoriense): both are kept, so leave it unless it is wrong.",
             "Rows already decided (automatically or by you) are at the bottom; you can change them.",
             "Then rerun the names cell and the cells after it: what you typed is kept."]}).to_excel(
             xw, sheet_name="how to fill", index=False)

@@ -108,3 +108,26 @@ def test_verify_edits():
     out = E.verify_edits(q, ncbi, gbif)
     assert out.edit_taxid.tolist() == ["1", ""] and "Alectorobius" in out.note.iloc[0]
     assert "not in NCBI or GBIF" in out.note.iloc[1]
+
+
+def test_accepted_name_is_kept_beside_the_literature_name(tmp_path):
+    from gtra import entities as E, taxa_lexicon as TX
+    q = pd.DataFrame({"decision": ["edit"], "edit_name": ["Dhori virus"], "facet": ["pathogens"], "found_as": ["DHOV"],
+                      "cleaned": ["DHOV"], "edit_facet": [""], "edit_level": ["species"], "edit_kind": [""], "note": [""],
+                      "suggested_name": [""], "suggested_facet": [""], "suggested_level": [""], "taxid": [""],
+                      "llm_tick_borne": [""]})
+    ncbi = lambda ns: pd.DataFrame([{"query": "Dhori virus", "taxid": "11569", "sci_name": "Thogotovirus dhoriense"}])
+    q = E.verify_edits(q, ncbi, lambda ns: pd.DataFrame(columns=["query", "gbif_key", "gbif_name"]))
+    assert q.edit_accepted_name.iloc[0] == "Thogotovirus dhoriense" and q.edit_taxid.iloc[0] == "11569"
+    add = tmp_path / "add.csv"
+    E.apply_curation(q, add)
+    a = pd.read_csv(add, dtype=str).fillna("")
+    assert "accepted_name" in TX.ADDITION_COLS
+    row = a[a.term.eq("DHOV")].iloc[0]
+    assert row["name"] == "Dhori virus" and row.accepted_name == "Thogotovirus dhoriense" and row.taxid == "11569"
+    # and it reaches the resolver's mentions
+    lex = pd.DataFrame(columns=["key", "name", "taxid", "facet", "cls", "rank", "level", "accepted", "display", "genus",
+                                "host_group"])
+    r = TX.Resolver(lex, additions=[str(add)])
+    hits = [m for m in r.resolve_name("DHOV") if m.get("name")]
+    assert hits and hits[0]["accepted_name"] == "Thogotovirus dhoriense"

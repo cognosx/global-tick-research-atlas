@@ -128,7 +128,8 @@ def _org(e: dict, typ: str, group: str = "") -> dict:
     confirmed = e.get("confirmed_tick")
     if confirmed is None:
         confirmed = bool(e.get("taxid")) or ("not in lexicon" not in note and bool(e.get("name")))
-    return {"type": typ, "name": G.S(e.get("name")), "taxid": e.get("taxid"), "level": G.S(e.get("level")),
+    return {"type": typ, "name": G.S(e.get("name")), "accepted_name": G.S(e.get("accepted_name")),
+            "taxid": e.get("taxid"), "level": G.S(e.get("level")),
             "group": group, "role": G.S(e.get("role")) or "studied", "as_written": list(e.get("as_written") or []),
             "sources": list(e.get("sources") or []), "confirmed": bool(confirmed), "note": note,
             "basis": org_basis(e), "label_en": G.S(e.get("label_en")) or G.S(e.get("name"))}
@@ -415,7 +416,9 @@ def build_long(v3: list[dict], public: bool = True) -> dict[str, pd.DataFrame]:
     for v in v3:
         i = v["record"]["oa_id"]
         for o in v["organisms"]["taxa"]:
-            r = {"rec_oa_id": i, "org_type": o["type"], "org_name": o["name"], "org_taxid": o["taxid"],
+            r = {"rec_oa_id": i, "org_type": o["type"], "org_name": o["name"],
+                 "org_accepted_name": o.get("accepted_name", ""),   # the authority's current name, when it differs
+                 "org_taxid": o["taxid"],
                  "org_level": o["level"], "org_genus": _genus(o["name"]),
                  "org_family": tick_family(o["name"]) if o["type"] == "tick" else "",
                  "org_group": o["group"], "org_role": o["role"], "org_basis": o.get("basis", ""),
@@ -524,7 +527,10 @@ def lineages(taxids, dump_dir) -> pd.DataFrame:
 def build_ref_taxa(B: dict, dump_dir=None) -> pd.DataFrame:
     org = B["paper_organisms"]
     t = (org[org["org_taxid"].notna()].groupby("org_taxid")
-         .agg(name=("org_name", "first"), org_type=("org_type", lambda s: "|".join(sorted(set(s)))),
+         .agg(name=("org_name", "first"),
+              accepted_name=("org_accepted_name", lambda s: next((x for x in s if x), "")) if "org_accepted_name" in org
+              else ("org_name", "first"),
+              org_type=("org_type", lambda s: "|".join(sorted(set(s)))),
               org_group=("org_group", lambda s: "|".join(sorted(set(x for x in s if x)))),
               n_papers=("rec_oa_id", "nunique")).reset_index().rename(columns={"org_taxid": "taxid"}))
     t["taxid"] = t["taxid"].astype(int)
