@@ -1526,3 +1526,20 @@ HCV, *Hepacivirus hominis*). It does, because the two mechanisms work together:
   whether it came from NCBI, GBIF, the reviewed lexicon or a reviewer.
 The grouping key for counts stays the taxid, never the string: names without a taxid (strain codes, unresolved
 abbreviations) cannot be merged and are reported as written.
+
+## 2026-12-17 (av) · A name is never reported finer than it was written
+
+Raised after the names review: a genus- or family-level mention ("Hyalomma spp.", "Ixodidae", "ticks") must not end
+up as a species. Three places defaulted to `species` when no level was given: the occurrence records
+(`fulltext_occurrence.table`), a reviewer's edit with `edit_level` left empty (`entities.apply_curation`), and an
+abbreviation expanded from a paper (`abbreviations.expansions`). All three now call the new
+`taxa_lexicon.level_from_name`, the single rule for how precise a written name can be:
+species (binomial, or a named virus such as *Awat tick nairovirus*), complex (group, complex, sensu lato, s.l.),
+genus (one capitalised word, or "spp." / "sp."), family (-idae, -inae, Acari, Ixodida), unspecified ("ticks",
+"RNA virus", "Coxiella-like endosymbiont", "deer ticks").
+`fulltext_occurrence.level_audit(d, fix=True)` lowers any record whose level is finer than its name supports, marks
+it `name_method = ...:level_lowered`, and writes `level_audit.csv`; cell 9b of notebook 13 runs it and prints the
+count and the tick records by level. Species-level counts must be read after this step.
+Vernacular rules that do pick a species from a common name and the study country ("deer ticks" in the USA ->
+*Ixodes scapularis*) are kept, but they carry `method = vernacular_context` and should be excluded from, or counted
+apart in, any species-level analysis.

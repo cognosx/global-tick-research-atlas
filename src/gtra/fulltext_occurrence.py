@@ -20,6 +20,7 @@ import re
 import pandas as pd
 
 from . import screen_llm as G
+from . import taxa_lexicon as TX
 from . import fulltext_facts as X
 from . import fulltext_extract as F
 
@@ -99,7 +100,9 @@ def validate_occ(o: dict) -> dict | None:
         cnt = X._int(r.get("count"))
         out.append({
             "species": G.S(r.get("species")).strip(),
-            "level": X._enum(r.get("level"), ["species", "genus", "complex"], "species"),
+            # no level from the model: take what the written name can support, never "species" by default
+            "level": X._enum(r.get("level"), ["species", "genus", "complex"],
+                             TX.level_from_name(G.S(r.get("species")), default="genus")),
             "status": "absent" if G.S(r.get("status")).strip().lower() == "absent" else "present",
             "life_stage": X._enum(r.get("life_stage"), STAGES, "not_stated"),
             "count": cnt if cnt is None or cnt >= 0 else None,
@@ -807,3 +810,22 @@ def candidates(name: str, resolver=None, gbif=None, k: int = 6, cutoff: float = 
     scored = sorted(((difflib.SequenceMatcher(None, ep, p.split()[1].lower()).ratio(), p) for p in pool if len(p.split()) == 2),
                     reverse=True)
     return [p for r, p in scored if r >= cutoff][:k]
+
+
+def level_audit(d: pd.DataFrame, fix: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Records whose `level` claims more than the written name supports ("Hyalomma spp." called a species).
+    Returns (records, report); with fix=True the level is lowered to what the name supports and `name_method`
+    gains ":level_lowered". Species-level counts must be read from the fixed table."""
+    x = d.copy()
+    written = x.get("scientificName", x.get("species", pd.Series("", index=x.index))).fillna("").astype(str)
+    claimed = x.get("level", pd.Series("", index=x.index)).fillna("").astype(str)
+    supports = written.map(lambda n: TX.level_from_name(n, default=""))
+    over = pd.Series([TX.too_specific(w, c) for w, c in zip(written, claimed)], index=x.index)
+    rep = (pd.DataFrame({"written": written[over], "claimed": claimed[over], "supports": supports[over]})
+           .groupby(["claimed", "supports", "written"]).size().reset_index(name="records")
+           .sort_values("records", ascending=False))
+    if fix and over.any():
+        x.loc[over, "level"] = supports[over]
+        if "name_method" in x:
+            x.loc[over, "name_method"] = x.loc[over, "name_method"].fillna("").astype(str) + ":level_lowered"
+    return x, rep

@@ -31,6 +31,7 @@ from collections import Counter
 import pandas as pd
 
 from . import screen_llm as G
+from . import taxa_lexicon as TX
 
 MAX_WORDS = 8                      # an expansion longer than this is not a name
 _STOP = {"the", "a", "an", "of", "and", "or", "in", "for", "with", "from", "to", "by", "on", "at", "as", "its"}
@@ -184,7 +185,7 @@ def expansions(queue: pd.DataFrame, texts: dict, papers_col: str = "papers") -> 
             continue
         name, how, ev = best
         q.loc[i, ["suggested_name", "suggested_level", "source", "note", "evidence_definition"]] = [
-            name, "species" if len(name.split()) > 1 else "genus", "paper_definition",
+            name, TX.level_from_name(name, default="species"), "paper_definition",
             f"defined in the paper ({how})", ev[:500]]
     return q
 
@@ -203,7 +204,7 @@ def lexicon(decided: pd.DataFrame) -> pd.DataFrame:
         name = G.S(getattr(r, "edit_name", "")) or G.S(getattr(r, "suggested_name", ""))
         if term and name and term.lower() != name.lower():
             rows.append({"term": term, "name": name, "facet": G.S(getattr(r, "edit_facet", "")) or G.S(r.facet),
-                         "level": G.S(getattr(r, "edit_level", "")) or "species",
+                         "level": G.S(getattr(r, "edit_level", "")) or TX.level_from_name(name, default="species"),
                          "source": G.S(getattr(r, "source", "")) or "reviewed", "note": G.S(getattr(r, "note", ""))})
     return pd.DataFrame(rows, columns=LEXICON_COLS).drop_duplicates(["term", "facet"], keep="last")
 

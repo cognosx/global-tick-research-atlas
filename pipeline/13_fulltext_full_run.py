@@ -344,6 +344,13 @@ OCC = O.apply_names_review(OCC, NREV, resolver, O._pool(OCC, KNOWN), gbif=GB)
 print(f"names to check by hand: {len(NREV)} rows in occurrence_names_to_review.xlsx "
       f"({int(NREV.decision.ne('').sum())} decided) -- edit, then rerun this cell")
 print("how names were settled:", OCC[OCC.taxon_group.eq("tick")].name_method.value_counts().to_dict())
+# a written name is never reported finer than it can support ("Hyalomma spp." is not a species record)
+OCC, LVREP = O.level_audit(OCC, fix=True)
+print(f"level lowered to what the name supports: {int(LVREP.records.sum()):,} records")
+if len(LVREP):
+    display(LVREP.head(20))
+    LVREP.to_csv(OUT / "level_audit.csv", index=False)
+print("tick records by level:", OCC[OCC.taxon_group.eq("tick")].level.value_counts().to_dict())
 OCC.to_parquet(OUT / "occurrences_checked_private.parquet", index=False)
 display(O.summary(OCC[~OCC.review_paper]))
 FIELD = OCC[~OCC.review_paper]

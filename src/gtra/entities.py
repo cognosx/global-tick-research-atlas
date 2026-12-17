@@ -1940,7 +1940,8 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                     "" if fct == "tick_taxa" else (r.edit_kind or tb)
                 new.append({"term": term, "facet": fct, "name": r.edit_name or r.cleaned,
                             "accepted_name": G.S(getattr(r, "edit_accepted_name", "")),   # the authority's name today
-                            "level": r.edit_level or "species", "kind": kd,
+                            "level": r.edit_level or TX.level_from_name(r.edit_name or r.cleaned, default="species"),
+                            "kind": kd,
                             "taxid": G.S(getattr(r, "edit_taxid", "")),      # found by verify_edits (NCBI / GBIF)
                             "note": G.S(r.note) or "edited"})
             elif dec == "move":
@@ -2215,12 +2216,7 @@ def typed_name(ok: str) -> str:
 
 
 def _level_of(name: str) -> str:
-    w = [x for x in G.S(name).replace(".", " ").split() if x]
-    if len(w) == 1:
-        return "genus"
-    if len(w) == 2 and re.fullmatch(r"(?i)sp+\.?|spp\.?", w[1]):
-        return "genus"
-    return "species"
+    return TX.level_from_name(name, default="species")
 _NO = {"n", "no", "non", "0", "false"}
 _MOVE_KIND = {"protein_or_gene": "molecule", "life_stage": "stage", "place": "place"}
 _FACET_WORD = {"tick_taxa": "tick", "pathogens": "pathogen / microbe", "hosts": "host", "other_organisms": "other organism",

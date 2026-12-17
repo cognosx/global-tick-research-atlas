@@ -612,6 +612,51 @@ def _rule_pick(rule: str, countries, written: str) -> str:
 
 LEVEL_ORDER = ["species", "complex", "genus", "family", "unspecified"]
 
+# --- how precise a written name really is -------------------------------------------------------------------
+# "Hyalomma spp.", "Ixodidae", "ticks", "Coxiella-like endosymbiont" are not species, and nothing downstream may
+# claim they are: a count of species records must not be inflated by names that never named a species.
+_FAMILY_RX = re.compile(r"(?i)(idae|inae|oidea|aceae|ales|phyta|mycota)$|^(acari|ixodida|ixodides|metastigmata)$")
+_NO_EPITHET = re.compile(r"(?i)\b(sp|spp|spec|species|sps)\.?$")
+_GROUP_RX = re.compile(r"(?i)\b(group|complex|sensu lato|s\.? ?l\.?|agg\.?|clade|lineage|genogroup|serogroup|"
+                       r"genotype|biovar|pathovar)\b")
+_VIRUS_GROUP = re.compile(r"(?i)^(rna|dna|ss|ds|tick[- ]borne|novel|new|unclassified|unknown|several|other)\b|"
+                          r"^arbovirus(es)?$|viruses$|\bvirus (?:family|genus|group|species)\b")
+_VAGUE_RX = re.compile(r"(?i)-like\b|\b(endosymbiont|symbiont|bacterium|bacteria|organism|agent|pathogens?|"
+                       r"unclassified|uncultured|unidentified|environmental sample|ticks?|mites?|rodents?|birds?|"
+                       r"livestock|wildlife|cattle|dogs?|humans?|patients?)\b")
+
+
+def level_from_name(name: str, default: str = "unspecified") -> str:
+    """The finest level a written name can support. Never guesses finer than the words allow."""
+    n = re.sub(r"\s+", " ", G.S(name)).strip().strip(".")
+    if not n:
+        return default
+    core = re.sub(r"\s*\([^)]*\)", " ", n).strip()          # drop a subgenus in brackets
+    if _GROUP_RX.search(core):
+        return "complex"
+    if _FAMILY_RX.search(core.split()[0]) or _FAMILY_RX.search(core):
+        return "family"
+    if _NO_EPITHET.search(core):
+        return "genus"
+    if re.search(r"(?i)\w*virus\b|\bviroid\b|\bphage\b", core):     # a named virus is a species-level name
+        return "unspecified" if _VIRUS_GROUP.search(core) else "species"
+    if _VAGUE_RX.search(core):
+        return "unspecified"
+    w = core.split()
+    if len(w) == 1:
+        return "genus" if w[0][:1].isupper() else "unspecified"
+    if len(w) >= 2 and re.fullmatch(r"[a-zà-ÿ][a-zà-ÿ\-]+", w[1]):
+        return "species"
+    return default
+
+
+def too_specific(written: str, claimed: str) -> bool:
+    """True when `claimed` is finer than the written name allows (species claimed for "Hyalomma spp.")."""
+    c, w = G.S(claimed).strip().lower(), level_from_name(written, default="")
+    if not c or not w or c not in LEVEL_ORDER or w not in LEVEL_ORDER:
+        return False
+    return LEVEL_ORDER.index(c) < LEVEL_ORDER.index(w)
+
 
 def summarize(mentions: list[dict]) -> dict:
     """Record-level facets from mentions: names per facet, finest tick level, host groups."""
