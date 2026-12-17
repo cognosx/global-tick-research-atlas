@@ -1543,3 +1543,15 @@ count and the tick records by level. Species-level counts must be read after thi
 Vernacular rules that do pick a species from a common name and the study country ("deer ticks" in the USA ->
 *Ixodes scapularis*) are kept, but they carry `method = vernacular_context` and should be excluded from, or counted
 apart in, any species-level analysis.
+
+## 2026-12-17 (aw) · The level audit on the full run: 4,839 records corrected, one rule fixed
+
+First run of `level_audit` on the 91,036 occurrence records: 4,839 corrected (5.3 %). The largest groups:
+*Rhipicephalus sanguineus* s.l. called a species 3,059 times (now complex — the exact case the tick-taxonomy review
+raised), ~890 records written only as "ticks" / "tick" / "Blue ticks" (genus -> unspecified), 93 written "Ixodidae"
+or "Ixodid ticks" (genus -> family), and ~320 where a bare genus (Ixodes, Amblyomma, Rhipicephalus, Haemaphysalis,
+Hyalomma, Dermacentor, Ornithodoros, Bothriocroton) carried a species or complex level. Tick records by level after
+the fix: species 80,183, genus 6,972, complex 5,129, family 23, unspecified 1.
+Bug the audit itself revealed and fixed: the family test matched "-inae" / "-idae" anywhere in the name, so
+*Amblyomma argentinae* (22 records), *Ixodes martinae* and other species whose epithet ends that way were lowered to
+family. The test now applies to the first word only. Those records return to species on the next run.

@@ -634,7 +634,9 @@ def level_from_name(name: str, default: str = "unspecified") -> str:
     core = re.sub(r"\s*\([^)]*\)", " ", n).strip()          # drop a subgenus in brackets
     if _GROUP_RX.search(core):
         return "complex"
-    if _FAMILY_RX.search(core.split()[0]) or _FAMILY_RX.search(core):
+    # a family name stands alone ("Ixodidae", "Ixodidae ticks"); never the epithet of a binomial, where "-inae" and
+    # "-idae" are ordinary endings (Amblyomma argentinae, Ixodes martinae)
+    if _FAMILY_RX.search(core.split()[0]):
         return "family"
     if _NO_EPITHET.search(core):
         return "genus"

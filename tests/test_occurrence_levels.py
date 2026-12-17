@@ -25,3 +25,11 @@ def test_level_audit_and_fix():
     assert out.level.tolist() == ["genus", "species", "family"]
     assert out.name_method.tolist() == ["llm:level_lowered", "ncbi", "llm:level_lowered"]
     assert rep.records.sum() == 2
+
+
+def test_family_endings_only_on_the_first_word():
+    """"-inae" / "-idae" are ordinary species epithets: Amblyomma argentinae is a species, Ixodidae is a family."""
+    for n in ("Amblyomma argentinae", "Ixodes martinae", "Haemaphysalis collinae"):
+        assert level_from_name(n) == "species", n
+    for n in ("Ixodidae", "Ixodidae ticks", "Argasidae", "Acari", "Ixodida"):
+        assert level_from_name(n) == "family", n
