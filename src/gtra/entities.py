@@ -1936,7 +1936,8 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                 kd = (r.edit_kind if r.edit_kind in PATHOGEN_GROUPS else tb) if fct == "pathogens" else \
                     "" if fct == "tick_taxa" else (r.edit_kind or tb)
                 new.append({"term": term, "facet": fct, "name": r.edit_name or r.cleaned,
-                            "level": r.edit_level or "species", "kind": kd, "taxid": "",
+                            "level": r.edit_level or "species", "kind": kd,
+                            "taxid": G.S(getattr(r, "edit_taxid", "")),      # found by verify_edits (NCBI / GBIF)
                             "note": G.S(r.note) or "edited"})
             elif dec == "move":
                 new.append({"term": term, "facet": r.edit_facet or "molecule", "name": r.edit_name or r.cleaned,

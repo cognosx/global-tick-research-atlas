@@ -1485,3 +1485,19 @@ Letters must match the abbreviation and the phrase must look like an organism, s
 read as a name. On the reviewer's own 184 answers the rules recover 48 % from a standard definition sentence; strain
 codes (Cox-asia, CLEOmar, DBSTV Hb-2019) still need a person. Notebook 13 cell 8 now runs, in order: NCBI, GBIF,
 the reviewed lexicon, the papers' definitions, then the LLM for what is left.
+
+## 2026-12-17 (as) · Second run of the names step reviewed; virus names follow ICTV
+
+Cell 8 rerun: 622 rows written to the curated additions (9,558 in total), 584 of the 641 rows decided, 57 open
+(31 unsure, 15 blank, 11 flagged). The papers' own definitions settled 88 names with no model and no cost. Of the
+234 names typed in the `ok` column, 142 got a taxid; of the 241 model edits, 65 did. These taxids are now written
+into the additions file (they were dropped before).
+
+**Virus nomenclature.** 99 edits carry an authority note and 71 of them change the genus: almost all are the ICTV
+binomials NCBI now uses for viruses the papers name in the old way (Dhori virus -> *Thogotovirus dhoriense*, Dugbe
+virus -> *Orthonairovirus dugbeense*, Hantaan virus -> *Orthohantavirus hantanense*, Lassa virus ->
+*Mammarenavirus lassaense*, Lloviu virus -> *Cuevavirus lloviuense*, CCHFV -> *Orthonairovirus haemorrhagiae*).
+The atlas keeps the name the literature uses as the display name and the taxid as the link; the ICTV binomial should
+be carried beside it as `accepted_name` so virologists can search either (to implement).
+Two real corrections found this way: *Boophilus calcaratus* (typed) is a synonym of *Rhipicephalus annulatus*, and
+"Rhipicephalus allguilleus" is not a species (NCBI matched the genus only; probably *R. appendiculatus* misread).
