@@ -1474,8 +1474,8 @@ nairovirus, B. parabrevis -> Brevibacillus parabrevis, H. spp. -> Hyalomma). `ok
 - "/", "?", "-", "na", "unsure" = cannot tell: the row stays open instead of being read as a name.
 - a typed answer that is a disease, a sign or a place is refused with a note asking for the pathogen or the facet
   (ECF, HFRS, NSD, ITBB, Heartworm, "South Africa" for Rsa, "Christia vespertilionis" for (E.) vespertilionis).
-  With these rules 579 of the 641 rows are decided and 62 stay open (31 unsure, 20 blank, 11 flagged).
-- the decided rows become `data/lexicon/abbreviations_reviewed.csv` (349 entries), reapplied by
+  With these rules 584 of the 641 rows are decided and 57 stay open (31 unsure, 15 blank, 11 flagged).
+- the decided rows become `data/lexicon/abbreviations_reviewed.csv` (354 entries), reapplied by
   `abbreviations.apply_lexicon` so the same abbreviation is never asked twice, here or in another project.
 
 Root cause: 536 of 641 rows were abbreviations and strain codes no authority can know. New module

@@ -65,6 +65,8 @@ CLEDm,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the
 CLEOmar,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the ok column
 CLS-Ht,Coxiella-like symbiont of Haemaphysalis tibetensis,pathogens,species,none,LLM suggestion validated by you
 CLTV3,Cheeloo tick virus 3,pathogens,species,none,name typed by you in the ok column
+CPTV1,Chāngpíng tick virus 1,pathogens,species,none,name typed by you in the ok column
+CPTV2,Chāngpíng tick virus 2,pathogens,species,none,name typed by you in the ok column
 CRESSV5,circular Rep-encoding single-stranded (CRESS) DNA viruses,pathogens,species,none,name typed by you in the ok column
 CRESSV6,circular Rep-encoding single-stranded (CRESS) DNA viruses,pathogens,species,none,name typed by you in the ok column
 Ca. endoecteinascidia,Candidatus Endoecteinascidia,pathogens,species,none,LLM suggestion validated by you
@@ -145,6 +147,7 @@ IhIV-2,Ixodes holocyclus iflavirus,pathogens,species,none,name typed by you in t
 IricIV-1,Iflavirus IricIV-1,pathogens,species,none,name typed by you in the ok column
 IvespIV,Ixodes vespertilionis iflavirus,pathogens,species,none,name typed by you in the ok column
 JANV,Ji'an nairovirus,pathogens,species,none,name typed by you in the ok column
+JCTV,Jiànchuān tick virus,pathogens,species,none,name typed by you in the ok column
 JL-02,Rickettsia sp.,pathogens,genus,none,name typed by you in the ok column
 JL-DH01,Lymphocytic choriomeningitis virus,pathogens,species,none,LLM suggestion validated by you
 JL-DH02,Lymphocytic choriomeningitis virus,pathogens,species,none,LLM suggestion validated by you
@@ -263,6 +266,7 @@ TrV,Tobacco rattle virus,pathogens,species,ncbi_online,
 Tribeč virus (TRBV),Tribeč virus,pathogens,species,none,LLM suggestion validated by you
 V5virus,Vequintavirus,pathogens,species,ncbi_online,
 VSV,vesicular stomatitis virus,pathogens,species,none,name typed by you in the ok column
+VSV-CCHF_G,Crimean–Congo haemorrhagic fever virus,pathogens,species,none,name typed by you in the ok column
 VV-FL,Vaccinia virus,pathogens,species,none,name typed by you in the ok column
 Venturia pirina,Venturia pyrina,pathogens,species,ncbi_online,
 Verrucomicrobia,Verrucomicrobiota,pathogens,species,ncbi_online,

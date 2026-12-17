@@ -2197,7 +2197,8 @@ _UNSURE = {"/", "?", "??", "-", "--", "na", "n/a", "unsure", "unknown", "to chec
 _NOT_ORGANISM = re.compile(r"(?i)^(east coast fever|hemorrhagic fever|haemorrhagic fever|tick-borne encephalitis|"
                            r"nairobi sheep disease|hfrs\b|causative agent|.*\bdisease$|.*\bsyndrome$|.*\bfever$|"
                            r".*\bborrelioses$|.*\bencephalitis$|heartworm)")
-_LOOKS_LIKE_NAME = re.compile(r"^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 .,'()\-/]{2,}$")
+# any letter (Chāngpíng, Jiànchuān), digits, and the punctuation that occurs in virus and strain names
+_LOOKS_LIKE_NAME = re.compile(r"^[^\W\d_][\w \.,'()\-/\u2010-\u2015]{2,}$", re.UNICODE)
 
 
 def typed_name(ok: str) -> str:
