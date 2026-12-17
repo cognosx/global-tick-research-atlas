@@ -457,8 +457,14 @@ class Resolver:
                 note = note or "subspecies rolled up to species"
             elif e.get("rank") == "subgenus" and e.get("genus"):
                 e["display"], e["level"] = e["genus"], "genus"
-        return {"facet": facet, "as_written": written, "start": start, "name": name or e.get("display", e.get("accepted", "")),
-                "accepted_name": G.S(e.get("accepted_name", "")),
+        shown = name or e.get("display", e.get("accepted", ""))
+        # the authority's own name, when the atlas shows another one: NCBI's scientific name for a virus shown by its
+        # familiar name (Hepatitis C virus / Hepacivirus hominis, CCHFV / Orthonairovirus haemorrhagiae), or the name
+        # a reviewer's curated entry carries. Every variant in the papers already maps to one taxid.
+        acc = G.S(e.get("accepted_name", "")) or (G.S(e.get("accepted")) if G.S(e.get("accepted")).lower()
+                                                  != G.S(shown).lower() else "")
+        return {"facet": facet, "as_written": written, "start": start, "name": shown,
+                "accepted_name": acc,
                 "taxid": int(e["taxid"]) if e.get("taxid") is not None and pd.notna(e.get("taxid")) else None, "rank": e.get("rank", ""),
                 "level": level or e.get("level", ""), "method": method, "candidates": cands,
                 "genus": e.get("genus", ""), "host_group": e.get("host_group", "") if facet == "hosts" else "",

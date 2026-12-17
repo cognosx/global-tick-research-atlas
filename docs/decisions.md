@@ -1513,3 +1513,16 @@ viruses (the ICTV binomials: Dhori virus / *Thogotovirus dhoriense*, Hantaan vir
 CCHFV / *Orthonairovirus haemorrhagiae*) and 6 ticks (*Boophilus calcaratus* / *Rhipicephalus annulatus*,
 *Ornithodoros puertoricensis* / *Alectorobius puertoricensis*). A name accepted straight from an authority (ok = y on
 an NCBI or GBIF match) needs no second name: there the name already is the accepted one.
+
+## 2026-12-17 (au) · Many names, one organism: the same rule covers synonyms, acronyms and common names
+
+Asked whether `accepted_name` also covers a virus the literature writes several ways (hepatitis C, hepatitis C virus,
+HCV, *Hepacivirus hominis*). It does, because the two mechanisms work together:
+- the lexicon already loads every NCBI name class (scientific name, synonym, equivalent name, common name, acronym)
+  against the same taxid, and `display` keeps the familiar "... virus" form for virus species, so all four spellings
+  of hepatitis C resolve to one taxid and one shown name;
+- `_mention` now also fills `accepted_name` from the lexicon's `accepted` column when the shown name differs, not
+  only for curated entries. So every organism in the atlas carries the name the papers use and the authority's name,
+  whether it came from NCBI, GBIF, the reviewed lexicon or a reviewer.
+The grouping key for counts stays the taxid, never the string: names without a taxid (strain codes, unresolved
+abbreviations) cannot be merged and are reported as written.

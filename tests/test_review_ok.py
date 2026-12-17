@@ -131,3 +131,19 @@ def test_accepted_name_is_kept_beside_the_literature_name(tmp_path):
     r = TX.Resolver(lex, additions=[str(add)])
     hits = [m for m in r.resolve_name("DHOV") if m.get("name")]
     assert hits and hits[0]["accepted_name"] == "Thogotovirus dhoriense"
+
+
+def test_many_names_one_organism():
+    """Every way the papers write a virus maps to one taxid and one shown name, with the authority's name beside it."""
+    from gtra import taxa_lexicon as TX
+    rows = [("hepatitis c virus", "Hepatitis C virus", "scientific name"), ("hcv", "HCV", "acronym"),
+            ("hepacivirus hominis", "Hepacivirus hominis", "synonym"), ("hepatitis c", "hepatitis C", "common name")]
+    lex = pd.DataFrame([{"key": k, "name": n, "taxid": 11103, "facet": "pathogens", "cls": c, "rank": "species",
+                         "level": "species", "accepted": "Hepacivirus hominis", "display": "Hepatitis C virus",
+                         "genus": "Hepacivirus", "host_group": ""} for k, n, c in rows])
+    r = TX.Resolver(lex)
+    for written in ("HCV", "hepatitis C virus", "Hepacivirus hominis", "hepatitis C"):
+        hits = [m for m in r.resolve_name(written) if m.get("name")]
+        assert hits, written
+        assert hits[0]["name"] == "Hepatitis C virus" and hits[0]["taxid"] == 11103
+        assert hits[0]["accepted_name"] == "Hepacivirus hominis"
