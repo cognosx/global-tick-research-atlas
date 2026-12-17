@@ -57,7 +57,8 @@ import gtra.entities as E, gtra.taxa_lexicon as TX, gtra.lookups as L, gtra.llm_
 import gtra.rescreen as R, gtra.dataset as D
 import gtra.fulltext_extract as F, gtra.fulltext_facts as X, gtra.regression as RG, gtra.fulltext_occurrence as O
 import gtra.fulltext_claims as C, gtra.network as N, gtra.fulltext_gaps as GPS, gtra.fulltext_clinical as CL
-for mod in (G, L, E, TX, LL, R, D, F, X, RG, O, C, N, GPS, CL): importlib.reload(mod)
+import gtra.abbreviations as AB
+for mod in (G, L, E, TX, LL, R, D, F, X, RG, O, C, N, GPS, CL, AB): importlib.reload(mod)
 pd.set_option('display.max_columns', None); pd.set_option('display.width', 200); pd.set_option('display.max_colwidth', 90)
 
 # %%
@@ -270,6 +271,15 @@ unres, src = E.names_from_records(records_, RS)
 ncbi = L.ncbi_names(unres["cleaned"], api_key=KEYS.get("NCBI_API_KEY"))
 gbif = L.gbif_names(unres["cleaned"])                 # 2nd authority (GBIF Backbone, free) for names NCBI lacks
 queue = E.curation_queue(unres, ncbi, gbif)
+# 3rd authority, free and often the right one: the paper's own definition ("Awat tick nairovirus (ATNV)") and the
+# genus spelled out elsewhere ("B. burgdorferi" -> "Borrelia burgdorferi"), plus what an earlier review already decided
+queue = AB.add_papers(queue, src)
+LEXF = PRE / "lexicon" / "abbreviations_reviewed.csv"
+if LEXF.exists():
+    queue = AB.apply_lexicon(queue, pd.read_csv(LEXF, dtype=str).fillna(""))
+queue = AB.expansions(queue, TEXTS)
+print("names settled from the papers' own definitions:", int(queue.source.eq("paper_definition").sum()),
+      "| from an earlier review:", int(queue.source.eq("reviewed_lexicon").sum()))
 ctx = E.name_contexts(unres, src, RS)                # LLM suggestion per open name (title as context), as notebook 07;
 todo = ctx.merge(queue[queue["decision"] == ""][["facet", "found_as"]], on=["facet", "found_as"])   # accepted only
 if len(todo):                                        # if the lexicon or NCBI confirms it
@@ -278,12 +288,19 @@ if len(todo):                                        # if the lexicon or NCBI co
     queue = E.add_llm_suggestions(queue, ctx, llmn, resolver, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")),
                                     gbif_fn=L.gbif_names)
 QUEUE = OUT / "names_to_review_fulltext.xlsx"
-queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y validates the proposal (NCBI / GBIF / LLM)
+queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y validates the proposal, ok = a name uses it
+queue = E.verify_edits(queue, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")), L.gbif_names)
+queue = E.save_review_queue(queue, QUEUE)   # writes back the taxid / note for the names you typed
+AB.lexicon(queue).to_csv(LEXF, index=False)          # reusable: the same abbreviation is never asked twice
 E.apply_curation(pd.read_excel(QUEUE).fillna(""), ADD_LOCAL)
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)
 print(f"{n:,} records | names not known to any list: {len(unres):,} | accepted automatically: {int((queue['auto_accept'] & queue['source'].eq('ncbi_online')).sum()):,} by NCBI, {int((queue['auto_accept'] & queue['source'].eq('gbif')).sum()):,} by GBIF, {int(queue.get('verified_by', pd.Series(dtype=str)).eq('gbif').sum()):,} LLM corrections confirmed by GBIF | "
       f"left for you in {QUEUE.name}: {int((queue['decision'] == '').sum()):,} (edit, then rerun this cell and 9)")
+print(f"names you typed in the ok column: {int(queue.note.fillna('').str.contains('typed by you').sum()):,} "
+      f"| with a taxid from NCBI / GBIF: {int(queue.get('edit_taxid', pd.Series(dtype=str)).fillna('').ne('').sum()):,} "
+      f"| rows needing another look (disease name, wrong facet, authority disagrees): "
+      f"{int(queue.note.fillna('').str.contains('disease or a sign|does not start with a tick genus|calls it').sum()):,}")
 
 # %%
 # 9 · Dataset layers (same builder as notebook 07). Public = no text from the papers.

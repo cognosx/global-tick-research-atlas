@@ -1,0 +1,350 @@
+term,name,facet,level,source,note
+Insectivora,Eulipotyphla,hosts,species,ncbi_online,
+A. acuminata,Acacia acuminata,other_organisms,species,none,name typed by you in the ok column
+Ambrosia elatior,Ambrosia artemisiifolia var. elatior,other_organisms,species,ncbi_online,
+Basil,Ocimum basilicum,other_organisms,species,ncbi_online,
+Brazilian peppertree,Schinus terebinthifolia,other_organisms,species,ncbi_online,
+Chenopodium ambrosioides,Dysphania ambrosioides,other_organisms,species,ncbi_online,
+Dendranthema grandiflora,Chrysanthemum x morifolium,other_organisms,species,ncbi_online,
+Hydnocarpus anthelmintica,Hydnocarpus castaneus,other_organisms,species,ncbi_online,
+Mosonia angolensis,Monsonia angustifolia,other_organisms,species,none,name typed by you in the ok column
+P. luridum,Pelargonium luridum,other_organisms,species,none,name typed by you in the ok column
+P. macedoi,Piper macedoi,other_organisms,species,none,name typed by you in the ok column
+P. racemosa,Pedicularis racemosa,other_organisms,species,none,name typed by you in the ok column
+Phyto lacca berry,Phytolacca berries,other_organisms,species,none,name typed by you in the ok column
+R. longifolia,Rinzia longifolia,other_organisms,species,none,name typed by you in the ok column
+Schinus terebinthifolius,Schinus terebinthifolia,other_organisms,species,gbif_fuzzy,
+Senna italic subsp arachoides,Senna italica arachoides,other_organisms,species,gbif_fuzzy,
+Senna italica subsp arachoides,Senna italica subsp. arachoides,other_organisms,species,none,LLM suggestion validated by you
+Silene macroserene,Silene macrosolen,other_organisms,species,gbif_fuzzy,
+Solanecio manii (Hook. f.) C. Jeffrey,Solanecio mannii,other_organisms,species,gbif_fuzzy,
+Treema micrantha,Trema micrantha,other_organisms,species,none,LLM suggestion validated by you
+Trema micranta,Trema micranthum,other_organisms,species,gbif_fuzzy,
+AAvV-17,Avian avulavirus 17,pathogens,species,none,LLM suggestion validated by you
+AHFV,Alkhumra hemorrhagic fever virus,pathogens,species,ncbi_online,
+ATNV,Awat tick nairovirus,pathogens,species,none,name typed by you in the ok column
+ATPV,Alxa tick phlebovirus,pathogens,species,none,name typed by you in the ok column
+ATRV,Alxa tick rhabdovirus,pathogens,species,none,name typed by you in the ok column
+Acidiphilum,Acidiphilium,pathogens,species,ncbi_online,
+Aestuariisphingobium,Chakrabartia,pathogens,species,ncbi_online,
+Alishewanella estuari,Alishewanella estuarii,pathogens,species,none,LLM suggestion validated by you
+Alkhurma haemorrhagic fever virus,Alkhurma hemorrhagic fever virus,pathogens,species,none,LLM suggestion validated by you
+Alkhurma hemorrhagic virus,Alkhurma hemorrhagic fever virus,pathogens,species,none,LLM suggestion validated by you
+Alkhurma virus (AHF),Alkhurma hemorrhagic fever virus,pathogens,species,none,LLM suggestion validated by you
+Alkhurma virus (INKV),Alkhurma hemorrhagic fever virus,pathogens,species,none,LLM suggestion validated by you
+Alma-Arasan virus (AAV),Alma-Arasan virus,pathogens,species,none,LLM suggestion validated by you
+Armatimonadetes,Armatimonadota,pathogens,species,ncbi_online,
+Atri-uru,Alpha-Proteobacterium,pathogens,genus,none,name typed by you in the ok column
+Avian avulavirus 2,avian paramyxovirus 2,pathogens,species,ncbi_online,
+B. parabrevis,Brevibacillus parabrevis,pathogens,species,none,name typed by you in the ok column
+B. theileri-like agent,Borrelia theileri-like agent,pathogens,species,none,name typed by you in the ok column
+BARKOV,Barko virus,pathogens,species,none,LLM suggestion validated by you
+BARREV,Barre virus,pathogens,species,none,LLM suggestion validated by you
+BDPTV,brown dog tick phlebovirus,pathogens,species,none,name typed by you in the ok column
+BDTPV1,brown dog tick phlebovirus 1,pathogens,species,none,name typed by you in the ok column
+BDTPV2,brown dog tick phlebovirus 2,pathogens,species,none,name typed by you in the ok column
+BEV-a,Berkeley Entomophthovirus,pathogens,species,none,name typed by you in the ok column
+BEV-b,Berkeley Entomophthovirus,pathogens,species,none,name typed by you in the ok column
+BLTV1,Bole tick virus 1,pathogens,species,none,name typed by you in the ok column
+BLTV4,Bole tick virus 4,pathogens,species,none,name typed by you in the ok column
+BSFTV,Baishan Forest Tick Virus,pathogens,species,none,name typed by you in the ok column
+BTPV1,blacklegged tick phlebovirus-1,pathogens,species,none,name typed by you in the ok column
+BTV1,Bole tick virus 1,pathogens,species,none,name typed by you in the ok column
+BTV2,Bole tick virus 2,pathogens,species,none,name typed by you in the ok column
+BTV3,Bole tick virus 3,pathogens,species,none,name typed by you in the ok column
+Babahoyo virus,Babahoya virus,pathogens,species,ncbi_online,
+BanToV,Bangali torovirus,pathogens,species,none,name typed by you in the ok column
+Beijerinckia fluminensis,Agrobacterium radiobacter,pathogens,species,ncbi_online,
+Bushbaby hepaci-like virus (BbHV),Bushbaby hepaci-like virus,pathogens,species,none,LLM suggestion validated by you
+C. chauvoei,Clostridium chauvoei,pathogens,species,none,name typed by you in the ok column
+CAV,Chara australis virus,pathogens,species,ncbi_online,
+CDV,canine distemper virus,pathogens,species,ncbi_online,
+CHOAV,Chaoyang virus,pathogens,species,none,name typed by you in the ok column
+CJLV,Cheeloo Jingmen-like virus,pathogens,species,none,name typed by you in the ok column
+CLEDm,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the ok column
+CLEOmar,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the ok column
+CLS-Ht,Coxiella-like symbiont of Haemaphysalis tibetensis,pathogens,species,none,LLM suggestion validated by you
+CLTV3,Cheeloo tick virus 3,pathogens,species,none,name typed by you in the ok column
+CRESSV5,circular Rep-encoding single-stranded (CRESS) DNA viruses,pathogens,species,none,name typed by you in the ok column
+CRESSV6,circular Rep-encoding single-stranded (CRESS) DNA viruses,pathogens,species,none,name typed by you in the ok column
+Ca. endoecteinascidia,Candidatus Endoecteinascidia,pathogens,species,none,LLM suggestion validated by you
+Ca. thiophysa,Candidatus Thiophysa,pathogens,species,none,LLM suggestion validated by you
+Candidatus Cryptoplasma,Candidatus Cryptoplasma sp.,pathogens,genus,none,LLM suggestion validated by you
+Candidatus Endoecteinascidia fumentensis,Candidatus Endoecteinascidia frumentensis,pathogens,species,none,LLM suggestion validated by you
+Chloroflexi,Chloroflexota,pathogens,species,ncbi_online,
+Clavichlamydiaceae,Candidatus Clavichlamydiaceae,pathogens,species,ncbi_online,
+Cox-asia,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the ok column
+Cox-hein,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the ok column
+Cox-hys,Coxiella-like endosymbiont,pathogens,species,none,name typed by you in the ok column
+Coxiella-like “Symbiont A”,Coxiella-like symbiont A,pathogens,species,none,LLM suggestion validated by you
+DBSTV,Dabieshan tick virus,pathogens,species,none,name typed by you in the ok column
+DBSTV Hb-2019,Dabieshan tick virus,pathogens,species,none,name typed by you in the ok column
+DHORIV,Dhori virus,pathogens,species,none,LLM suggestion validated by you
+DHOV,Dhori virus,pathogens,species,none,LLM suggestion validated by you
+DQTV1,Daqing totiv tick virus 1,pathogens,species,none,name typed by you in the ok column
+DRUV,Dermacentor reticulatus uukuvirus,pathogens,species,none,name typed by you in the ok column
+DUGBEV,Dugbe virus,pathogens,species,none,LLM suggestion validated by you
+DUGV,Dugbe virus,pathogens,species,none,LLM suggestion validated by you
+DUGV-like virus,Dugbe virus-like virus,pathogens,species,none,LLM suggestion validated by you
+Dali chuvi virus,Dali chuvirus,pathogens,species,none,LLM suggestion validated by you
+Dhori,Dhori virus,pathogens,species,none,LLM suggestion validated by you
+Dhori (DHOV) virus,Dhori virus,pathogens,species,none,LLM suggestion validated by you
+Djoss,Djoss virus,pathogens,species,none,LLM suggestion validated by you
+DrEV,Entomophthovirus group,pathogens,species,none,name typed by you in the ok column
+Dugbe,Dugbe virus,pathogens,species,none,LLM suggestion validated by you
+EBV,human gammaherpesvirus 4,pathogens,species,ncbi_online,
+EHt224,Ehrlichia sp. strain EHt224,pathogens,species,none,name typed by you in the ok column
+ERm58,Ehrlichia sp. ERm58,pathogens,species,none,name typed by you in the ok column
+Emmonsia crescens,[Emmonsia] crescens,pathogens,species,ncbi_online,
+Epstein-Barr virus,human gammaherpesvirus 4,pathogens,species,ncbi_online,
+Epstein–Barr virus,human gammaherpesvirus 4,pathogens,species,ncbi_online,
+FLUCV,Influenza C virus,pathogens,species,ncbi_online,
+FTAV,Fuyun tick-associated virus,pathogens,species,none,name typed by you in the ok column
+FTBV,Fuhai tick bunyavirus,pathogens,species,none,name typed by you in the ok column
+FTRV,Fuyun tick rhabdovirus,pathogens,species,none,name typed by you in the ok column
+FTV1,Fuyun tick virus 1,pathogens,species,none,name typed by you in the ok column
+FTV2,Fuyun tick virus 2,pathogens,species,none,name typed by you in the ok column
+Ftm,Francisella tularensis subsp. mediasiatica,pathogens,species,none,name typed by you in the ok column
+GCA-900066575,Lachnospiraceae,pathogens,genus,none,name typed by you in the ok column
+GIMOV,Gimo virus,pathogens,species,none,LLM suggestion validated by you
+GJLV,Guangdong jingmen-like virus,pathogens,species,none,name typed by you in the ok column
+GRTV1,Guyuan Rhabd tick virus 1,pathogens,species,none,name typed by you in the ok column
+GTPV,goatpox virus,pathogens,species,none,name typed by you in the ok column
+GUBV,Gubbo nairovirus,pathogens,species,none,name typed by you in the ok column
+GXTV,Guangxi tick virus,pathogens,species,none,name typed by you in the ok column
+Gastranaerophilales,Candidatus Gastranaerophilales,pathogens,species,ncbi_online,
+Gecko hepaci-like virus (GHV),Gecko hepaci-like virus,pathogens,species,none,LLM suggestion validated by you
+Gregarine,Gregarine sp.,pathogens,genus,none,name typed by you in the ok column
+Guapiaçu virus,Guapiacu virus,pathogens,species,ncbi_online,
+HANTV,Hantaan virus,pathogens,species,none,LLM suggestion validated by you
+HBMV2,Hebei mivirus 2,pathogens,species,none,name typed by you in the ok column
+HCAV,Harg calici-like virus,pathogens,species,none,name typed by you in the ok column
+HCV,Orthohepacivirus hominis,pathogens,species,ncbi_online,
+HNTV,Henan tick virus,pathogens,species,none,name typed by you in the ok column
+HPTV1 Hb-2019,Huangpi tick virus 1,pathogens,species,none,name typed by you in the ok column
+HRTV1,Huangpi tick virus 1,pathogens,species,none,name typed by you in the ok column
+HTLV,Human T-lymphotropic virus,pathogens,species,none,LLM suggestion validated by you
+HTNV,Hantaan virus,pathogens,species,none,LLM suggestion validated by you
+HTV,Haseki Tick Virus,pathogens,species,none,name typed by you in the ok column
+HVV,Hefer Valley virus,pathogens,species,none,name typed by you in the ok column
+HY TME,hyper (HY) strain of transmissible mink encephalopathy (TME),pathogens,species,none,name typed by you in the ok column
+Hantaan virus,Orthohantavirus hantanense,pathogens,species,ncbi_online,
+Hantaan virus (HTNV),Orthohantavirus hantanense,pathogens,species,none,name typed by you in the ok column
+Helococcus,Helcococcus,pathogens,species,ncbi_online,
+Heverlee,Heverlee virus,pathogens,species,none,LLM suggestion validated by you
+HydromIV,Hyalomma dromedarii iflavirus,pathogens,species,none,name typed by you in the ok column
+IARV,IRE/CTVM19-associated rhabdovirus,pathogens,species,none,name typed by you in the ok column
+IFTINV,Iftin virus,pathogens,species,none,LLM suggestion validated by you
+IFTV,Iftin virus,pathogens,species,none,LLM suggestion validated by you
+IMCC26256,Actinobacteria group,pathogens,species,none,name typed by you in the ok column
+IRE/CTVM19-Rhabdovirus,IRE/CTVM19 rhabdovirus,pathogens,species,none,LLM suggestion validated by you
+ISAV1,Ixodes scapularis associated virus 1,pathogens,species,none,name typed by you in the ok column
+IfronIV,Ixodes frontalis,pathogens,species,none,name typed by you in the ok column
+IhIV,Ixodes holocyclus iflavirus,pathogens,species,none,name typed by you in the ok column
+IhIV-2,Ixodes holocyclus iflavirus,pathogens,species,none,name typed by you in the ok column
+IricIV-1,Iflavirus IricIV-1,pathogens,species,none,name typed by you in the ok column
+IvespIV,Ixodes vespertilionis iflavirus,pathogens,species,none,name typed by you in the ok column
+JANV,Ji'an nairovirus,pathogens,species,none,name typed by you in the ok column
+JL-02,Rickettsia sp.,pathogens,genus,none,name typed by you in the ok column
+JL-DH01,Lymphocytic choriomeningitis virus,pathogens,species,none,LLM suggestion validated by you
+JL-DH02,Lymphocytic choriomeningitis virus,pathogens,species,none,LLM suggestion validated by you
+K. pneumoniae,Klebsiella Pneumonia,pathogens,species,none,name typed by you in the ok column
+KYMV,Kuriyama virus,pathogens,species,none,name typed by you in the ok column
+Koala hepaci-like virus (KHV),Koala hepaci-like virus,pathogens,species,none,LLM suggestion validated by you
+L. grayi,Listeria grayi,pathogens,species,none,name typed by you in the ok column
+LASV,Lassa virus,pathogens,species,none,LLM suggestion validated by you
+LCMV,Mammarenavirus choriomeningitidis,pathogens,species,ncbi_online,
+LESNOEV,Lesnoe virus,pathogens,species,none,LLM suggestion validated by you
+LEUVENV,Leuven virus,pathogens,species,none,LLM suggestion validated by you
+LHTV Hb-2019,Lihan tick virus,pathogens,species,none,name typed by you in the ok column
+LIHANV,Lihan virus,pathogens,species,none,LLM suggestion validated by you
+LLOV,Lloviu virus,pathogens,species,none,LLM suggestion validated by you
+LLOVIUV,Lloviu virus,pathogens,species,none,LLM suggestion validated by you
+LMTV,Liman tick virus,pathogens,species,none,name typed by you in the ok column
+LSK-ZM-102022,phleboviruses,pathogens,genus,none,name typed by you in the ok column
+LTV,Lihan tick virus,pathogens,species,none,name typed by you in the ok column
+LUJOV,Lujo virus,pathogens,species,none,LLM suggestion validated by you
+Laguna Negra virus,Orthohantavirus negraense,pathogens,species,ncbi_online,
+Lassa viruses,Lassa virus,pathogens,species,none,LLM suggestion validated by you
+Levivirus,Emesvirus,pathogens,species,ncbi_online,
+Lymphatic choriomeningitis virus,Lymphocytic choriomeningitis virus,pathogens,species,none,LLM suggestion validated by you
+Lymphocystis disease virus,Lymphocystis disease virus 1,pathogens,species,ncbi_online,
+Lymphocytic choriomeningitis virus,Mammarenavirus choriomeningitidis,pathogens,species,ncbi_online,
+MACIRAV,Macira virus,pathogens,species,none,LLM suggestion validated by you
+MATV,Matucare virus,pathogens,species,ncbi_online,
+MDJV-like/Alsace,Mudanjiang virus-like (Alsace),pathogens,species,none,LLM suggestion validated by you
+MDJV-like/Iasi,Mudanjiang virus-like (Iasi),pathogens,species,none,LLM suggestion validated by you
+MGTV,Mogiana tick virus,pathogens,species,none,LLM suggestion validated by you
+MHV-4556,Murine gammaherpesvirus 4556,pathogens,species,none,LLM suggestion validated by you
+MHV-68,Murine gammaherpesvirus 68,pathogens,species,ncbi_online,name typed by you in the ok column
+MHV68,Murine gammaherpesvirus 68,pathogens,species,none,LLM suggestion validated by you
+MI-8,Borrelia burgdorferi sensu lato,pathogens,species,none,name typed by you in the ok column
+MIDWV,Midway virus,pathogens,species,none,LLM suggestion validated by you
+MIV,Mivirus,pathogens,genus,none,name typed by you in the ok column
+MPFV,Mpulungu virus,pathogens,species,none,LLM suggestion validated by you
+Magnaporthe oryzae,Pyricularia oryzae,pathogens,species,ncbi_online,
+Magpie-lark hepaci-like virus (MaHV),Magpie-lark hepaci-like virus,pathogens,species,none,LLM suggestion validated by you
+Marburg,Marburg virus,pathogens,species,none,LLM suggestion validated by you
+Marmoset pegi-like virus (MHV),Marmoset pegi-like virus,pathogens,species,none,LLM suggestion validated by you
+MdEV-117,Entomophthovirus,pathogens,genus,none,name typed by you in the ok column
+MdEV-118a,Entomophthovirus,pathogens,genus,none,name typed by you in the ok column
+MdEV-118b,Entomophthovirus,pathogens,genus,none,name typed by you in the ok column
+Metachlamydia,Candidatus Metachlamydia,pathogens,species,ncbi_online,
+Mic.luteus lylae,Micrococcus luteus,pathogens,species,none,name typed by you in the ok column
+Montezuma,Thespesia,pathogens,species,gbif,
+Mudanjiang virus (MDJV),Mudanjiang virus,pathogens,species,none,LLM suggestion validated by you
+Murid gammaherpesvirus 68 (MHV-68),Murine gammaherpesvirus 68,pathogens,species,none,LLM suggestion validated by you
+NIEV,Nounané virus,pathogens,species,none,LLM suggestion validated by you
+NOMV,Nuomin virus,pathogens,species,none,name typed by you in the ok column
+NORAV,Nora virus,pathogens,species,none,LLM suggestion validated by you
+NTRV,Nayun tick rhabdovirus,pathogens,species,none,name typed by you in the ok column
+NTTV,Nayun tick torquevirus,pathogens,species,none,name typed by you in the ok column
+NWV,New World arenaviruses,pathogens,species,none,name typed by you in the ok column
+NXLV,Ningxia luteovirus,pathogens,species,none,name typed by you in the ok column
+NYMV,Nyamanini virus,pathogens,species,none,LLM suggestion validated by you
+Nectria haematococca,Fusarium haematococcum,pathogens,species,ncbi_online,
+Nipah virus (NiV),Nipah virus,pathogens,species,none,LLM suggestion validated by you
+NoV,Nora virus,pathogens,species,none,LLM suggestion validated by you
+Norway luteo-virus 4,Norway luteovirus 4,pathogens,species,none,LLM suggestion validated by you
+Nounané virus,Nounane virus,pathogens,species,ncbi_online,
+OKTV,Okhotsk tick virus,pathogens,species,none,LLM suggestion validated by you
+ORNASV,Ornas virus,pathogens,species,none,LLM suggestion validated by you
+O’nyong-nyong virus,Onyong-nyong virus,pathogens,species,ncbi_online,
+PLJV,Pteropus lylei jingmenvirus,pathogens,species,none,name typed by you in the ok column
+POXV,Pox virus,pathogens,species,none,name typed by you in the ok column
+PVL1,Phlebovirus-like 1,pathogens,species,none,name typed by you in the ok column
+PVL2,Phlebovirus-like 2,pathogens,species,none,name typed by you in the ok column
+PVL3,Phlebovirus-like 3,pathogens,species,none,name typed by you in the ok column
+Pelican hepaci-like virus (PeHV),Pelican hepaci-like virus,pathogens,species,none,LLM suggestion validated by you
+Pichia methanolica,Ogataea methanolica,pathogens,species,ncbi_online,
+Plasmopara viticola lesion associated narnavirus,Plasmopara viticola lesion-associated narnavirus,pathogens,species,none,LLM suggestion validated by you
+Puumala (PUUV),Puumala virus,pathogens,species,none,LLM suggestion validated by you
+Puumala virus and related,Puumala virus,pathogens,species,none,LLM suggestion validated by you
+QRFV,Quaranfil virus,pathogens,species,none,LLM suggestion validated by you
+QTRV,Qinghe tick reovirus,pathogens,species,none,name typed by you in the ok column
+Quaranfil virus,Quaranjavirus quaranfilense,pathogens,species,ncbi_online,
+REIS,Rickettsia buchneri,pathogens,species,none,name typed by you in the ok column
+RLS-Ht,Rickettsia-like symbiont of Haemaphysalis tibetensis,pathogens,species,none,LLM suggestion validated by you
+RMV,ribgrass mosaic virus,pathogens,species,none,name typed by you in the ok column
+Rhipicephalus-associated rhabdo-like virus,Rhipicephalus associated rhabdo-like virus,pathogens,species,ncbi_online,
+Ruminobacter amylophilum,Ruminobacter amylophilus,pathogens,species,ncbi_online,
+Ruminobacter succinogenes,Fibrobacter succinogenes,pathogens,species,ncbi_online,
+S. qui,Streptococcus equi,pathogens,species,none,name typed by you in the ok column
+SARS-CoV-2,Severe acute respiratory syndrome coronavirus 2,pathogens,species,ncbi_online,
+SAYAV,Sanya virus,pathogens,species,none,LLM suggestion validated by you
+SEOV,Seoul virus,pathogens,species,none,LLM suggestion validated by you
+SGPV,Sheep and goat pox virus,pathogens,species,none,LLM suggestion validated by you
+SMCA,suckling mouse cataract agent,pathogens,species,none,name typed by you in the ok column
+SSHSDV-1,Sclerotinia sclerotiorum hypovirulence-associated DNA virus 1,pathogens,species,none,LLM suggestion validated by you
+STaCV-1,Sichuan tick-associated circovirus 1,pathogens,species,none,name typed by you in the ok column
+STaCV-2,Sichuan tick-associated circovirus 2,pathogens,species,none,name typed by you in the ok column
+STaCV-3,Sichuan tick-associated circovirus 3,pathogens,species,none,name typed by you in the ok column
+Sclerotinia sclerotiorum hypovirulence-associated DNA virus 1,Sclerotinia sclerotiorum hypovirulence associated DNA virus 1,pathogens,species,ncbi_online,
+Seoul (SEOV),Seoul virus,pathogens,species,none,LLM suggestion validated by you
+Shuttleworthia,Shuttleworthella,pathogens,species,ncbi_online,
+Sifaka hepaci-like virus (SfHV-mad),Sifaka hepaci-like virus,pathogens,species,none,LLM suggestion validated by you
+Simian pegi-like virus (SPV-saf),Simian pegi-like virus,pathogens,species,none,LLM suggestion validated by you
+Syr-Darya valley fever virus (SDVFV),Syr-Darya valley fever virus,pathogens,species,none,LLM suggestion validated by you
+T. mititessellati,Tobamovirus mititessellati,pathogens,species,none,name typed by you in the ok column
+TAKV,Takachi virus,pathogens,species,none,name typed by you in the ok column
+TBE-like virus,Powassan virus,pathogens,species,none,name typed by you in the ok column
+TCRV,Tacaribe virus,pathogens,species,none,LLM suggestion validated by you
+THRV1,Tahe rhabdovirus 1,pathogens,species,none,name typed by you in the ok column
+TJULOCV,Tjuloc virus,pathogens,species,none,LLM suggestion validated by you
+TLV4,Toti-like virus 4,pathogens,species,none,name typed by you in the ok column
+TMV,Tobacco mosaic virus,pathogens,species,ncbi_online,
+TRV1,Tobacco rattle virus RNA 1,pathogens,species,none,name typed by you in the ok column
+TSTV,Tobacco stunt virus,pathogens,species,ncbi_online,
+TTV1,Betatristromavirus TTV1,pathogens,species,ncbi_online,
+TXW-1,Candidatus Borrelia texasensis,pathogens,species,none,name typed by you in the ok column
+Tacheng,Tacheng tick virus,pathogens,species,none,name typed by you in the ok column
+TcTV1,Tacheng tick virus 1,pathogens,species,none,name typed by you in the ok column
+TrV,Tobacco rattle virus,pathogens,species,ncbi_online,
+Tribeč virus (TRBV),Tribeč virus,pathogens,species,none,LLM suggestion validated by you
+V5virus,Vequintavirus,pathogens,species,ncbi_online,
+VSV,vesicular stomatitis virus,pathogens,species,none,name typed by you in the ok column
+VV-FL,Vaccinia virus,pathogens,species,none,name typed by you in the ok column
+Venturia pirina,Venturia pyrina,pathogens,species,ncbi_online,
+Verrucomicrobia,Verrucomicrobiota,pathogens,species,ncbi_online,
+WEDELLV,Wedell virus,pathogens,species,none,LLM suggestion validated by you
+WELV,Wetland virus,pathogens,species,none,name typed by you in the ok column
+WEPMV,Wenchang ephemerovirus,pathogens,species,none,name typed by you in the ok column
+WHTV1 Hb-2019,Wuhan tick virus 1,pathogens,species,none,name typed by you in the ok column
+WLTRV,Woodland tick reovirus,pathogens,species,none,name typed by you in the ok column
+WTV1,Wuhan tick virus 1,pathogens,species,none,name typed by you in the ok column
+WTV2,Wuhan tick virus 2,pathogens,species,none,name typed by you in the ok column
+XCV,Xue-Cheng virus,pathogens,species,none,name typed by you in the ok column
+XTPV,Xinjiang tick phlebovirus,pathogens,species,none,name typed by you in the ok column
+XYHT29,novel pathogenic genotype of Coxiella burnetii,pathogens,species,none,name typed by you in the ok column
+XYHT3,non-pathogenic Coxiella-like organism,pathogens,species,none,name typed by you in the ok column
+YBRTV4,Yanbian reovi tick virus 4,pathogens,species,none,name typed by you in the ok column
+YBRV2,Yanbian rhabd tick virus 2,pathogens,species,none,name typed by you in the ok column
+YBRV3,Yanbian rhabd tick virus 3,pathogens,species,none,name typed by you in the ok column
+YBTV1,Yanbian totiv tick virus 1,pathogens,species,none,name typed by you in the ok column
+YCNV,Yichun nairovirus,pathogens,species,none,name typed by you in the ok column
+YN-BHKV2,Bovine hokovirus 2,pathogens,species,none,name typed by you in the ok column
+YN-MV2,Bole mivirus,pathogens,species,none,name typed by you in the ok column
+YN-flaviV,Jingmen tick virus,pathogens,species,none,name typed by you in the ok column
+Zaloxo,Zaloxo virus,pathogens,species,none,LLM suggestion validated by you
+adenovirus,unidentified adenovirus,pathogens,species,ncbi_online,
+adenovirus type 2,Human adenovirus 2,pathogens,species,ncbi_online,
+adenovirus-2,Human adenovirus 2,pathogens,species,ncbi_online,
+bacteriophage M13,Escherichia phage M13,pathogens,species,ncbi_online,
+candidatus Saccharimonas,Saccharimonas (SeqCode),pathogens,species,ncbi_online,
+canine adenovirus (CAV),Canine adenovirus,pathogens,species,none,LLM suggestion validated by you
+deerpox virus,Mule deerpox virus,pathogens,species,ncbi_online,
+dhori,Dhori virus,pathogens,species,none,LLM suggestion validated by you
+dugbe,Dugbe virus,pathogens,species,none,LLM suggestion validated by you
+hepatitis A virus,Hepatovirus A,pathogens,species,ncbi_online,
+hepatitis C virus,Orthohepacivirus hominis,pathogens,species,ncbi_online,
+hepatitis C virus (HCV),Orthohepacivirus hominis,pathogens,species,ncbi_online,
+lymphocytic choriomeningitis virus (LCMV),Mammarenavirus choriomeningitidis,pathogens,species,ncbi_online,
+mIxholo1,Candidatus Midichloria mitochondrii,pathogens,species,none,name typed by you in the ok column
+mIxholo2,Candidatus Midichloria mitochondrii,pathogens,species,none,name typed by you in the ok column
+marburgvirus,Orthomarburgvirus,pathogens,species,ncbi_online,
+murine gammaherpesvirus 68 (MHV-68),Murine gammaherpesvirus 68,pathogens,species,none,LLM suggestion validated by you
+pseudorabies virus,Suid alphaherpesvirus 1,pathogens,species,ncbi_online,
+strain Ap-var-1,Anaplasma phagocytophilum,pathogens,species,none,name typed by you in the ok column
+varicella zoster virus,Human alphaherpesvirus 3,pathogens,species,ncbi_online,
+virus de Newcastle,Newcastle disease virus,pathogens,species,none,LLM suggestion validated by you
+vírus de Maedi-Visna,Maedi-Visna virus,pathogens,species,none,LLM suggestion validated by you
+Абадина,Abadina,pathogens,genus,none,name typed by you in the ok column
+вирус Янггоу,Yanggou virus,pathogens,species,none,LLM suggestion validated by you
+вируса лихорадки долины Сырдарьи,Syr-Darya Valley fever virus,pathogens,species,none,LLM suggestion validated by you
+гепатит А,Hepatitis A virus,pathogens,species,none,LLM suggestion validated by you
+гепатита С,Hepatitis C virus,pathogens,species,none,LLM suggestion validated by you
+‘Candidatus Cryptoplasma californiense’,Candidatus Cryptoplasma californiense,pathogens,species,none,LLM suggestion validated by you
+“Candidatus Hamiltonella defensa”,Candidatus Hamiltonella defensa,pathogens,species,none,LLM suggestion validated by you
+A . periscus,Argas persicus,tick_taxa,species,none,name typed by you in the ok column
+A. miniatu,Argas miniatus,tick_taxa,species,none,name typed by you in the ok column
+B. calaratus,Boophilus calcaratus,tick_taxa,species,none,name typed by you in the ok column
+B. salcaratus,Boophilus calcaratus,tick_taxa,species,none,name typed by you in the ok column
+D. tamoki,Dermacentor tamokensis,tick_taxa,species,none,name typed by you in the ok column
+H .,Haemaphysalis spp.,tick_taxa,genus,none,name typed by you in the ok column
+H . japonica,Haemaphysalis japonica,tick_taxa,species,none,name typed by you in the ok column
+Ha.,Haemaphysalis,tick_taxa,genus,none,name typed by you in the ok column
+Haylamma,Hyalomma,tick_taxa,genus,none,name typed by you in the ok column
+Orltitltodoro afro puertoricensis,Ornithodoros puertoricensis,tick_taxa,species,none,name typed by you in the ok column
+R. haemaphysalis,Rhipicephalus haemaphysaloides,tick_taxa,species,none,name typed by you in the ok column
+Rh. g. compositus,Rhipicephalus compositus,tick_taxa,species,none,name typed by you in the ok column
+Rltipicephalu allguilleus,Rhipicephalus allguilleus,tick_taxa,species,none,name typed by you in the ok column
+S. frontalis,Ixodes frontalis,tick_taxa,species,none,name typed by you in the ok column
+Sharifiella theilerae,Haemaphysalis theilerae,tick_taxa,species,ncbi_online,
+Spinturnix acuminatus,Spinturnix acuminata,tick_taxa,species,gbif_fuzzy,
+Spinturnix mystacinus,Spinturnix mystacina,tick_taxa,species,gbif_fuzzy,
+atrosignatus,Dermacentor atrosignatus,tick_taxa,species,none,name typed by you in the ok column
+black-legged,Ixodes scapularis,tick_taxa,species,none,name typed by you in the ok column
+calvus,Haemaphysalis calva,tick_taxa,species,none,name typed by you in the ok column
+sanguineus,Rhipicephalus sanguineus,tick_taxa,species,none,name typed by you in the ok column
+Bohtrops sp.,Bothrops,hosts,genus,none,host group by the LLM + species confirmed: Corrects the genus spelling; sp. indicates an unspecified species.
+Micalaemys spp.,Micaelamys,hosts,genus,none,host group by the LLM + species confirmed: Corrected the genus spelling; spp. indicates multiple or unspecified species.
+Mustella spp.,Mustela,hosts,genus,none,host group by the LLM + species confirmed: Corrects the genus spelling; spp. indicates multiple species.
+Synalaxis sp.,Synallaxis,hosts,genus,none,host group by the LLM + species confirmed: Corrected the genus spelling; species is unspecified.
+Thylamis sp.,Thylamys,hosts,genus,none,host group by the LLM + species confirmed: Corrects the genus spelling; the species is unspecified.
+Andiroba (Carapa,Carapa,other_organisms,genus,none,LLM correction confirmed by NCBI
+возбудитель инфекционного клещевого боррелиоза,Borrelia burgdorferi,pathogens,species,none,"LLM correction confirmed by lexicon: The Russian phrase refers to the agent of tick-borne borreliosis, a Borrelia complex."
+возбудителя клещевого энцефалита,Tick-borne encephalitis virus,pathogens,species,none,LLM correction confirmed by lexicon: The Russian phrase identifies the agent of tick-borne encephalitis.
+клещевого вирусного энцефалита,Tick-borne encephalitis virus,pathogens,species,none,"LLM correction confirmed by lexicon: The Russian name refers to tick-borne encephalitis, identifying its causative virus."
+клещевой вирусный энцефалит,Tick-borne encephalitis virus,pathogens,species,none,LLM correction confirmed by lexicon: Translated the Russian virus name into its standard English name.
+I.,Ixodes,tick_taxa,genus,none,LLM correction confirmed by lexicon: Ixodes is the likely tick genus abbreviation.
+R.,Rhipicephalus,tick_taxa,genus,none,LLM correction confirmed by lexicon: Rhipicephalus is the likely tick genus abbreviation.

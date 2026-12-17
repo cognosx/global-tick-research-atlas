@@ -2192,6 +2192,29 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
 
 # --------------------------------------------------------------------------- one-click validation of the review list
 _YES = {"y", "yes", "ok", "x", "oui", "o", "1", "true", "✓"}
+_UNSURE = {"/", "?", "??", "-", "--", "na", "n/a", "unsure", "unknown", "to check", "a verifier", "à vérifier"}
+# a typed answer that is not an organism: a disease, a sign, or a place -> the row stays open, with a note
+_NOT_ORGANISM = re.compile(r"(?i)^(east coast fever|hemorrhagic fever|haemorrhagic fever|tick-borne encephalitis|"
+                           r"nairobi sheep disease|hfrs\b|causative agent|.*\bdisease$|.*\bsyndrome$|.*\bfever$|"
+                           r".*\bborrelioses$|.*\bencephalitis$|heartworm)")
+_LOOKS_LIKE_NAME = re.compile(r"^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 .,'()\-/]{2,}$")
+
+
+def typed_name(ok: str) -> str:
+    """The name someone typed in the `ok` column instead of y / n (the natural way to answer: write the right name)."""
+    t = G.S(ok).strip()
+    if not t or t.lower() in _YES or t.lower() in _NO or t.lower() in _UNSURE:
+        return ""
+    return t if _LOOKS_LIKE_NAME.match(t) and len(t) > 2 else ""
+
+
+def _level_of(name: str) -> str:
+    w = [x for x in G.S(name).replace(".", " ").split() if x]
+    if len(w) == 1:
+        return "genus"
+    if len(w) == 2 and re.fullmatch(r"(?i)sp+\.?|spp\.?", w[1]):
+        return "genus"
+    return "species"
 _NO = {"n", "no", "non", "0", "false"}
 _MOVE_KIND = {"protein_or_gene": "molecule", "life_stage": "stage", "place": "place"}
 _FACET_WORD = {"tick_taxa": "tick", "pathogens": "pathogen / microbe", "hosts": "host", "other_organisms": "other organism",
@@ -2242,6 +2265,24 @@ def ok_to_decision(queue: pd.DataFrame) -> pd.DataFrame:
         if ok in _NO:
             q.loc[i, ["decision", "note"]] = ["skip", "kept as written (ok = n)"]
             continue
+        if ok in _UNSURE:
+            q.loc[i, "note"] = G.S(r.get("note")) or "unsure: left open"
+            continue
+        name = typed_name(r.get("ok"))
+        if name:                                   # a name typed in `ok` = an edit to that name
+            if _NOT_ORGANISM.match(name):
+                q.loc[i, "note"] = (f"\"{name}\" is a disease or a sign, not an organism: type the pathogen's name, "
+                                    "or decision = ignore")
+                continue
+            fct = G.S(r.get("facet"))
+            lvl = _level_of(name)
+            if fct == "tick_taxa" and name.split()[0] not in TICK_GENERA:
+                q.loc[i, "note"] = (f"\"{name}\" does not start with a tick genus: type the tick's name, or change "
+                                    "edit_facet (pathogens / hosts / other_organisms), or decision = ignore")
+                continue
+            q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", name, fct, lvl]
+            q.loc[i, "note"] = G.S(r.get("note")) or "name typed by you in the ok column"
+            continue
         if ok not in _YES or not G.S(r.get("proposal_action")):
             continue
         act, nm, fct, lv = (G.S(r.get(c)) for c in ("proposal_action", "proposal_name", "proposal_facet", "proposal_level"))
@@ -2254,6 +2295,43 @@ def ok_to_decision(queue: pd.DataFrame) -> pd.DataFrame:
             q.loc[i, ["decision", "edit_name", "edit_facet", "note"]] = ["move", nm, fct, "LLM suggestion validated by you"]
         elif act == "ignore":
             q.loc[i, ["decision", "note"]] = ["ignore", "LLM: not a name (validated by you)"]
+    return q
+
+
+def verify_edits(queue: pd.DataFrame, ncbi_fn=None, gbif_fn=None) -> pd.DataFrame:
+    """Checks the names typed by hand (decision = edit) against NCBI and GBIF: writes `edit_taxid` and, when the
+    authority's accepted name differs, a note asking whether to use it. Nothing is changed automatically: a typed
+    name is the reviewer's, and the authority may be using another combination."""
+    q = queue.copy()
+    for c in ("edit_taxid", "edit_authority", "note"):
+        if c not in q:
+            q[c] = ""
+    m = q.decision.fillna("").eq("edit") & q.edit_name.fillna("").ne("") & q.edit_taxid.fillna("").eq("")
+    names = sorted({G.S(x) for x in q.loc[m, "edit_name"] if G.S(x)})
+    if not names:
+        return q
+    hits: dict = {}
+    if ncbi_fn is not None:
+        for r in ncbi_fn(names).fillna("").itertuples():
+            if G.S(r.taxid):
+                hits[G.S(r.query).lower()] = ("ncbi", G.S(r.taxid), G.S(r.sci_name))
+    if gbif_fn is not None:
+        left = [n for n in names if n.lower() not in hits]
+        if left:
+            for r in gbif_fn(left).fillna("").itertuples():
+                if G.S(getattr(r, "gbif_key", "")):
+                    hits[G.S(r.query).lower()] = ("gbif", "", G.S(getattr(r, "gbif_name", "")))
+    for i in q.index[m]:
+        nmx = G.S(q.at[i, "edit_name"])
+        got = hits.get(nmx.lower())
+        if not got:
+            q.at[i, "note"] = (G.S(q.at[i, "note"]) + " | not in NCBI or GBIF: kept as you typed it").strip(" |")
+            continue
+        who, tid, acc = got
+        q.loc[i, ["edit_taxid", "edit_authority"]] = [tid, who]
+        if acc and acc.lower() != nmx.lower():
+            q.at[i, "note"] = (G.S(q.at[i, "note"]) + f" | {who.upper()} calls it \"{acc}\": type that name to use it, "
+                               "or leave yours").strip(" |")
     return q
 
 
@@ -2295,8 +2373,13 @@ def save_review_queue(queue: pd.DataFrame, path) -> pd.DataFrame:
             "ok = y : do what the 'proposal' column says (an NCBI / GBIF match, or the LLM's corrected name, or "
             "moving / ignoring a word that is not an organism).",
             "ok = n : keep the name as written (not asked again).",
-            "Something else: leave ok empty and fill decision = edit with edit_name / edit_facet (tick_taxa, pathogens, "
+            "ok = the right name, written out (e.g. 'Bole tick virus 1' for BLTV1, 'Borrelia burgdorferi' for "
+            "B. burgdorferi): that name is used, and NCBI / GBIF is checked for its taxid.",
+            "ok = / or ? : you cannot tell; the row stays open and comes back next time.",
+            "You can also leave ok empty and fill decision = edit with edit_name / edit_facet (tick_taxa, pathogens, "
             "hosts, other_organisms) / edit_level (species, genus...), or decision = ignore.",
+            "A disease is not an organism: for ECF, HFRS, NSD, TBE write the pathogen (Theileria parva, "
+            "Orthohantavirus, Nairobi sheep disease virus, tick-borne encephalitis virus), not the disease.",
             "Rows already decided (automatically or by you) are at the bottom; you can change them.",
             "Then rerun the names cell and the cells after it: what you typed is kept."]}).to_excel(
             xw, sheet_name="how to fill", index=False)

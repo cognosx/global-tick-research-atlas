@@ -1460,3 +1460,28 @@ Notebook 31: 4,919 records in 24 languages, 1,999 with a Block A term, 1,460 alr
   organism roles) + a coordinates tab (records with coordinates from 30 papers, 5 per paper, map link). Registered in
   `extraction_validation.SHEETS`, so notebook 26 reports precision per tab and parser with paper-level intervals.
   The pilot sheets stay as a second, optimistic estimate.
+
+## 2026-12-17 (ar) · The names review sheet: the ok column accepts a typed name; abbreviations read from the papers
+
+The first filled sheet (641 rows) showed how a reviewer actually answers: 332 rows ok = y, 4 n, 31 "/" (cannot tell),
+15 empty — and **184 rows where the right name was written in the `ok` column** instead of y/n (ATNV -> Awat tick
+nairovirus, B. parabrevis -> Brevibacillus parabrevis, H. spp. -> Hyalomma). `ok_to_decision` read only y/n, so all
+184 would have been dropped. Now:
+- a name typed in `ok` becomes `decision = edit` with that name (level from the words: one word = genus), and
+  `verify_edits` looks it up in NCBI then GBIF, writing `edit_taxid` / `edit_authority` and, when the authority uses
+  another combination, a note ("NCBI calls it Alectorobius puertoricensis"). Nothing is overwritten: the typed name
+  is the reviewer's. Of the 184, NCBI confirms 140 (76 %; 90 viruses, 21 ticks, 21 bacteria, 8 plants).
+- "/", "?", "-", "na", "unsure" = cannot tell: the row stays open instead of being read as a name.
+- a typed answer that is a disease, a sign or a place is refused with a note asking for the pathogen or the facet
+  (ECF, HFRS, NSD, ITBB, Heartworm, "South Africa" for Rsa, "Christia vespertilionis" for (E.) vespertilionis).
+  With these rules 579 of the 641 rows are decided and 62 stay open (31 unsure, 20 blank, 11 flagged).
+- the decided rows become `data/lexicon/abbreviations_reviewed.csv` (349 entries), reapplied by
+  `abbreviations.apply_lexicon` so the same abbreviation is never asked twice, here or in another project.
+
+Root cause: 536 of 641 rows were abbreviations and strain codes no authority can know. New module
+`gtra/abbreviations.py` reads the definition from the paper's own text before any model is asked: "full name (ABBR)",
+"ABBR (full name)", "ABBR, full name", "hereafter ABBR", and the genus spelled out elsewhere for "B. burgdorferi".
+Letters must match the abbreviation and the phrase must look like an organism, so "(PCR)" or "(95 % CI)" cannot be
+read as a name. On the reviewer's own 184 answers the rules recover 48 % from a standard definition sentence; strain
+codes (Cox-asia, CLEOmar, DBSTV Hb-2019) still need a person. Notebook 13 cell 8 now runs, in order: NCBI, GBIF,
+the reviewed lexicon, the papers' definitions, then the LLM for what is left.

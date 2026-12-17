@@ -81,3 +81,30 @@ def test_llm_not_tick_set_aside():
     out, dec = O.apply_llm_names(d, q, ans, R())
     assert out.loc[0, "taxon_group"] == "non_tick" and out.loc[0, "name_method"] == "llm_not_tick"
     assert out.loc[1, "taxon_group"] == "tick" and dec.set_aside.tolist() == [True, False]
+
+
+def test_ok_column_accepts_a_typed_name():
+    from gtra import entities as E
+    q = pd.DataFrame({"facet": ["pathogens", "pathogens", "tick_taxa", "pathogens", "pathogens", "tick_taxa"],
+                      "found_as": ["BLTV1", "B. burgdorferi", "H. spp.", "ECF", "BAL", "Rsa"],
+                      "cleaned": ["BLTV1", "B. burgdorferi", "H. spp.", "ECF", "BAL", "Rsa"],
+                      "ok": ["Bole tick virus 1", "Borrelia burgdorferi", "Hyalomma", "East Coast fever", "/",
+                             "South Africa"],
+                      "decision": "", "edit_name": "", "edit_facet": "", "edit_level": "", "edit_kind": "", "note": "",
+                      "proposal_action": ""})
+    out = E.ok_to_decision(q)
+    assert out.decision.tolist() == ["edit", "edit", "edit", "", "", ""]
+    assert out.edit_name.tolist()[:3] == ["Bole tick virus 1", "Borrelia burgdorferi", "Hyalomma"]
+    assert out.edit_level.tolist()[:3] == ["species", "species", "genus"]
+    assert "disease" in out.note.iloc[3] and "left open" in out.note.iloc[4] and "does not start with a tick genus" in out.note.iloc[5]
+
+
+def test_verify_edits():
+    from gtra import entities as E
+    q = pd.DataFrame({"decision": ["edit", "edit"], "edit_name": ["Ornithodoros puertoricensis", "Awat tick nairovirus"],
+                      "note": ""})
+    ncbi = lambda ns: pd.DataFrame([{"query": "Ornithodoros puertoricensis", "taxid": "1", "sci_name": "Alectorobius puertoricensis"}])
+    gbif = lambda ns: pd.DataFrame(columns=["query", "gbif_key", "gbif_name"])
+    out = E.verify_edits(q, ncbi, gbif)
+    assert out.edit_taxid.tolist() == ["1", ""] and "Alectorobius" in out.note.iloc[0]
+    assert "not in NCBI or GBIF" in out.note.iloc[1]
