@@ -249,3 +249,145 @@ BKV,pathogens,Betapolyomavirus hominis,,species,,,W7167024424,BK polyomavirus
 ECF,pathogens,Theileria parva,,species,,,W791429045,East Coast fever
 R. spp.,tick_taxa,Rhipicephalus,,genus,,,W3217041379,your answer: genus level
 R. (Bo) spp.,tick_taxa,Rhipicephalus,,genus,,,W4387468741,"Boophilus subgenus, genus level"
+plants of the Bignoniaceae family,other_organisms,plants of the Bignoniaceae family,,species,,,,restored: kept as the paper writes it
+uma planta da família Anacardiacea,other_organisms,a plant of the Anacardiaceae family,,species,,,,restored: kept as the paper writes it
+uma planta da família Anacardiaceae,other_organisms,a plant of the Anacardiaceae family,,species,,,,restored: kept as the paper writes it
+"""venatorum"" or EU1 type",pathogens,Babesia venatorum,,species,,,,restored: kept as the paper writes it
+10 RNA viruses,pathogens,10 RNA viruses,,unspecified,,,,restored: kept as the paper writes it
+2 novel viruses in the family Bunyaviridae,pathogens,2 novel viruses in the family Bunyaviridae,,species,,,,restored: kept as the paper writes it
+20 virus species of unknown public health impact,pathogens,20 virus species of unknown public health impact,,unspecified,,,,restored: kept as the paper writes it
+AamCLE,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+AcMNPV.CHT1,molecule,AcMNPV CHT1,,unspecified,,,,restored: kept as the paper writes it
+Anaplasma-like bacteria,pathogens,Anaplasma-like bacteria,,unspecified,,,,restored: kept as the paper writes it
+B. sensu lato (unidentified),pathogens,B. sensu lato,,complex,,,,restored: kept as the paper writes it
+CLEs,pathogens,Coxiella-like endosymbionts,,unspecified,,,,restored: kept as the paper writes it
+CRESS DNA viruses,pathogens,CRESS DNA viruses,,unspecified,,,,restored: kept as the paper writes it
+Chlamydia-like organisms (CLOs),pathogens,Chlamydia-like organisms (CLOs),,unspecified,,,,restored: kept as the paper writes it
+Colpodella sp. ATCC 50594,pathogens,Colpodella sp. ATCC 50594,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-LE,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like agents,pathogens,Coxiella-like agents,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like bacteria,pathogens,Coxiella-like bacteria,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like bacteria (CLB),pathogens,Coxiella-like bacteria,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiotic bacteria,pathogens,Coxiella-like endosymbiotic bacteria,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like microorganisms,pathogens,Coxiella-like microorganisms,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like organisms,pathogens,Coxiella-like organisms,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like symbionts,pathogens,Coxiella-like symbionts,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like symbionts (CLS-Des),pathogens,Coxiella-like symbionts,,unspecified,,,,restored: kept as the paper writes it
+Crimean Congo haemorrhagic fever (CCHF) group viruses,pathogens,Crimean Congo haemorrhagic fever (CCHF) group viruses,,complex,,,,restored: kept as the paper writes it
+F_Solibacteraceae Subgroup 3,pathogens,F_Solibacteraceae Subgroup 3,,family,,,,restored: kept as the paper writes it
+Giardia spp. (un-identified non-duodenalis species),pathogens,Giardia spp. (un-identified non-duodenalis species),,genus,,,,restored: kept as the paper writes it
+"Lyme Borreliosis Spirochaetes, LBS",pathogens,"Lyme Borreliosis Spirochaetes, LBS",,unspecified,,,,restored: kept as the paper writes it
+Nipah and Hendra viruses,pathogens,Nipah and Hendra viruses,,species,,,,restored: kept as the paper writes it
+Old and New World RF borreliae,pathogens,Old and New World relapsing fever borreliae,,species,,,,restored: kept as the paper writes it
+Porcine circovirus (PCV),pathogens,Porcine circovirus,,species,,,,restored: kept as the paper writes it
+Rickettsia-agtige mikroorganismes,pathogens,Rickettsia-like microorganisms,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like endosymbiont,pathogens,Rickettsia-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like endosymbionts,pathogens,Rickettsia-like endosymbionts,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like organisms,pathogens,Rickettsia-like organisms,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like symbionts,pathogens,Rickettsia-like symbionts,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like symbionts (RLS-Des),pathogens,Rickettsia-like symbionts,,unspecified,,,,restored: kept as the paper writes it
+SFG rickettsia closely related to strains RpA4-JL-02-DnS14-DnS28,pathogens,SFG rickettsia closely related to strains RpA4-JL-02-DnS14-DnS28,,species,,,,restored: kept as the paper writes it
+Spanish group 1,pathogens,Spanish group 1,,complex,,,,restored: kept as the paper writes it
+Spanish group 2,pathogens,Spanish group 2,,complex,,,,restored: kept as the paper writes it
+Spirochetes-like cells,pathogens,Spirochetes-like cells,,unspecified,,,,restored: kept as the paper writes it
+University of Helsinki virus (UHV),pathogens,University of Helsinki virus,,species,,,,restored: kept as the paper writes it
+causative agents of TBE,pathogens,causative agents of TBE,,species,,,,restored: kept as the paper writes it
+coagulase negative staphylococci (CoNS),pathogens,coagulase negative staphylococci,,species,,,,restored: kept as the paper writes it
+endogenous viruses (ETV),pathogens,endogenous viruses,,species,,,,restored: kept as the paper writes it
+haemoplasma,pathogens,haemoplasma,,unspecified,,,,restored: kept as the paper writes it
+haemoplasma species,pathogens,haemoplasma species,,genus,,,,restored: kept as the paper writes it
+haemoplasmas,pathogens,haemoplasmas,,unspecified,,,,restored: kept as the paper writes it
+hemoplasmas,pathogens,hemoplasmas,,unspecified,,,,restored: kept as the paper writes it
+hemotropic mycoplasmas (hemoplasmas),pathogens,hemotropic mycoplasmas,,species,,,,restored: kept as the paper writes it
+insect-specific flaviviruses (ISFs),pathogens,insect-specific flaviviruses,,species,,,,restored: kept as the paper writes it
+"members of the newly-proposed virus family, the Chuviridae",pathogens,members of the newly proposed virus family Chuviridae,,unspecified,,,,restored: kept as the paper writes it
+mosquito-borne flaviviruses (MBFs),pathogens,mosquito-borne flaviviruses,,species,,,,restored: kept as the paper writes it
+nine other genera of maternally inherited bacteria,pathogens,nine other genera of maternally inherited bacteria,,unspecified,,,,restored: kept as the paper writes it
+novel Deltaproteobacter in the order Myxococcales,pathogens,novel Deltaproteobacter in the order Myxococcales,,unspecified,,,,restored: kept as the paper writes it
+novel RNA viruses,pathogens,novel RNA viruses,,unspecified,,,,restored: kept as the paper writes it
+novel influenza A (H1N1),pathogens,Influenza A virus,,species,,,,restored: kept as the paper writes it
+novel negative-sense RNA viruses,pathogens,novel negative-sense RNA viruses,,species,,,,restored: kept as the paper writes it
+protozoarios del filo Apicomplexa,pathogens,protozoa of the phylum Apicomplexa,,species,,,,restored: kept as the paper writes it
+protozoo del filo Ciliophora,pathogens,protozoan of the phylum Ciliophora,,species,,,,restored: kept as the paper writes it
+rickettsia-like organisms,pathogens,rickettsia-like organisms,,unspecified,,,,restored: kept as the paper writes it
+spirochaetas,pathogens,spirochetes,,unspecified,,,,restored: kept as the paper writes it
+spirochetal pathogens,pathogens,spirochetal pathogens,,unspecified,,,,restored: kept as the paper writes it
+spirochetal strains,pathogens,spirochetal strains,,species,,,,restored: kept as the paper writes it
+spirochete with uncertain taxonomic position,pathogens,spirochete with uncertain taxonomic position,,species,,,,restored: kept as the paper writes it
+unclassified RNA viruses,pathogens,unclassified RNA viruses,,unspecified,,,,restored: kept as the paper writes it
+vector-borne pathogens (VBPs),pathogens,vector-borne pathogens,,unspecified,,,,restored: kept as the paper writes it
+vertebrate viruses that are not arboviruses,pathogens,vertebrate viruses that are not arboviruses,,species,,,,restored: kept as the paper writes it
+viruses from the Retroviridae family,pathogens,viruses from the Retroviridae family,,species,,,,restored: kept as the paper writes it
+viruses of the Uukuniemi group,pathogens,viruses of the Uukuniemi group,,complex,,,,restored: kept as the paper writes it
+Trypanosoma sp. ANU2,pathogens,Trypanosoma sp. ANU2,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiont (CLE),pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiont (Coxiella-LE),pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiont organisms,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbionts (AB001519),pathogens,Coxiella-like endosymbionts (AB001519),,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbionts (CLE),pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbionts (CLEs),pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbionts (LE),pathogens,Coxiella-like endosymbionts (LE),,unspecified,,,,restored: kept as the paper writes it
+Firmicutes (syn. Bacillota),pathogens,Firmicutes,,genus,,,,restored: kept as the paper writes it
+Proteobacteria (Pseudomonadota),pathogens,Proteobacteria,,genus,,,,restored: kept as the paper writes it
+novel Coxiella-like endosymbiont (CLE) strain,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+11 blood-borne organisms responsible for fever in West Africa,pathogens,11 blood-borne organisms responsible for fever in West Africa,,species,,,,restored: kept as the paper writes it
+Medvezhye pound Haematopota permuto-like virus,pathogens,Medvezhye pound Haematopota Permuto-like virus,,species,,,,restored: kept as the paper writes it
+B.. venatorum,pathogens,Babesia venatorum,,species,,,,restored: kept as the paper writes it
+Densovirinae NS1 (DNSV-NS1),molecule,Densovirinae nonstructural protein 1,,family,,,,restored: kept as the paper writes it
+Densovirinae VP1 (DNSV-VP1),molecule,Densovirinae viral protein 1,,family,,,,restored: kept as the paper writes it
+Rickettsia-like endosymbiont (RLE),pathogens,Rickettsia-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+hemoplasma genotype (myc1),pathogens,hemoplasma genotype (myc1),,complex,,,,restored: kept as the paper writes it
+hemoplasma genotype (myc2),pathogens,hemoplasma genotype (myc2),,complex,,,,restored: kept as the paper writes it
+hemoplasmas (myc1),pathogens,hemoplasmas (myc1),,unspecified,,,,restored: kept as the paper writes it
+mycoplasmas of the M. mycoides group,pathogens,mycoplasmas of the Mycoplasma mycoides group,,complex,,,,restored: kept as the paper writes it
+APL clade B,pathogens,APL clade B,,complex,,,,restored: kept as the paper writes it
+BBSL(un),pathogens,BBSL,,genus,,,,restored: kept as the paper writes it
+Coxiella-подобный микроорганизм,pathogens,Coxiella-like microorganism,,unspecified,,,,restored: kept as the paper writes it
+T. spp. MK,pathogens,T. spp. MK,,unspecified,,,,restored: kept as the paper writes it
+T. spp. TO3,pathogens,T. spp. TO3,,unspecified,,,,restored: kept as the paper writes it
+bacterium possibly in the phylum Bacteroidetes,pathogens,bacterium possibly in the phylum Bacteroidetes,,unspecified,,,,restored: kept as the paper writes it
+Acidobacteria subgroup 2,pathogens,Acidobacteria subgroup 2,,species,,,,restored: kept as the paper writes it
+Bacillota I,pathogens,Bacillota I,,unspecified,,,,restored: kept as the paper writes it
+Candidatus Competibacter RF39,pathogens,Candidatus Competibacter RF39,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiont (CLEOA),pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Ecotype 1,pathogens,Ecotype 1,,unspecified,,,,restored: kept as the paper writes it
+Ecotype 2,pathogens,Ecotype 2,,unspecified,,,,restored: kept as the paper writes it
+Ecotype 3,pathogens,Ecotype 3,,unspecified,,,,restored: kept as the paper writes it
+Ecotype 4,pathogens,Ecotype 4,,unspecified,,,,restored: kept as the paper writes it
+haemoplasma DNA,pathogens,haemoplasma DNA,,unspecified,,,,restored: kept as the paper writes it
+hemoplasma,pathogens,hemoplasma,,unspecified,,,,restored: kept as the paper writes it
+integrated JMV polymerase gene,molecule,integrated Jingmenvirus polymerase gene,,species,,,,restored: kept as the paper writes it
+mononegavirus sequence,pathogens,mononegavirus sequence,,species,,,,restored: kept as the paper writes it
+negative-sense RNA virus 1 (NSRV1),pathogens,negative-sense RNA virus 1,,species,,,,restored: kept as the paper writes it
+positive-sense RNA viruses,pathogens,positive-sense RNA viruses,,unspecified,,,,restored: kept as the paper writes it
+unclassified double-stranded RNA viruses,pathogens,unclassified double-stranded RNA viruses,,unspecified,,,,restored: kept as the paper writes it
+CLEDm,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+CLEOmar,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+CLS-Ht,pathogens,Coxiella-like symbiont of Haemaphysalis tibetensis,,unspecified,,,,restored: kept as the paper writes it
+CRESSV5,pathogens,circular Rep-encoding single-stranded (CRESS) DNA viruses,,unspecified,,,,restored: kept as the paper writes it
+CRESSV6,pathogens,circular Rep-encoding single-stranded (CRESS) DNA viruses,,unspecified,,,,restored: kept as the paper writes it
+Chroococcidiopsis SAG 2023,pathogens,Chroococcidiopsis SAG 2023,,unspecified,,,,restored: kept as the paper writes it
+Cox-asia,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Cox-hein,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Cox-hys,pathogens,Coxiella-like endosymbiont,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like bacterial isolate,pathogens,Coxiella-like bacterial isolate,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like bacterium (AB001519),pathogens,Coxiella-like bacterium (AB001519),,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like bacterium strain goat12,pathogens,Coxiella-like bacterium strain goat12,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiont (CLE) strain,pathogens,Coxiella-like endosymbiont (CLE) strain,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like endosymbiots,pathogens,Coxiella-like endosymbiots,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like organism,pathogens,Coxiella-like organism,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like symbiont CLS-Hl,pathogens,Coxiella-like symbiont CLS-Hl,,unspecified,,,,restored: kept as the paper writes it
+Coxiella-like “Symbiont A”,pathogens,Coxiella-like symbiont A,,unspecified,,,,restored: kept as the paper writes it
+HY TME,pathogens,hyper (HY),,species,,,,restored: kept as the paper writes it
+MDJV-like/Alsace,pathogens,Mudanjiang virus-like (Alsace),,species,,,,restored: kept as the paper writes it
+MDJV-like/Iasi,pathogens,Mudanjiang virus-like (Iasi),,species,,,,restored: kept as the paper writes it
+Orthohepevirus C genotype 1,pathogens,Orthohepevirus C,,complex,,,,restored: kept as the paper writes it
+RLS-Ht,pathogens,Rickettsia-like symbiont of Haemaphysalis tibetensis,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like bacterial isolate,pathogens,Rickettsia-like bacterial isolate,,unspecified,,,,restored: kept as the paper writes it
+Rickettsia-like symbiont RLS-Hl,pathogens,Rickettsia-like symbiont RLS-Hl,,unspecified,,,,restored: kept as the paper writes it
+SARS-related coronavirus-like sequences (SARSC),pathogens,SARS-related coronavirus-like sequences (SARSC),,species,,,,restored: kept as the paper writes it
+SSHSDV-1,pathogens,Sclerotinia sclerotiorum hypovirulence-associated DNA virus 1,,species,,,,restored: kept as the paper writes it
+Sclerotinia sclerotiorum hypovirulence-associated DNA virus 1,pathogens,Sclerotinia sclerotiorum hypovirulence associated DNA virus 1,,species,,,,restored: kept as the paper writes it
+Torulaspora delbrueckii Mbarr-1 killer virus,pathogens,Torulaspora delbrueckii Mbarr-1 killer virus,,species,,,,restored: kept as the paper writes it
+candidatus Saccharimonas,pathogens,Saccharimonas,,genus,,,,restored: kept as the paper writes it
+negative-sense RNA virus 2 (NSRV2),pathogens,negative-sense RNA virus 2,,species,,,,restored: kept as the paper writes it

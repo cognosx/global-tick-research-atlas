@@ -1671,3 +1671,17 @@ typos ("Caproelus" / "Capreolus"). Each cluster is then typed:
 The model proposes `canonical`, `accepted_name` and `level` and may answer "unsure"; NCBI / GBIF / ICTV confirm what
 they can afterwards; the curator answers in `accept` / `keep_name`, and what they type always wins. The module never
 writes a name into the lexicon -- the same rule the cleaner now follows.
+
+## 2026-12-21 (bc) · The 162 repaired names merged into the shared lexicon
+
+`curated_additions.csv` 250 -> 392 rows. Of the 162 repaired names, 7 were already in the repo with a resolution
+reviewed earlier and better than the raw phrase (term `myc1` resolves to *Mycoplasma*, not "hemoplasmas (myc1)"):
+those rows were left untouched. 142 were appended as written, 84 of them at level `unspecified` -- the informal taxa
+("Coxiella-like endosymbiont", "hemoplasmas", "spirochetes") that the cleaner had discarded, now kept as the papers
+write them with a level that does not claim a species.
+
+13 were held back into `codes_awaiting_scope.csv`: `EU1 GGI GGII "genotype II" LDB "phylotype G021" "variant 1"
+"variant 2" EHt224 TRV1 XYHT29 ISN XYHT19`. Each needs a paper scope and has none, and a bare code in the shared
+lexicon applies to every paper -- the false assignment this project has been guarding against all along. With
+`papers_written` fixed, `scope_codes` can now tie them to the papers they were read in, and they re-enter the lexicon
+from there, scoped, or stay out.

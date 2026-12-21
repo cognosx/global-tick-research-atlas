@@ -1,0 +1,14 @@
+term,facet,name,accepted_name,level,kind,taxid,papers,note
+EU1,pathogens,Babesia venatorum,,species,,,,restored: kept as the paper writes it
+GGI,pathogens,genomic group I,,complex,,,,restored: kept as the paper writes it
+GGII,pathogens,genomic group II,,complex,,,,restored: kept as the paper writes it
+genotype II,pathogens,genotype II,,complex,,,,restored: kept as the paper writes it
+LDB,pathogens,Lyme disease,,species,,,,restored: kept as the paper writes it
+phylotype G021,pathogens,phylotype G021,,unspecified,,,,restored: kept as the paper writes it
+variant 1,pathogens,variant 1,,unspecified,,,,restored: kept as the paper writes it
+variant 2,pathogens,variant 2,,unspecified,,,,restored: kept as the paper writes it
+EHt224,pathogens,Ehrlichia sp.,,unspecified,,,,restored: kept as the paper writes it
+TRV1,pathogens,Tobacco rattle virus RNA 1,,species,,,,restored: kept as the paper writes it
+XYHT29,pathogens,novel pathogenic,,complex,,,,restored: kept as the paper writes it
+ISN,ignore,,,,,,,"a sentence from the paper, not a name"
+XYHT19,ignore,,,,,,,"a sentence from the paper, not a name"
