@@ -269,3 +269,13 @@ def test_papers_written_finds_curated_codes():
     add = pd.DataFrame([{"term": "AT", "facet": "tick_taxa", "name": "Amblyomma testudinarium", "papers": ""}])
     out, rev = AB.scope_codes(add, by)
     assert out.papers.iloc[0] == "W1" and len(rev) == 0       # scoped from the records, not left ambiguous
+
+
+def test_papers_written_reads_as_written_lists():
+    """write_records stores as_written as a list: each spelling must be indexed, not the list's repr."""
+    from gtra import abbreviations as AB
+    recs = [{"oa_id": "W9", "ticks": {"taxa": [{"name": "Amblyomma testudinarium", "as_written": ["AT", "A. testudinarium"]}]},
+             "pathogens": [], "other_organisms": []}]
+    by = AB.papers_written(recs)
+    assert by[("tick_taxa", "AT")] == ["W9"] and ("tick_taxa", "A. testudinarium") in by
+    assert not any("[" in k[1] for k in by)

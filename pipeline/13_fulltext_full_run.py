@@ -307,7 +307,7 @@ if ADD_LOCAL.exists():
     import gtra.name_normalize as NN
     _cl = NN.clusters(_loc)
     if len(_cl):
-        _titles = dict(zip(sample["oa_id"].map(G.short_id), sample["title"])) if "title" in sample else {}
+        _titles = dict(zip(RS["oa_id"].map(G.short_id), RS["oa_title"].fillna("")))
         _cl = NN.with_context(_cl, _loc, _titles)
         _mix = _cl[_cl.variant != "surface"]
         _j = NN.judge(_cl[_cl.cluster.isin(_mix.cluster)], cache_dir=LLM_CACHE) if len(_mix) \
@@ -322,7 +322,7 @@ if ADD_LOCAL.exists():
 
 # codes curated before scoping existed: tie each to the papers it was read in (<= 3 papers), list the rest for review
 if ADD_LOCAL.exists():
-    _loc2, _amb = AB.scope_codes(_loc, AB.papers_written(records))  # the records, not the curation layers
+    _loc2, _amb = AB.scope_codes(_loc, AB.papers_written(records_))  # the records, not the curation layers
     _n = int(_loc2.papers.ne("").sum()) - int(_loc.get("papers", pd.Series("", index=_loc.index)).fillna("").ne("").sum())
     if _n:
         _loc2.to_csv(ADD_LOCAL, index=False)

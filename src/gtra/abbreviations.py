@@ -173,7 +173,9 @@ def papers_written(records: list[dict]) -> dict:
                     v = [x for kk in ("taxa", "mentions", "tick_mentions") for x in (v.get(kk) or [])]
                 for x in (v or []):
                     if isinstance(x, dict):
-                        vals += [x.get("as_written"), x.get("name"), x.get("en")]
+                        for f in ("as_written", "name", "en"):
+                            y = x.get(f)                     # as_written is a list in the written records
+                            vals += list(y) if isinstance(y, (list, tuple)) else [y]
                     else:
                         vals.append(x)
             for n in {G.S(x).strip() for x in vals if G.S(x).strip()}:
