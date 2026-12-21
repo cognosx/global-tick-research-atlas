@@ -93,10 +93,12 @@ def test_ok_column_accepts_a_typed_name():
                       "decision": "", "edit_name": "", "edit_facet": "", "edit_level": "", "edit_kind": "", "note": "",
                       "proposal_action": ""})
     out = E.ok_to_decision(q)
-    assert out.decision.tolist() == ["edit", "edit", "edit", "", "", ""]
-    assert out.edit_name.tolist()[:3] == ["Bole tick virus 1", "Borrelia burgdorferi", "Hyalomma"]
+    assert out.decision.tolist() == ["edit", "edit", "edit", "edit", "", ""]
+    assert out.edit_name.tolist()[:4] == ["Bole tick virus 1", "Borrelia burgdorferi", "Hyalomma", "Theileria parva"]
     assert out.edit_level.tolist()[:3] == ["species", "species", "genus"]
-    assert "disease" in out.note.iloc[3] and "left open" in out.note.iloc[4] and "does not start with a tick genus" in out.note.iloc[5]
+    # a disease is translated to its pathogen and said so; "/" stays open; a non-tick name in tick_taxa is refused
+    assert "is a disease" in out.note.iloc[3] and "left open" in out.note.iloc[4]
+    assert "does not start with a tick genus" in out.note.iloc[5]
 
 
 def test_verify_edits():
@@ -147,3 +149,59 @@ def test_many_names_one_organism():
         assert hits, written
         assert hits[0]["name"] == "Hepatitis C virus" and hits[0]["taxid"] == 11103
         assert hits[0]["accepted_name"] == "Hepacivirus hominis"
+
+
+def test_legend_disease_and_not_a_taxon():
+    from gtra import entities as E
+    legend = "AMP: Amphistome, MON: Moniezia, COC: Coccidia, BAL: Balantidium, STR: Strongyle"
+    q = pd.DataFrame({"facet": ["pathogens"] * 3 + ["tick_taxa", "hosts", "pathogens"],
+                      "found_as": ["AMP", "BAL", "ZZZ", "TCL", "Vero cells", "ECF"],
+                      "cleaned": ["AMP", "BAL", "ZZZ", "TCL", "Vero cells", "ECF"],
+                      "ok": [legend, legend, legend, "tick count (TCL)", "Vero cells", "East Coast Fever"],
+                      "decision": "", "edit_name": "", "edit_facet": "", "edit_level": "", "edit_kind": "", "note": "",
+                      "proposal_action": ""})
+    out = E.ok_to_decision(q)
+    assert out.edit_name.tolist()[:2] == ["Amphistome", "Balantidium"]
+    assert out.decision.iloc[2] == "" and "no entry" in out.note.iloc[2]
+    assert "variable" in out.note.iloc[3] and "cell line" in out.note.iloc[4]
+    assert out.loc[5, ["decision", "edit_name", "edit_facet"]].tolist() == ["edit", "Theileria parva", "pathogens"]
+
+
+def test_codes_are_scoped_to_their_papers(tmp_path):
+    from gtra import entities as E
+    q = pd.DataFrame({"decision": ["edit", "edit"], "edit_name": ["Amblyomma testudinarium", "Haemaphysalis longicornis"],
+                      "facet": ["tick_taxa", "tick_taxa"], "found_as": ["AT", "Haemaphysalis longicornis"],
+                      "cleaned": ["AT", "Haemaphysalis longicornis"], "papers": ["W1 W2", "W3"],
+                      "edit_facet": "", "edit_level": ["species", "species"], "edit_kind": "", "note": "",
+                      "suggested_name": "", "suggested_facet": "", "suggested_level": "", "taxid": "",
+                      "llm_tick_borne": ""})
+    add = tmp_path / "a.csv"
+    E.apply_curation(q, add)
+    a = pd.read_csv(add, dtype=str).fillna("").set_index("term")
+    assert a.loc["AT", "papers"] == "W1 W2"          # a code: only in its papers
+    assert a.loc["Haemaphysalis longicornis", "papers"] == ""    # a real name: everywhere
+
+
+def test_your_answer_overrides_a_machine_guess():
+    """The LLM pre-filled decision = ignore ("group word"); the reviewer then names the genus. The reviewer wins."""
+    from gtra import entities as E
+    q = pd.DataFrame({"facet": ["tick_taxa", "tick_taxa", "tick_taxa"], "found_as": ["H. spp.", "R. spp.", "LST"],
+                      "cleaned": ["H. spp.", "R. spp.", "LST"], "ok": ["Haemaphysalis", "Rhipicephalus", "y"],
+                      "decision": ["ignore", "ignore", "ignore"],
+                      "note": ["LLM: group_word (no organism to keep)"] * 3,
+                      "decided_by": ["llm", "llm", "llm"], "edit_name": "", "edit_facet": "", "edit_level": "",
+                      "edit_kind": "", "proposal_action": ["", "", ""]})
+    out = E.ok_to_decision(q)
+    assert out.decision.tolist() == ["edit", "edit", ""]
+    assert out.edit_name.tolist()[:2] == ["Haemaphysalis", "Rhipicephalus"]
+    assert out.edit_level.tolist()[:2] == ["genus", "genus"]
+    assert out.decided_by.tolist()[:2] == ["you", "you"]
+    assert "no proposal to accept" in out.note.iloc[2]     # y with nothing to accept is not silent
+
+
+def test_a_decision_you_made_is_not_overwritten():
+    from gtra import entities as E
+    q = pd.DataFrame({"facet": ["hosts"], "found_as": ["X"], "cleaned": ["X"], "ok": ["Capreolus capreolus"],
+                      "decision": ["ignore"], "note": ["not an organism"], "decided_by": ["you"], "edit_name": [""],
+                      "edit_facet": [""], "edit_level": [""], "edit_kind": [""], "proposal_action": [""]})
+    assert E.ok_to_decision(q).decision.iloc[0] == "ignore"

@@ -292,6 +292,13 @@ queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y valid
 queue = E.verify_edits(queue, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")), L.gbif_names)
 queue = E.save_review_queue(queue, QUEUE)   # writes back the taxid / note for the names you typed
 AB.lexicon(queue).to_csv(LEXF, index=False)          # reusable: the same abbreviation is never asked twice
+_add_all = TX.load_additions([ADD_LOCAL] if ADD_LOCAL.exists() else None)
+_loose = TX.unscoped_codes(_add_all)
+print(f"curated names: {len(_add_all):,} | tied to their own papers: "
+      f"{int(_add_all.get('papers', pd.Series(dtype=str)).fillna('').ne('').sum()):,}")
+if len(_loose):                                      # a code with no paper scope can tag the wrong organism elsewhere
+    print(f"codes still applied to every paper ({len(_loose)}): give them a papers scope or drop them")
+    display(_loose)
 E.apply_curation(pd.read_excel(QUEUE).fillna(""), ADD_LOCAL)
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)

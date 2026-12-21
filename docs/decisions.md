@@ -1555,3 +1555,33 @@ the fix: species 80,183, genus 6,972, complex 5,129, family 23, unspecified 1.
 Bug the audit itself revealed and fixed: the family test matched "-inae" / "-idae" anywhere in the name, so
 *Amblyomma argentinae* (22 records), *Ixodes martinae* and other species whose epithet ends that way were lowered to
 family. The test now applies to the first word only. Those records return to species on the next run.
+
+## 2026-12-21 (ax) · A code belongs to its paper: curated names can be scoped, and your answer outranks the machine
+
+Second filled review sheet (94 rows, all answered) showed the risk the reviewer raised: the same short code means
+different things in different papers. In this corpus, "AT" is *Amblyomma testudinarium* in a Japanese tick-bite survey
+(W3013403935) and an AT-type *Rickettsia* genotype in a Japanese rickettsia paper (W1986630978); "BAL" is
+*Balantidium* in one livestock survey and bronchoalveolar lavage everywhere else; "AMP", "STR", "TR", "SP1", "CA4",
+"myc1", "G021", "XYHT19", "H39" are codes, not names. A global term -> name mapping would have tagged the wrong
+organism in other papers.
+- `ADDITION_COLS` gains `papers`. An entry with papers set applies only in those papers (`Resolver.for_paper`,
+  `_in_scope`), and `entities.apply_curation` sets it automatically when `taxa_lexicon.needs_paper_scope(term)` says
+  the term is a code. `taxa_lexicon.unscoped_codes` lists codes still applied everywhere; notebook 13 prints it.
+- Three bugs the sheet exposed:
+  (1) a decision the model had pre-filled (`ignore`, "group word") blocked the reviewer's own answer, so "H. spp." ->
+      Haemaphysalis, "R. spp." -> Rhipicephalus and LST -> *Amblyomma americanum* were all discarded. A `decided_by`
+      column now records who decided, and an answer in `ok` replaces a machine decision but never the reviewer's own.
+  (2) `ok = y` on a row with no proposal did nothing and said nothing; it now says so.
+  (3) `ok = y` accepted proposals that were wrong: "Caproleus caproleus" (roe deer, *Capreolus capreolus*) was kept as
+      a misspelling after the model proposed a mite, "(E.) vespertilionis" (= *Ixodes vespertilionis*, subgenus
+      *Eschatocephalus*) had been proposed as the plant *Christia vespertilionis*, and "Vero cells" was about to enter
+      the atlas as a host. `not_a_taxon` now refuses cell lines, measured variables ("tick count") and local names.
+- A pasted legend ("AMP: Amphistome, MON: Moniezia, ...") is parsed so each row takes its own code's name
+  (`legend_names`), and a disease typed as an answer is translated to its pathogen with a note
+  (`DISEASE_TO_PATHOGEN`: ECF -> *Theileria parva*, NSD -> Nairobi sheep disease virus, HFRS -> *Orthohantavirus*,
+  ITBB -> *Borrelia burgdorferi* s.l., heartworm -> *Dirofilaria immitis*).
+- 77 of the 94 rows were finalized from the answers plus the papers' own titles (45 of them scoped to their papers)
+  and added to `data/lexicon/curated_additions.csv` (173 -> 250 rows). Left for the reviewer: "Rsa" (answered "South
+  Africa" in a protein paper), "H. niveus" (answered *Helianthus niveus*, a sunflower, in a CCHFV / *Hyalomma*
+  paper), "H. deuterium" (parsing noise), five local tick names from N'Djamena, and "клещевой энцефалит?" where the
+  pasted quote came from another paper.

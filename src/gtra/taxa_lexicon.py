@@ -318,7 +318,22 @@ ADDITIONS_REPO = Path(__file__).resolve().parents[2] / "data" / "lexicon" / "cur
 # `name` = the name the literature uses (what the atlas shows); `accepted_name` = the name the authority (NCBI /
 # GBIF / ICTV) uses today, when it differs. Both are kept: virus papers say "Dhori virus", ICTV says
 # "Thogotovirus dhoriense", and a reader must be able to search either.
-ADDITION_COLS = ["term", "facet", "name", "accepted_name", "level", "kind", "taxid", "note"]
+ADDITION_COLS = ["term", "facet", "name", "accepted_name", "level", "kind", "taxid", "papers", "note"]
+
+# A short code means whatever the paper that defines it says it means: "AT" is Amblyomma testudinarium in one paper
+# and an AT-type Rickettsia genotype in another; "BAL" is Balantidium here and bronchoalveolar lavage almost
+# everywhere else; "AMP", "STR", "TR", "SP1", "CA4", "myc1", "G021" are codes, not names. Such an entry is kept
+# with the papers it was read in (`papers`) and is applied in those papers only.
+_CODE_RX = re.compile(r"^(?=.{1,6}$)(?:[A-Z][A-Za-z]?\d*|[A-Z]{2,6}\d*|[A-Za-z]{1,4}[-_]?\d+|\d+[A-Za-z]{1,3})$")
+_CODEY = re.compile(r"(?i)^(?:strain|genotype|isolate|phylotype|clone|type|variant|group|sp)[ ._-]?\w{0,8}$")
+
+
+def needs_paper_scope(term: str) -> bool:
+    """True when a term is a code or a label whose meaning belongs to one paper, not to the literature."""
+    t = G.S(term).strip().strip(".")
+    if not t or " " in t.strip():
+        return bool(_CODEY.match(t))
+    return bool(_CODE_RX.match(t)) or bool(_CODEY.match(t))
 
 
 def load_additions(paths=None) -> pd.DataFrame:
@@ -344,6 +359,16 @@ GENERIC_HOST_RX = re.compile(r"^(the |domestic |wild |farm |small |large |other 
                              r"|^(indigenous|native|local|exotic|crossbred|cross-bred|purebred|hybrids?|imported|"
                              r"endemic|feral|stray|captive|domestic|wild|indigenous breeds?|local breeds?)$", re.I)
 _PATHOGEN_GROUPS = {"tick_borne", "tick_symbiont", "tick_associated_virus", "other_microbe", "unknown"}
+
+
+def unscoped_codes(add: pd.DataFrame) -> pd.DataFrame:
+    """Curated codes that are still applied to every paper. A code means what its own paper says it means, so each
+    of these is a chance of a wrong name in another paper: give it a `papers` scope or drop it."""
+    if not len(add):
+        return add
+    d = add.fillna("")
+    m = d.term.map(needs_paper_scope) & d.get("papers", pd.Series("", index=d.index)).eq("") & d.facet.ne("ignore")
+    return d[m][[c for c in ("term", "facet", "name", "note") if c in d]]
 
 
 def tidy_additions(a: pd.DataFrame) -> pd.DataFrame:
@@ -398,7 +423,7 @@ def _additions_as_lex(add: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
                  or (r.level == "unspecified" and r.facet in ("pathogens", "hosts"))   # "RNA virus", "febrile patients"
                  or (r.facet == "hosts" and r.level == "breed" and hit is None))     # a breed/local name: LLM names only
         acc = G.S(getattr(r, "accepted_name", ""))
-        rows.append({"key": k, "name": r.term, "accepted_name": acc,
+        rows.append({"key": k, "name": r.term, "accepted_name": acc, "papers": G.S(getattr(r, "papers", "")),
                      "taxid": int(r.taxid) if str(r.taxid).isdigit() else (int(hit["taxid"]) if hit is not None else None),
                      "facet": r.facet, "cls": "curated_short" if short else "curated",
                      "rank": r.level or (hit["rank"] if hit is not None else ""),
@@ -416,6 +441,10 @@ class Resolver:
         add = additions if isinstance(additions, pd.DataFrame) else load_additions(additions)
         if len(add):
             lex = pd.concat([lex, _additions_as_lex(add, lex)], ignore_index=True)
+        if "papers" not in lex.columns:
+            lex["papers"] = ""
+        lex["papers"] = lex["papers"].fillna("")
+        self.paper = ""                        # set it per paper: entries scoped to other papers are then ignored
         self.lex = lex
         self.by_key: dict[str, list[dict]] = {}
         for r in lex.to_dict("records"):
@@ -439,7 +468,7 @@ class Resolver:
         r = self.sci_by_name.get(base) or self.disp_by_name.get(base) or \
             self.sci_by_name.get(re.sub(r"^Borrelia\b", "Borreliella", base))
         if r is None:
-            hits = [h for h in self.by_key.get(_key(base), []) if h["facet"] == facet]
+            hits = [h for h in self.by_key.get(_key(base), []) if h["facet"] == facet and self._in_scope(h)]
             r = hits[0] if hits else None
         return r
 
@@ -471,11 +500,25 @@ class Resolver:
                 "kind": e.get("host_group", "") if facet in ("other_organisms", "pathogens") else "", "note": note}
 
     # -- main
-    def resolve_name(self, name: str, year=None, countries=None) -> list[dict]:
+    def for_paper(self, oa_id: str):
+        """Entries curated for one paper apply only there. Call this at the start of each paper."""
+        self.paper = G.S(oa_id)
+        return self
+
+    def _in_scope(self, e: dict) -> bool:
+        ps = G.S(e.get("papers"))
+        return (not ps) or (self.paper and self.paper in ps.split())
+
+    def resolve_name(self, name: str, year=None, countries=None, paper: str | None = None) -> list[dict]:
         """Resolve ONE name given as an organism (by the LLM or a reviewer): a bare capitalised genus may match."""
+        if paper is not None:
+            self.paper = G.S(paper)
         return self.resolve(name, "", year, countries, standalone=True)
 
-    def resolve(self, title: str, abstract: str = "", year=None, countries=None, standalone: bool = False) -> list[dict]:
+    def resolve(self, title: str, abstract: str = "", year=None, countries=None, standalone: bool = False,
+                paper: str | None = None) -> list[dict]:
+        if paper is not None:
+            self.paper = G.S(paper)
         txt = f"{G.S(title)}. {G.S(abstract)}"
         out, taken = [], []
 
@@ -528,6 +571,7 @@ class Resolver:
                 # short curated terms come from one paper's own acronyms ("Ir", "BDT", "H."): only for a name given
                 # alone (an LLM name), never matched in free text
                 ok = [c for c in ok if not (c["cls"] == "curated_short" and not (standalone and len(toks) == n))]
+                ok = [c for c in ok if self._in_scope(c)]      # an entry curated for one paper applies there only
                 ok = [c for c in ok if not (c["facet"] in ("hosts", "other_organisms") and n == 1
                                             and not c["host_group"].startswith("biocontrol")
                                             and c["cls"] not in ("curated", "curated_short")

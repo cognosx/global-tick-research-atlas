@@ -1266,6 +1266,7 @@ def run_layers(sample: pd.DataFrame, llm: dict[str, dict] | None, resolver=None,
         if resolver is not None:
             cc = (lo or {}).get("study_countries") or d.get("study_countries") or []
             year = int(r.oa_year) if pd.notna(getattr(r, "oa_year", None)) else None
+            resolver.for_paper(G.short_id(r.oa_id))  # codes curated for this paper apply; those of other papers do not
             ms = resolver.resolve(r.oa_title, r.abstract, year, cc)
             sm = T.summarize(ms)
             lex = {"tick_taxa": sm["tick_taxa"], "pathogens": sm["pathogens"], "hosts": sm["hosts"],
@@ -1939,6 +1940,8 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                 kd = (r.edit_kind if r.edit_kind in PATHOGEN_GROUPS else tb) if fct == "pathogens" else \
                     "" if fct == "tick_taxa" else (r.edit_kind or tb)
                 new.append({"term": term, "facet": fct, "name": r.edit_name or r.cleaned,
+                            # a code belongs to the paper that defined it, never to the whole literature
+                            "papers": G.S(getattr(r, "papers", "")) if TX.needs_paper_scope(term) else "",
                             "accepted_name": G.S(getattr(r, "edit_accepted_name", "")),   # the authority's name today
                             "level": r.edit_level or TX.level_from_name(r.edit_name or r.cleaned, default="species"),
                             "kind": kd,
@@ -2151,10 +2154,11 @@ def add_llm_suggestions(queue: pd.DataFrame, unres_ctx: pd.DataFrame, llm_names:
             q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = [
                 "move", o.get("en") or o.get("corrected_name") or r["cleaned"], move, ""]
             q.loc[i, ["verified_by", "note"]] = ["llm_kind", f"moved to {move}s"]
+            q.loc[i, "decided_by"] = "llm"
             continue
         if o["kind"] in ("group_word", "not_a_name"):
             q.loc[i, "decision"], q.loc[i, "note"] = "ignore", f"LLM: {o['kind']} (no organism to keep)"
-            q.loc[i, "verified_by"] = "llm_kind"
+            q.loc[i, ["verified_by", "decided_by"]] = ["llm_kind", "llm"]
             continue
         f = _KIND_FACET.get(o["kind"], r["facet"])
         if o["corrected_name"]:
@@ -2204,7 +2208,58 @@ _NOT_ORGANISM = re.compile(r"(?i)^(east coast fever|hemorrhagic fever|haemorrhag
                            r"nairobi sheep disease|hfrs\b|causative agent|.*\bdisease$|.*\bsyndrome$|.*\bfever$|"
                            r".*\bborrelioses$|.*\bencephalitis$|heartworm)")
 # any letter (Chāngpíng, Jiànchuān), digits, and the punctuation that occurs in virus and strain names
+# A reviewer often answers by copying the paper's own legend ("AMP: Amphistome, MON: Moniezia, COC: Coccidia"),
+# so one cell defines several codes. Each row takes the name its own code points to.
+_LEGEND_PAIR = re.compile(r"\b([A-Za-z][A-Za-z0-9.\-]{0,9})\s*[:=]\s*([A-Z][A-Za-z.\- ]{2,40}?)(?=\s*[,;]\s*[A-Za-z][A-Za-z0-9.\-]{0,9}\s*[:=]|\s*[,;]?\s*$)")
+
+# A disease is not an organism. These are the ones the review keeps meeting; the pathogen is filed, the disease is not.
+DISEASE_TO_PATHOGEN = {
+    "east coast fever": ("Theileria parva", "species"),
+    "ecf": ("Theileria parva", "species"),
+    "nairobi sheep disease": ("Nairobi sheep disease virus", "species"),
+    "nsd": ("Nairobi sheep disease virus", "species"),
+    "heartworm": ("Dirofilaria immitis", "species"),
+    "tick-borne encephalitis": ("Tick-borne encephalitis virus", "species"),
+    "hemorrhagic fever with renal syndrome": ("Orthohantavirus", "genus"),
+    "haemorrhagic fever with renal syndrome": ("Orthohantavirus", "genus"),
+    "hfrs": ("Orthohantavirus", "genus"),
+    "ixodid tick-borne borrelioses": ("Borrelia burgdorferi sensu lato", "complex"),
+    "itbb": ("Borrelia burgdorferi sensu lato", "complex"),
+    "lyme disease": ("Borrelia burgdorferi sensu lato", "complex"),
+    "lyme borreliosis": ("Borrelia burgdorferi sensu lato", "complex"),
+    "q fever": ("Coxiella burnetii", "species"),
+    "crimean-congo hemorrhagic fever": ("Crimean-Congo hemorrhagic fever virus", "species"),
+}
+
+# Answers that are not organisms at all: material, a measured variable, a place, a local name.
+_NOT_A_TAXON = [
+    (re.compile(r"(?i)\b(vero|bhk|hela|l929|c6/36|ide8|isе6|cell line|cells)\b"), "cell line or lab material"),
+    (re.compile(r"(?i)\b(count|score|index|rate|prevalence|burden|load|measure|variable|number of)\b"), "a measured variable"),
+    (re.compile(r"(?i)^(local name|vernacular|common name in|nom local)"), "a local name, not a scientific name"),
+]
+
 _LOOKS_LIKE_NAME = re.compile(r"^[^\W\d_][\w \.,'()\-/\u2010-\u2015]{2,}$", re.UNICODE)
+
+
+def legend_names(ok: str) -> dict:
+    """"AMP: Amphistome, MON: Moniezia, ..." -> {"amp": "Amphistome", "mon": "Moniezia", ...}."""
+    out = {}
+    txt = G.S(ok)
+    if txt.count(":") + txt.count("=") < 1:
+        return out
+    for code, name in _LEGEND_PAIR.findall(txt):
+        nm = name.strip(" .,;")
+        if nm and len(code) <= 10:
+            out[code.strip(" .").lower()] = nm
+    return out
+
+
+def not_a_taxon(ok: str) -> str:
+    """Why a typed answer is not an organism (cell line, variable, local name), or "" when it looks like one."""
+    for rx, why in _NOT_A_TAXON:
+        if rx.search(G.S(ok)):
+            return why
+    return ""
 
 
 def typed_name(ok: str) -> str:
@@ -2257,21 +2312,45 @@ def add_proposals(queue: pd.DataFrame) -> pd.DataFrame:
 
 
 def ok_to_decision(queue: pd.DataFrame) -> pd.DataFrame:
-    """Turns `ok` into a decision where no decision was typed: y = do what `proposal` says; n = keep the name as written
-    (decision 'skip', not asked again)."""
+    """Turns `ok` into a decision: y = do what `proposal` says; n = keep the name as written (decision 'skip', not
+    asked again); a name typed there = use that name. Your answer is the last word: a decision the machine filled in
+    (decided_by = llm) is replaced by it; one you made yourself is left alone."""
     q = queue.copy()
+    if "decided_by" not in q:
+        q["decided_by"] = ""
     for i, r in q.fillna("").iterrows():
         ok = G.S(r.get("ok")).strip().lower()
-        if G.S(r.get("decision")).strip() or not ok:
+        machine = G.S(r.get("decided_by")) == "llm" or G.S(r.get("note")).startswith("LLM:")
+        if (G.S(r.get("decision")).strip() and not machine) or not ok:
             continue
+        if machine and G.S(r.get("decision")).strip():
+            q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level", "edit_kind"]] = ["", "", "", "", ""]
+            r = q.fillna("").loc[i]                 # the machine's guess steps aside for your answer
         if ok in _NO:
-            q.loc[i, ["decision", "note"]] = ["skip", "kept as written (ok = n)"]
+            q.loc[i, ["decision", "note", "decided_by"]] = ["skip", "kept as written (ok = n)", "you"]
             continue
         if ok in _UNSURE:
             q.loc[i, "note"] = G.S(r.get("note")) or "unsure: left open"
             continue
         name = typed_name(r.get("ok"))
+        term = G.S(r.get("cleaned")) or G.S(r.get("found_as"))
+        leg = legend_names(r.get("ok"))            # the paper's own legend: take the entry for this row's code
+        if leg:
+            hit = leg.get(term.strip(" .").lower())
+            if not hit:
+                q.loc[i, "note"] = (f"legend given but no entry for \"{term}\": type this code's own name")
+                continue
+            name = hit
         if name:                                   # a name typed in `ok` = an edit to that name
+            why = not_a_taxon(name) if not leg else ""
+            if why:
+                q.loc[i, "note"] = f"\"{name}\": {why} -> decision = ignore, or type the organism"
+                continue
+            dz = DISEASE_TO_PATHOGEN.get(re.sub(r"\s*\(.*?\)", "", name).strip(" .").lower())
+            if dz:                                  # a disease was typed: file its pathogen and say so
+                q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", dz[0], "pathogens", dz[1]]
+                q.loc[i, "note"] = f"\"{name}\" is a disease: filed its pathogen {dz[0]}"
+                continue
             if _NOT_ORGANISM.match(name):
                 q.loc[i, "note"] = (f"\"{name}\" is a disease or a sign, not an organism: type the pathogen's name, "
                                     "or decision = ignore")
@@ -2283,9 +2362,12 @@ def ok_to_decision(queue: pd.DataFrame) -> pd.DataFrame:
                                     "edit_facet (pathogens / hosts / other_organisms), or decision = ignore")
                 continue
             q.loc[i, ["decision", "edit_name", "edit_facet", "edit_level"]] = ["edit", name, fct, lvl]
-            q.loc[i, "note"] = G.S(r.get("note")) or "name typed by you in the ok column"
+            q.loc[i, ["note", "decided_by"]] = ["name typed by you in the ok column", "you"]
             continue
-        if ok not in _YES or not G.S(r.get("proposal_action")):
+        if ok not in _YES:
+            continue
+        if not G.S(r.get("proposal_action")):       # y with nothing to accept: say so instead of going quiet
+            q.loc[i, "note"] = "ok = y but there is no proposal to accept: type the right name in ok, or n to keep it"
             continue
         act, nm, fct, lv = (G.S(r.get(c)) for c in ("proposal_action", "proposal_name", "proposal_facet", "proposal_level"))
         if act == "accept":
@@ -2339,8 +2421,9 @@ def verify_edits(queue: pd.DataFrame, ncbi_fn=None, gbif_fn=None) -> pd.DataFram
 
 
 REVIEW_FIRST = ["ok", "proposal", "facet", "found_as", "cleaned", "decision", "edit_name", "edit_accepted_name",
-                "edit_facet", "edit_level", "edit_kind", "note"]
-_TYPED = ["ok", "decision", "edit_name", "edit_accepted_name", "edit_facet", "edit_level", "edit_kind", "note"]
+                "edit_facet", "edit_level", "edit_kind", "note", "decided_by"]
+_TYPED = ["ok", "decision", "edit_name", "edit_accepted_name", "edit_facet", "edit_level", "edit_kind", "note",
+          "decided_by"]
 
 
 def save_review_queue(queue: pd.DataFrame, path) -> pd.DataFrame:
@@ -2385,6 +2468,9 @@ def save_review_queue(queue: pd.DataFrame, path) -> pd.DataFrame:
             "Orthohantavirus, Nairobi sheep disease virus, tick-borne encephalitis virus), not the disease.",
             "edit_accepted_name is filled for you when NCBI / GBIF uses another name today (Dhori virus -> "
             "Thogotovirus dhoriense): both are kept, so leave it unless it is wrong.",
+            "A code (AT, BAL, SP1, myc1, G021...) is saved for the papers it was read in only, because the same code "
+            "means something else in another paper. A real name is saved for the whole corpus.",
+            "You can paste the paper's own legend (\"AMP: Amphistome, MON: Moniezia, ...\"): each row takes its own code.",
             "Rows already decided (automatically or by you) are at the bottom; you can change them.",
             "Then rerun the names cell and the cells after it: what you typed is kept."]}).to_excel(
             xw, sheet_name="how to fill", index=False)
