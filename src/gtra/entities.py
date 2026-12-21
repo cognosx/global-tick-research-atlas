@@ -1941,7 +1941,7 @@ def apply_curation(queue: pd.DataFrame, additions_path) -> pd.DataFrame:
                     "" if fct == "tick_taxa" else (r.edit_kind or tb)
                 new.append({"term": term, "facet": fct, "name": r.edit_name or r.cleaned,
                             # a code belongs to the paper that defined it, never to the whole literature
-                            "papers": G.S(getattr(r, "papers", "")) if TX.needs_paper_scope(term) else "",
+                            "papers": G.S(getattr(r, "papers", "")) if TX.needs_paper_scope(term, r.edit_name or r.cleaned) else "",
                             "accepted_name": G.S(getattr(r, "edit_accepted_name", "")),   # the authority's name today
                             "level": r.edit_level or TX.level_from_name(r.edit_name or r.cleaned, default="species"),
                             "kind": kd,

@@ -43,7 +43,18 @@ def test_same_code_two_meanings():
 def test_unscoped_codes_are_reported():
     add = pd.DataFrame([{"term": "AT", "facet": "tick_taxa", "name": "Amblyomma testudinarium", "papers": "W1", "note": ""},
                         {"term": "KURV", "facet": "pathogens", "name": "Kuriyama virus", "papers": "", "note": ""},
+                        {"term": "DnS14", "facet": "pathogens", "name": "Rickettsia", "papers": "", "note": ""},
                         {"term": "Hyalomma marginatum", "facet": "tick_taxa", "name": "Hyalomma marginatum",
                          "papers": "", "note": ""}])
     loose = TX.unscoped_codes(add)
-    assert loose.term.tolist() == ["KURV"]
+    assert loose.term.tolist() == ["DnS14"]          # KURV spells "Kuriyama virus": a standard code, global
+
+
+def test_standard_virus_codes():
+    for t, n in (("POWV", "Powassan virus"), ("CCHFV", "Crimean-Congo hemorrhagic fever virus"),
+                 ("TcTV-1", "Tacheng Tick Virus 1"), ("LGTV", "Langat virus"), ("HIV", "Human immunodeficiency virus")):
+        assert TX.standard_virus_code(t, n) and not TX.needs_paper_scope(t, n), t
+    for t, n in (("DTV", "Powassan virus"), ("Bb", "Borrelia"), ("HSV-1", "virus"), ("DnS14", "Rickettsia")):
+        assert TX.needs_paper_scope(t, n), t                 # does not spell its own name: stays for review
+    assert not TX.needs_paper_scope("spruce") and not TX.needs_paper_scope("Spirosoma")
+    assert TX.needs_paper_scope("variant 1") and TX.needs_paper_scope("sp. TO3") and TX.needs_paper_scope("group2")

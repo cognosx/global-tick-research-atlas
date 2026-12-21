@@ -280,7 +280,7 @@ def scope_codes(add: pd.DataFrame, layers: pd.DataFrame, max_papers: int = 3) ->
     todo, review = [], []
     for i, r in d.iterrows():
         term = G.S(r.get("term"))
-        if r["papers"] or G.S(r.get("facet")) == "ignore" or not TX.needs_paper_scope(term):
+        if r["papers"] or G.S(r.get("facet")) == "ignore" or not TX.needs_paper_scope(term, G.S(r.get("name"))):
             continue
         ids = list(dict.fromkeys(by.get((G.S(r.get("facet")), term), []) or by.get(("", term), [])))
         if not ids:

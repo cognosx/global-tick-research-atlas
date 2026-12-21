@@ -1685,3 +1685,24 @@ write them with a level that does not claim a species.
 lexicon applies to every paper -- the false assignment this project has been guarding against all along. With
 `papers_written` fixed, `scope_codes` can now tie them to the papers they were read in, and they re-enter the lexicon
 from there, scoped, or stay out.
+
+## 2026-12-21 (bd) · Standard virus codes are global; the remaining 76 codes reviewed one by one
+
+The first working scoping run tied 213 codes to their papers and left 169 open. 93 of those 169 were standard virus
+abbreviations (POWV, LGTV, JMTV, ALSV, CCHFV, HIV...). Such a code is spelled from its own name in the ICTV style and
+means the same in every paper, so scoping it would only stop it being recognised elsewhere. `standard_virus_code`
+accepts a code when it ends in V, its name contains "virus", the first letters match, and the code's letters occur in
+the name in order. "DTV" for Powassan virus (deer tick virus) does not spell its name and is still reviewed.
+`needs_paper_scope` takes the name as a second argument for this. Its label-word rule also matched any word starting
+with "sp", "type" or "group" ("spruce", "Spirosoma"); a separator or digit is now required ("sp. TO3", "group2").
+
+The other 76 are listed in `codes_to_scope_reviewed.xlsx` with a proposed reading: 14 keep global (B31, WA-1, EU1, SCFT,
+DTV...), 19 global once the stored name is fixed (the name was the code itself or a word: HSV-1 -> "virus", BVDV ->
+"viral", CLE -> "CLE"; CLB was stored as *Coxiella burnetii* though it means Coxiella-LIKE bacteria), 42 stay scoped
+(Bb, CNS, the 1-2 letter genus abbreviations, paper-numbered labels), 1 is a protein (GST). These are proposals with a
+confidence column. The curator decides.
+
+`name_normalize` changes: names that fold to nothing ("R.", "10", "novel", "Doe") formed one meaningless cluster of 11.
+They are now left out of clustering and listed by `short_names`. The model's accepted names are checked against NCBI
+then GBIF (`check_accepted`). In the first run it put "Chimay betaricinrhavirus" ahead of ICTV's binomial and dropped
+an "i" from *Zaglossus bruijnii*, so an accepted name no authority confirms is marked and not used.

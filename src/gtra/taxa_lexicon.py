@@ -325,12 +325,33 @@ ADDITION_COLS = ["term", "facet", "name", "accepted_name", "level", "kind", "tax
 # everywhere else; "AMP", "STR", "TR", "SP1", "CA4", "myc1", "G021" are codes, not names. Such an entry is kept
 # with the papers it was read in (`papers`) and is applied in those papers only.
 _CODE_RX = re.compile(r"^(?=.{1,6}$)(?:[A-Z][A-Za-z]?\d*|[A-Z]{2,6}\d*|[A-Za-z]{1,4}[-_]?\d+|\d+[A-Za-z]{1,3})$")
-_CODEY = re.compile(r"(?i)^(?:strain|genotype|isolate|phylotype|clone|type|variant|group|sp)[ ._-]?\w{0,8}$")
+# a label word followed by a separator or a digit: "variant 1", "genotype II", "sp. TO3", "group2" --
+# never a word that merely starts with one ("spruce", "Spirosoma", "groupers")
+_CODEY = re.compile(r"(?i)^(?:strain|genotype|isolate|phylotype|clone|type|variant|group|sp)(?:[ ._-]{1,2}\w{0,8}|\d\w{0,7})$")
 
 
-def needs_paper_scope(term: str) -> bool:
-    """True when a term is a code or a label whose meaning belongs to one paper, not to the literature."""
+def standard_virus_code(term: str, name: str) -> bool:
+    """True for a virus abbreviation in the ICTV style, spelled from its own name: POWV = POWassan Virus,
+    CCHFV = Crimean-Congo Hemorrhagic Fever Virus, TcTV-1 = Tacheng Tick Virus 1. Such a code means the same in
+    every paper, so it needs no paper scope. "DTV" for Powassan virus (deer tick virus) does not spell its name and
+    stays for review."""
+    t = re.sub(r"[-_]?\d+$", "", G.S(term).strip())
+    n = G.S(name).lower()
+    if len(t) < 2 or not t.upper().endswith("V") or "virus" not in n:
+        return False
+    letters, words = t[:-1].lower(), re.sub(r"[^a-z ]", " ", n).split()
+    if not letters or not words or letters[0] != words[0][0]:
+        return False
+    it = iter("".join(words))
+    return all(ch in it for ch in letters)              # the letters occur in order in the name
+
+
+def needs_paper_scope(term: str, name: str = "") -> bool:
+    """True when a term is a code or a label whose meaning belongs to one paper, not to the literature.
+    Given the curated name, a standard virus abbreviation spelled from that name is not paper-specific."""
     t = G.S(term).strip().strip(".")
+    if name and standard_virus_code(t, name):
+        return False
     if not t or " " in t.strip():
         return bool(_CODEY.match(t))
     return bool(_CODE_RX.match(t)) or bool(_CODEY.match(t))
@@ -367,7 +388,7 @@ def unscoped_codes(add: pd.DataFrame) -> pd.DataFrame:
     if not len(add):
         return add
     d = add.fillna("")
-    m = d.term.map(needs_paper_scope) & d.get("papers", pd.Series("", index=d.index)).eq("") & d.facet.ne("ignore")
+    m = pd.Series([needs_paper_scope(t, n) for t, n in zip(d.term, d.get("name", ""))], index=d.index) & d.get("papers", pd.Series("", index=d.index)).eq("") & d.facet.ne("ignore")
     return d[m][[c for c in ("term", "facet", "name", "note") if c in d]]
 
 

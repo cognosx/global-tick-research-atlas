@@ -313,6 +313,12 @@ if ADD_LOCAL.exists():
         _j = NN.judge(_cl[_cl.cluster.isin(_mix.cluster)], cache_dir=LLM_CACHE) if len(_mix) \
             else pd.DataFrame(columns=["cluster", "names", "variant", "terms", "titles", "same_organism", "canonical",
                                        "accepted_name", "level", "paper_specific", "why"])
+    if len(_cl) and len(_j):
+        _j = NN.check_accepted(_j, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")), L.gbif_names)
+    _short = NN.short_names(_loc)
+    if len(_short):
+        _short.to_csv(OUT / "curated_names_too_short.csv", index=False)
+        print(f"curated names with nothing left to compare ('R.', '10', 'novel'): {len(_short)} -> curated_names_too_short.csv")
     _nn = NN.review_sheet(_j, _cl, OUT / "name_variants_to_review.xlsx") if len(_cl) else None
     if _nn is not None:
         print("variant clusters: " + " | ".join(f"{k}: {v}" for k, v in

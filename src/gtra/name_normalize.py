@@ -98,8 +98,9 @@ def clusters(add: pd.DataFrame, name_col: str = "name") -> pd.DataFrame:
     """Candidate variant clusters among the curated names. One row per name, with the cluster it falls in."""
     seen: dict = defaultdict(set)
     for n in add[name_col].fillna(""):
-        if G.S(n).strip():
-            seen[fold(n)].add(G.S(n).strip())
+        k = fold(n)
+        if G.S(n).strip() and k:          # an empty key ("R.", "10", "novel", "Doe") is no name to compare: see short_names
+            seen[k].add(G.S(n).strip())
     for a_, b_ in _one_letter_apart(list(seen)):          # typos the key cannot fold: "Caproleus" / "Capreolus"
         seen[a_] |= seen.pop(b_, set())
     rows = []
@@ -109,6 +110,43 @@ def clusters(add: pd.DataFrame, name_col: str = "name") -> pd.DataFrame:
         for n in ns:
             rows.append({"cluster": cid, "key": k, "name": n, "variant": variant, "members": len(ns)})
     return pd.DataFrame(rows, columns=["cluster", "key", "name", "variant", "members"])
+
+
+def short_names(add: pd.DataFrame, name_col: str = "name") -> pd.DataFrame:
+    """Curated names with nothing left to compare once case, plurals and label words are folded away: "R.", "10",
+    "novel", "Doe", "T. spp.", "Group-C". They cannot be judged as variants and most are not names at all."""
+    d = add.fillna("")
+    m = d[name_col].str.strip().ne("") & d[name_col].map(fold).eq("") & d.get("facet", "").ne("ignore")
+    return d[m][[c for c in ("term", "facet", name_col, "papers") if c in d]]
+
+
+def check_accepted(j: pd.DataFrame, ncbi_fn=None, gbif_fn=None) -> pd.DataFrame:
+    """Checks the model's accepted_name against NCBI, then GBIF. The model's name is advice, not a fact: where the
+    authority knows it under another name, that name is shown beside it ("Chimay betaricinrhavirus" -> ICTV's
+    binomial "Betaricinrhavirus chimay"); where no authority knows it, it is marked and never used as accepted."""
+    d = j.copy()
+    for c in ("authority", "authority_name"):
+        d[c] = ""
+    names = sorted({G.S(x) for x in d.get("accepted_name", pd.Series(dtype=str)) if G.S(x)})
+    if not names:
+        return d
+    hits: dict = {}
+    if ncbi_fn is not None:
+        for r in ncbi_fn(names).fillna("").itertuples():
+            if G.S(getattr(r, "taxid", "")):
+                hits[G.S(r.query).lower()] = ("ncbi", G.S(r.sci_name))
+    if gbif_fn is not None:
+        left = [n for n in names if n.lower() not in hits]
+        if left:
+            for r in gbif_fn(left).fillna("").itertuples():
+                if G.S(getattr(r, "gbif_key", "")):
+                    hits[G.S(r.query).lower()] = ("gbif", G.S(getattr(r, "gbif_name", "")))
+    for i, n in d["accepted_name"].fillna("").items():
+        if not n:
+            continue
+        who, nm = hits.get(n.lower(), ("not found", ""))
+        d.at[i, "authority"], d.at[i, "authority_name"] = who, nm
+    return d
 
 
 def with_context(cl: pd.DataFrame, add: pd.DataFrame, titles: dict | None = None,
@@ -194,14 +232,17 @@ def judge(cl: pd.DataFrame, cache_dir: Path | None = None, providers=("gpt_6_lun
 def review_sheet(j: pd.DataFrame, cl: pd.DataFrame, path: Path) -> pd.DataFrame:
     """One row per name, the proposal beside it, and empty columns for the curator. Nothing is applied."""
     d = cl.merge(j.drop(columns=[c for c in ("names", "variant", "terms") if c in j]), on="cluster", how="left").fillna("")
+    for c in ("authority", "authority_name"):
+        if c not in d:
+            d[c] = ""
     d["keep_name"] = ""
     d["accept"] = ""
     d["note"] = ""
     d = d[["cluster", "variant", "name", "terms", "same_organism", "canonical", "accepted_name", "level",
-           "paper_specific", "why", "titles", "keep_name", "accept", "note"]]
+           "paper_specific", "authority", "authority_name", "why", "titles", "keep_name", "accept", "note"]]
     with pd.ExcelWriter(path, engine="openpyxl") as w:
-        pd.DataFrame({"how to read this": INSTRUCTIONS}).to_excel(w, "how to use", index=False)
-        d.to_excel(w, "clusters", index=False)
+        pd.DataFrame({"how to read this": INSTRUCTIONS}).to_excel(w, sheet_name="how to use", index=False)
+        d.to_excel(w, sheet_name="clusters", index=False)
     print(f"{d.cluster.nunique()} clusters, {len(d)} names -> {path}")
     return d
 
@@ -215,5 +256,6 @@ INSTRUCTIONS = [
     "accept = y  -> use the proposal in canonical / accepted_name for this name.",
     "accept = n  -> leave this name as it is.",
     "keep_name   -> type the name you want instead, if neither fits. What you type always wins.",
-    "accepted_name is checked against NCBI / GBIF / ICTV afterwards; a name no authority knows is kept as written.",
+    "authority / authority_name: what NCBI or GBIF call the model's accepted_name. 'not found' = no authority knows",
+    "   it: do not use it as the accepted name. Where authority_name differs, the authority's spelling is the one to use.",
 ]
