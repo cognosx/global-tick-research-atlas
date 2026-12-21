@@ -1601,3 +1601,25 @@ and reports both counts.
 Occurrence records after the level audit: 91,037 records from 6,869 papers, species 80,206, genus 6,972, complex
 5,129, family 1, unspecified 1; 1,089 set aside as unidentified and 1,353 as not ticks. Names still without a taxon
 are down to 7 (from 622 at the first run): "R. sanguineus group" 52 records, *C. felis orientis* 8, and five others.
+
+## 2026-12-21 (az) · Sentences were being stored as organism names; how other languages are handled
+
+The reviewer reported that text which is not an organism was being kept as an organism name. True, and the review
+sheet shows how it happened: `typed_name` accepted anything that looked like words, so a phrase copied from the paper
+became the name. In the last pass that wrote, among others, "Phylogeny of the Ixodes scapularis-associated nematode
+(ISN)", "At least 3 strains of Coxiella were found prevalent in the investigated area..." (XYHT19), "Babesia SP1 18S
+ribosomal RNA gene", "hemoplasmas (myc1)", "B. burgdorferi strain CA4", "Dermacentor taiwanensis Sugimoto (DT)".
+New `entities.clean_typed_name` takes the name out of the phrase and refuses the rest:
+- removes a describing authority (*Ixodes ricinus* Linnaeus 1758, *Haemaphysalis hystricis* Supino), a trailing code
+  in brackets, a strain / isolate / genotype tail, and sequence words (18S ribosomal RNA gene);
+- keeps what is part of a name: "sensu lato", "s.l.", "subsp.", "var.";
+- refuses a sentence or a title (verbs, "including", ";", a percentage, a new sentence, over 90 characters or more
+  than six words) and a vernacular group word ("hemoplasmas" -> asks for *Mycoplasma*).
+`entities.name_audit` / `fix_names` apply the same test to names already curated: a name that can be cleaned is
+cleaned, a name that is a sentence is set to facet `ignore` with the reason, so it stops being assigned. Notebook 13
+cell 8 runs it over the local curated file and writes `curated_name_audit.csv`.
+**Languages**: handled as designed, and the design is right. The paper's own wording stays the lookup term and the
+scientific name is the value, so "возбудителю ГЛПС" -> *Orthohantavirus*, "クリミア-コンゴ出血熱の病因剤" ->
+Crimean-Congo hemorrhagic fever virus, "клещевой вирусный энцефалит" -> tick-borne encephalitis virus. No non-Latin
+string is stored as a name. The limit is that matching is literal, so each inflected Russian form needs its own entry
+(the file already holds several of the same phrase); the model supplies new ones as they appear.

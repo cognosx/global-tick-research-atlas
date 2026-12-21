@@ -2262,6 +2262,54 @@ def not_a_taxon(ok: str) -> str:
     return ""
 
 
+# What a reviewer types is often the phrase around the name, not the name: an authority ("Dermacentor taiwanensis
+# Sugimoto (DT)"), a strain ("B. burgdorferi strain CA4"), a sequence title ("Babesia SP1 18S ribosomal RNA gene"),
+# or a whole sentence from the paper. The name is taken out of it; a sentence is refused.
+_AUTHORITY = re.compile(r"\s+(?:[A-ZÀ-Þ][a-zà-ÿ]{2,}(?:\s+(?:and|&|et)\s+[A-ZÀ-Þ][a-zà-ÿ]{2,})?),?\s*\d{4}$")
+_TRAIL_CODE = re.compile(r"\s*[\(\[][^)\]]{1,15}[\)\]]\s*,?\s*$")
+# subsp., var. and f. are part of a name and are kept; a strain or isolate code is not
+_STRAIN_TAIL = re.compile(r"(?i)\s+(?:strain|isolate|genotype|serotype|biotype|clone|phylotype|str\.)\s+\S.*$")
+_SEQ_WORDS = re.compile(r"(?i)\s+(?:\d+S\s+)?(?:ribosomal\s+)?(?:rna|dna|gene|genes?|sequence|partial|cds|"
+                        r"mitochondrial|cytochrome|16s|18s|23s|gltA|ompA)\b.*$")
+_SENTENCE = re.compile(r"(?i)\b(were|was|is|are|have|has|been|found|detected|identified|including|showed|reported|"
+                       r"investigated|prevalent|refers?|appears?|indicates?|according|phylogeny|study|analysis|"
+                       r"this|which|that|from the|in the|of the)\b|[;:]|(?<![A-Z])[.!?]\s+[A-Z]|\d\s*%")
+# "Dermacentor taiwanensis Sugimoto" -> the third word is the person who described it, not part of the name
+_BINOM_AUTHOR = re.compile(r"^([A-ZÀ-Þ][a-zà-ÿ]+\s+[a-zà-ÿ][a-zà-ÿ\-]+)\s+[A-ZÀ-Þ][a-zà-ÿ]{2,}.*$")
+_SENSU = re.compile(r"(?i)\s+(sensu\s+(?:lato|stricto)|s\.\s?[ls]\.)$")
+_CODE_TAIL = re.compile(r"\s+(?:[A-Z]{1,5}\d{0,3}|\d+[A-Za-z]{0,3})$")
+_VERNACULAR = re.compile(r"(?i)^(hemoplasma|haemoplasma|hemoplasmas|haemoplasmas|spirochet|rickettsia-like|"
+                         r"coxiella-like|babesia-like|anaplasma-like)\w*\b")
+MAX_NAME_WORDS = 6
+
+
+def clean_typed_name(text: str) -> tuple[str, str]:
+    """(name, why it was refused). Strips an authority, a trailing code, a strain or a sequence title; refuses a
+    sentence, a title or a vernacular group word."""
+    t = re.sub(r"\s+", " ", G.S(text)).strip().strip(" ,;")
+    if not t:
+        return ("", "")
+    if _SENTENCE.search(t) or len(t) > 90:
+        return ("", "that is a sentence from the paper, not a name: type the organism's name only")
+    keep = _SENSU.search(t)                    # "sensu lato" is part of the name: put it back at the end
+    if keep:
+        t = t[: keep.start()].strip()
+    for rx in (_TRAIL_CODE, _AUTHORITY, _STRAIN_TAIL, _SEQ_WORDS):
+        t = rx.sub("", t).strip(" ,;")
+    t = _BINOM_AUTHOR.sub(r"\1", t)
+    if not re.search(r"(?i)virus|phage|viroid", t):
+        t = _CODE_TAIL.sub("", t).strip()      # "Babesia SP1" -> "Babesia"
+    if keep:
+        t = f"{t} {keep.group(1)}".strip()
+    if not t:
+        return ("", "only a code or an authority was given: type the organism's name")
+    if _VERNACULAR.match(t):
+        return ("", f"\"{t}\" is a group word, not a name: type the genus (e.g. Mycoplasma for hemoplasmas)")
+    if len(t.split()) > MAX_NAME_WORDS:
+        return ("", "too long for a name: type the organism's name only")
+    return (t, "")
+
+
 def typed_name(ok: str) -> str:
     """The name someone typed in the `ok` column instead of y / n (the natural way to answer: write the right name)."""
     t = G.S(ok).strip()
@@ -2342,6 +2390,10 @@ def ok_to_decision(queue: pd.DataFrame) -> pd.DataFrame:
                 continue
             name = hit
         if name:                                   # a name typed in `ok` = an edit to that name
+            name, bad = clean_typed_name(name)
+            if bad:
+                q.loc[i, "note"] = bad
+                continue
             why = not_a_taxon(name) if not leg else ""
             if why:
                 q.loc[i, "note"] = f"\"{name}\": {why} -> decision = ignore, or type the organism"
@@ -2541,3 +2593,39 @@ def write_records(recs: pd.DataFrame, llm_answers: dict, resolver, path, extract
             if every and n % every == 0:
                 print(f"  {n:,} records")
     return n
+
+
+def name_audit(add: pd.DataFrame) -> pd.DataFrame:
+    """Curated entries whose `name` is not a name: a sentence, a title, a sequence record, an authority or a code.
+    Each row carries `suggested` = what clean_typed_name makes of it, so a pass can be fixed in one go."""
+    if not len(add):
+        return pd.DataFrame(columns=["term", "facet", "name", "suggested", "why"])
+    rows = []
+    for r in add.fillna("").itertuples():
+        nm = G.S(r.name)
+        if not nm or G.S(r.facet) == "ignore":
+            continue
+        fixed, why = clean_typed_name(nm)
+        if why or (fixed and fixed != nm):
+            rows.append({"term": G.S(r.term), "facet": G.S(r.facet), "name": nm, "suggested": fixed,
+                         "why": why or "extra words (authority, strain or code) removed"})
+    return pd.DataFrame(rows)
+
+
+def fix_names(add: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Applies name_audit: entries whose name can be cleaned are cleaned; entries whose name is a sentence are set to
+    facet 'ignore' with the reason, so they stop being assigned. Returns (additions, what changed)."""
+    d, rep = add.copy(), name_audit(add)
+    if not len(rep):
+        return d, rep
+    by = {(r.term, r.facet): r for r in rep.itertuples()}
+    for i, r in d.fillna("").iterrows():
+        hit = by.get((G.S(r.get("term")), G.S(r.get("facet"))))
+        if hit is None:
+            continue
+        if hit.suggested:
+            d.at[i, "name"] = hit.suggested
+        else:
+            d.at[i, "facet"], d.at[i, "name"] = "ignore", ""
+            d.at[i, "note"] = (G.S(r.get("note")) + f" | set aside: {hit.why}").strip(" |")
+    return d, rep

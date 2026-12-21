@@ -292,9 +292,18 @@ queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y valid
 queue = E.verify_edits(queue, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")), L.gbif_names)
 queue = E.save_review_queue(queue, QUEUE)   # writes back the taxid / note for the names you typed
 AB.lexicon(queue).to_csv(LEXF, index=False)          # reusable: the same abbreviation is never asked twice
-# codes curated before scoping existed: tie each to the papers it was read in (<= 3 papers), list the rest for review
+# curated names that are not names (a sentence, a title, a sequence record, an authority): cleaned or set aside
 if ADD_LOCAL.exists():
     _loc = pd.read_csv(ADD_LOCAL, dtype=str).fillna("")
+    _loc, _nrep = E.fix_names(_loc)
+    if len(_nrep):
+        _loc.to_csv(ADD_LOCAL, index=False)
+        _nrep.to_csv(OUT / "curated_name_audit.csv", index=False)
+        print(f"curated entries whose name was not a name: {len(_nrep)} "
+              f"({int(_nrep.suggested.ne('').sum())} cleaned, {int(_nrep.suggested.eq('').sum())} set aside)")
+        display(_nrep.head(20))
+# codes curated before scoping existed: tie each to the papers it was read in (<= 3 papers), list the rest for review
+if ADD_LOCAL.exists():
     _loc2, _amb = AB.scope_codes(_loc, src)
     _n = int(_loc2.papers.ne("").sum()) - int(_loc.get("papers", pd.Series("", index=_loc.index)).fillna("").ne("").sum())
     if _n:

@@ -205,3 +205,46 @@ def test_a_decision_you_made_is_not_overwritten():
                       "decision": ["ignore"], "note": ["not an organism"], "decided_by": ["you"], "edit_name": [""],
                       "edit_facet": [""], "edit_level": [""], "edit_kind": [""], "proposal_action": [""]})
     assert E.ok_to_decision(q).decision.iloc[0] == "ignore"
+
+
+def test_clean_typed_name():
+    """A reviewer types the phrase around the name; the name is taken out of it, a sentence is refused."""
+    from gtra.entities import clean_typed_name as C
+    assert C("Dermacentor taiwanensis Sugimoto (DT)")[0] == "Dermacentor taiwanensis"
+    assert C("Haemaphysalis hystricis Supino (HH),")[0] == "Haemaphysalis hystricis"
+    assert C("Ixodes ricinus Linnaeus 1758")[0] == "Ixodes ricinus"
+    assert C("Babesia SP1 18S ribosomal RNA gene")[0] == "Babesia"
+    assert C("Borrelia garinii genotype 20047")[0] == "Borrelia garinii"
+    assert C("Rhipicephalus sanguineus sensu lato")[0] == "Rhipicephalus sanguineus sensu lato"
+    assert C("Rickettsia conorii subsp. caspia")[0] == "Rickettsia conorii subsp. caspia"
+    assert C("Bole tick virus 1")[0] == "Bole tick virus 1" and C("Avian avulavirus 17")[0] == "Avian avulavirus 17"
+    for sentence in ("Phylogeny of the Ixodes scapularis-associated nematode (ISN)",
+                     "At least 3 strains of Coxiella were found prevalent in the investigated area",
+                     "two new species were identified, the AT-type Rickettsia sp."):
+        assert C(sentence)[0] == "" and "sentence" in C(sentence)[1]
+    assert C("hemoplasmas (myc1)")[0] == "" and "group word" in C("hemoplasmas (myc1)")[1]
+
+
+def test_sentences_never_become_names():
+    from gtra import entities as E
+    q = pd.DataFrame({"facet": ["pathogens"] * 2, "found_as": ["ISN", "DT"], "cleaned": ["ISN", "DT"],
+                      "ok": ["Phylogeny of the Ixodes scapularis-associated nematode (ISN)",
+                             "Dermacentor taiwanensis Sugimoto (DT)"],
+                      "decision": "", "edit_name": "", "edit_facet": "", "edit_level": "", "edit_kind": "", "note": "",
+                      "proposal_action": ""})
+    out = E.ok_to_decision(q)
+    assert out.decision.tolist() == ["", "edit"] and out.edit_name.iloc[1] == "Dermacentor taiwanensis"
+    assert "sentence" in out.note.iloc[0]
+
+
+def test_name_audit_and_fix():
+    from gtra import entities as E
+    add = pd.DataFrame([{"term": "ISN", "facet": "pathogens", "name": "Phylogeny of the Ixodes scapularis nematode (ISN)",
+                         "note": ""},
+                        {"term": "DT", "facet": "tick_taxa", "name": "Dermacentor taiwanensis Sugimoto (DT)", "note": ""},
+                        {"term": "HL", "facet": "tick_taxa", "name": "Haemaphysalis longicornis", "note": ""}])
+    rep = E.name_audit(add)
+    assert set(rep.term) == {"ISN", "DT"}
+    out, _ = E.fix_names(add)
+    assert out.name.tolist() == ["", "Dermacentor taiwanensis", "Haemaphysalis longicornis"]
+    assert out.facet.iloc[0] == "ignore" and "sentence" in out.note.iloc[0]
