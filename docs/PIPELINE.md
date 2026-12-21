@@ -62,3 +62,8 @@ Cost: **free** = no paid API; **LLM** = paid language-model calls (estimate prin
 
 Notebook 22 reads the gender cache made by the first build's `05_gender_enrichment` notebook (on the Drive; the
 notebook itself is on the branch `archive/first-build`). Notebooks 03 and 04 compare with `data/gold/gold_included_ids.parquet`.
+
+`13_fulltext_full_run` also writes `name_variants_to_review.xlsx`: curated names that look like
+spellings of one organism (plural, case, ae/oe, a one-letter typo, an older name), each cluster marked `surface`
+(mergeable), `numbered` (the paper's own label -- never merged) or `mixed` (the model reads the papers and proposes).
+Nothing from it is applied to the lexicon without a curator's answer.

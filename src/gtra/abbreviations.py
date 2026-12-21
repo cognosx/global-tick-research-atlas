@@ -151,6 +151,36 @@ def papers_of(layers: pd.DataFrame) -> dict:
     return out
 
 
+_WRITTEN_FACETS = {"tick_taxa": ("ticks", "tick_mentions"), "pathogens": ("pathogens",),
+                   "other_organisms": ("other_organisms",), "hosts": ("hosts_written",)}
+
+
+def papers_written(records: list[dict]) -> dict:
+    """{(facet, as_written): [oa_id, ...]} over EVERY organism named in the records, resolved or not.
+
+    `papers_of` reads the curation layer rows, which by construction hold only names that still need a decision: once a
+    code is curated the resolver knows it, the record no longer carries "not in lexicon", and no layer row is written
+    for it. Looking a curated code up there therefore always finds nothing. This index reads the records themselves, so
+    a code already in the lexicon is still found in the papers that use it."""
+    out: dict = {}
+    for j in records:
+        oid = G.S(j.get("oa_id"))
+        for facet, keys in _WRITTEN_FACETS.items():
+            vals = []
+            for k in keys:
+                v = j.get(k)
+                if isinstance(v, dict):                      # ticks: {"taxa": [...], "mentions": [...]}
+                    v = [x for kk in ("taxa", "mentions", "tick_mentions") for x in (v.get(kk) or [])]
+                for x in (v or []):
+                    if isinstance(x, dict):
+                        vals += [x.get("as_written"), x.get("name"), x.get("en")]
+                    else:
+                        vals.append(x)
+            for n in {G.S(x).strip() for x in vals if G.S(x).strip()}:
+                out.setdefault((facet, n), []).append(oid)
+    return out
+
+
 def add_papers(queue: pd.DataFrame, layers: pd.DataFrame) -> pd.DataFrame:
     """Adds a `papers` column (space separated oa_ids) to the review queue, for expansions() and for the sheet."""
     by = papers_of(layers)
@@ -231,13 +261,16 @@ def apply_lexicon(queue: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
 def scope_codes(add: pd.DataFrame, layers: pd.DataFrame, max_papers: int = 3) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Ties codes curated before scoping existed to the papers they were read in.
 
+    `layers` is either the paper index from `papers_written(records)` -- what to pass, because it covers every name in
+    the corpus -- or the curation layer rows, which only cover names still awaiting a decision.
+
     A code is given a `papers` scope when it occurs in at most `max_papers` papers of the corpus: there its meaning
     was read and nowhere else can it be applied. A code occurring in more papers is NOT scoped automatically, because
     the meaning was verified in one of them only and the others may use it differently ("AT" is a tick species in one
     paper and a Rickettsia genotype in another): those are returned for review.
     Returns (additions with scopes filled, codes to review)."""
     from . import taxa_lexicon as TX
-    by = papers_of(layers)
+    by = layers if isinstance(layers, dict) else papers_of(layers)
     d = add.copy()
     if "papers" not in d:
         d["papers"] = ""

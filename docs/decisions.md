@@ -1645,3 +1645,29 @@ set aside: the ISN paper title and the XYHT19 sentence), each with the level its
 Also still open: `scope_codes` matched no papers for any of the 382 unscoped codes ("not in this corpus any more"),
 so the term keys in the additions file do not line up with the layer items it looks them up by. To fix before the
 scoping of old codes can work.
+
+## 2026-12-21 (bb) · Why no code could be scoped, and how spelling variants are judged
+
+`scope_codes` reported 0 papers for all 382 unscoped codes. The cause was not the corpus and not the abstract-vs-
+full-text difference: it was the index it searched. `papers_of` reads the curation layer rows, and those rows are
+written only for names that still need a decision -- a name the resolver already knows carries no "not in lexicon"
+note and gets no row. So every code already in the lexicon was, by construction, absent from the list it was being
+looked up in. `papers_written(records)` indexes every `as_written` / `name` / `en` in the records themselves, across
+ticks, pathogens, other organisms and hosts, so a curated code is found in the papers that use it. Notebook 13 passes
+that index.
+
+`name_normalize` groups curated names that look like one organism written several ways. The key folds case, accents,
+plurals and ae/oe ("haemoplasma" / "hemoplasmas"), and a second pass joins keys one edit apart, which catches plain
+typos ("Caproelus" / "Capreolus"). Each cluster is then typed:
+- `surface` -- the members differ only by case, plural or a bracketed abbreviation. Merging loses nothing.
+- `numbered` -- they differ by a number, a roman numeral or a short code: "Ecotype 1" / "Ecotype 2", "genomic group I"
+  / "II", "Qinghai Lake virus 1" / "2", "hemoplasma genotype (myc1)" / "(myc2)", "T. spp. MK" / "TO3". These are never
+  merged and are marked paper-specific, **even when the model answers that they are the same organism** -- the answer
+  is overridden in `judge` and the model's words kept in `why` marked `[held back]`. That number is the paper's own
+  labelling, so merging would assert that two things are one, and carrying it across papers would assert that two
+  papers mean the same by "variant 1".
+- `mixed` -- a real judgement call ("Borrelia burgdorferi" / "B. burgdorferi sensu lato"), sent to the model with the
+  titles of the papers each name was read in.
+The model proposes `canonical`, `accepted_name` and `level` and may answer "unsure"; NCBI / GBIF / ICTV confirm what
+they can afterwards; the curator answers in `accept` / `keep_name`, and what they type always wins. The module never
+writes a name into the lexicon -- the same rule the cleaner now follows.

@@ -254,3 +254,18 @@ def test_name_audit_and_fix():
     out, _ = E.fix_names(add, apply=True)
     assert out.name.tolist() == ["", "Dermacentor taiwanensis", "Haemaphysalis longicornis"]
     assert out.facet.iloc[0] == "ignore" and "sentence" in out.note.iloc[0]
+
+
+def test_papers_written_finds_curated_codes():
+    """A code already in the lexicon has no curation layer row, so it must be looked up in the records."""
+    import pandas as pd
+    from gtra import abbreviations as AB
+    recs = [{"oa_id": "W1", "ticks": {"taxa": ["AT"], "mentions": []}, "pathogens": [{"as_written": "Rickettsia sp."}],
+             "other_organisms": [], "hosts_written": []},
+            {"oa_id": "W2", "ticks": {"taxa": [], "mentions": []}, "pathogens": [{"as_written": "AT", "en": "AT"}],
+             "other_organisms": [], "hosts_written": []}]
+    by = AB.papers_written(recs)
+    assert by[("tick_taxa", "AT")] == ["W1"] and by[("pathogens", "AT")] == ["W2"]
+    add = pd.DataFrame([{"term": "AT", "facet": "tick_taxa", "name": "Amblyomma testudinarium", "papers": ""}])
+    out, rev = AB.scope_codes(add, by)
+    assert out.papers.iloc[0] == "W1" and len(rev) == 0       # scoped from the records, not left ambiguous

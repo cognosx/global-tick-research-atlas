@@ -302,9 +302,27 @@ if ADD_LOCAL.exists():
               f"({int(_nrep.suggested.ne('').sum())} with extra words, {int(_nrep.suggested.eq('').sum())} that read "
               f"like a sentence) -> curated_name_audit.csv")
         display(_nrep.head(15))
+# spellings of one organism: plural, case, ae/oe, a typo, an older name. Reported for review; nothing is applied.
+if ADD_LOCAL.exists():
+    import gtra.name_normalize as NN
+    _cl = NN.clusters(_loc)
+    if len(_cl):
+        _titles = dict(zip(sample["oa_id"].map(G.short_id), sample["title"])) if "title" in sample else {}
+        _cl = NN.with_context(_cl, _loc, _titles)
+        _mix = _cl[_cl.variant != "surface"]
+        _j = NN.judge(_cl[_cl.cluster.isin(_mix.cluster)], cache_dir=LLM_CACHE) if len(_mix) \
+            else pd.DataFrame(columns=["cluster", "names", "variant", "terms", "titles", "same_organism", "canonical",
+                                       "accepted_name", "level", "paper_specific", "why"])
+    _nn = NN.review_sheet(_j, _cl, OUT / "name_variants_to_review.xlsx") if len(_cl) else None
+    if _nn is not None:
+        print("variant clusters: " + " | ".join(f"{k}: {v}" for k, v in
+              _cl.groupby("variant").cluster.nunique().items()))
+        display(_nn[_nn.variant != "surface"][["cluster", "variant", "name", "same_organism", "canonical",
+                                               "paper_specific", "why"]].head(20))
+
 # codes curated before scoping existed: tie each to the papers it was read in (<= 3 papers), list the rest for review
 if ADD_LOCAL.exists():
-    _loc2, _amb = AB.scope_codes(_loc, src)
+    _loc2, _amb = AB.scope_codes(_loc, AB.papers_written(records))  # the records, not the curation layers
     _n = int(_loc2.papers.ne("").sum()) - int(_loc.get("papers", pd.Series("", index=_loc.index)).fillna("").ne("").sum())
     if _n:
         _loc2.to_csv(ADD_LOCAL, index=False)
