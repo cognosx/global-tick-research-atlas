@@ -1585,3 +1585,19 @@ organism in other papers.
   Africa" in a protein paper), "H. niveus" (answered *Helianthus niveus*, a sunflower, in a CCHFV / *Hyalomma*
   paper), "H. deuterium" (parsing noise), five local tick names from N'Djamena, and "клещевой энцефалит?" where the
   pasted quote came from another paper.
+
+## 2026-12-21 (ay) · Rerun after scoping: 6 names left, and 381 old codes still global
+
+Cell 8 rerun on the full corpus: the review sheet is down to **6 open rows** (from 641 at the first full run, then 94),
+72 rows added to the local curated file (9,588 names in total), 11 settled from the papers' own definitions and 21 from
+the reviewed lexicon. Names unknown to any list: 68 of 94,885 organism records.
+It also showed what scoping does not reach: **381 codes curated in the earlier rounds are still applied to every
+paper** (ATNV, BLTV1, YBRTV4, YCNV, ALT, RNAV, GST, IRS3...), because they were written before the `papers` column
+existed. New in `abbreviations.scope_codes`: a code is tied to the papers it occurs in when that is at most three
+papers (its meaning was read there and it cannot apply anywhere else); a code used in more papers is left alone and
+listed in `codes_to_scope.csv`, because the meaning was verified in one paper only and the others may differ -- the
+"AT" case (a tick species in one paper, a Rickettsia genotype in another) is exactly that. Notebook 13 cell 8 runs it
+and reports both counts.
+Occurrence records after the level audit: 91,037 records from 6,869 papers, species 80,206, genus 6,972, complex
+5,129, family 1, unspecified 1; 1,089 set aside as unidentified and 1,353 as not ticks. Names still without a taxon
+are down to 7 (from 622 at the first run): "R. sanguineus group" 52 records, *C. felis orientis* 8, and five others.

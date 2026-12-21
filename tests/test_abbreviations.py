@@ -45,3 +45,14 @@ def test_add_papers():
                         "layer": "llm", "items": [["ATNV"], ["ATNV", "X"]]})
     q = pd.DataFrame({"facet": ["pathogens"], "found_as": ["ATNV"]})
     assert A.add_papers(q, lay).papers.iloc[0] == "W1 W2"
+
+
+def test_scope_codes():
+    lay = pd.DataFrame({"record_no": [1, 2, 3], "oa_id": ["W1", "W2", "W3"], "facet": ["pathogens"] * 3,
+                        "layer": "llm", "items": [["ATNV"], ["AT"], ["AT"]]})
+    add = pd.DataFrame([{"term": "ATNV", "facet": "pathogens", "name": "Awat tick nairovirus", "papers": ""},
+                        {"term": "AT", "facet": "pathogens", "name": "Amblyomma testudinarium", "papers": ""},
+                        {"term": "Hyalomma marginatum", "facet": "tick_taxa", "name": "Hyalomma marginatum", "papers": ""}])
+    out, review = A.scope_codes(add, lay, max_papers=1)
+    assert out.papers.tolist() == ["W1", "", ""]              # ATNV scoped; AT in 2 papers -> review; a real name untouched
+    assert review.term.tolist() == ["AT"] and review.papers_found.iloc[0] == 2

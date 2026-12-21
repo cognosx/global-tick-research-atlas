@@ -292,13 +292,21 @@ queue = E.save_review_queue(queue, QUEUE)   # keeps what you typed; ok = y valid
 queue = E.verify_edits(queue, lambda ns: L.ncbi_names(ns, api_key=KEYS.get("NCBI_API_KEY")), L.gbif_names)
 queue = E.save_review_queue(queue, QUEUE)   # writes back the taxid / note for the names you typed
 AB.lexicon(queue).to_csv(LEXF, index=False)          # reusable: the same abbreviation is never asked twice
+# codes curated before scoping existed: tie each to the papers it was read in (<= 3 papers), list the rest for review
+if ADD_LOCAL.exists():
+    _loc = pd.read_csv(ADD_LOCAL, dtype=str).fillna("")
+    _loc2, _amb = AB.scope_codes(_loc, src)
+    _n = int(_loc2.papers.ne("").sum()) - int(_loc.get("papers", pd.Series("", index=_loc.index)).fillna("").ne("").sum())
+    if _n:
+        _loc2.to_csv(ADD_LOCAL, index=False)
+    print(f"codes tied to their own papers in this pass: {_n} | left ambiguous: {len(_amb)}")
+    if len(_amb):
+        _amb.to_csv(OUT / "codes_to_scope.xlsx".replace(".xlsx", ".csv"), index=False)
+        display(_amb[["term", "facet", "name", "papers_found", "why"]].head(25))
 _add_all = TX.load_additions([ADD_LOCAL] if ADD_LOCAL.exists() else None)
-_loose = TX.unscoped_codes(_add_all)
 print(f"curated names: {len(_add_all):,} | tied to their own papers: "
-      f"{int(_add_all.get('papers', pd.Series(dtype=str)).fillna('').ne('').sum()):,}")
-if len(_loose):                                      # a code with no paper scope can tag the wrong organism elsewhere
-    print(f"codes still applied to every paper ({len(_loose)}): give them a papers scope or drop them")
-    display(_loose)
+      f"{int(_add_all.get('papers', pd.Series(dtype=str)).fillna('').ne('').sum()):,} | "
+      f"codes still applied to every paper: {len(TX.unscoped_codes(_add_all)):,}")
 E.apply_curation(pd.read_excel(QUEUE).fillna(""), ADD_LOCAL)
 resolver = TX.Resolver(lex, additions=[ADD_LOCAL])
 n = E.write_records(RS, ENT_U, resolver, PRIV, ENT_VERSION, TX.LEXICON_VERSION)

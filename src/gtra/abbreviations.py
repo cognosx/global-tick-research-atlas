@@ -226,3 +226,34 @@ def apply_lexicon(queue: pd.DataFrame, lex: pd.DataFrame) -> pd.DataFrame:
         q.loc[i, ["suggested_name", "suggested_level", "source", "note"]] = [
             hit.name, hit.level or "species", "reviewed_lexicon", "same abbreviation accepted in an earlier review"]
     return q
+
+
+def scope_codes(add: pd.DataFrame, layers: pd.DataFrame, max_papers: int = 3) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Ties codes curated before scoping existed to the papers they were read in.
+
+    A code is given a `papers` scope when it occurs in at most `max_papers` papers of the corpus: there its meaning
+    was read and nowhere else can it be applied. A code occurring in more papers is NOT scoped automatically, because
+    the meaning was verified in one of them only and the others may use it differently ("AT" is a tick species in one
+    paper and a Rickettsia genotype in another): those are returned for review.
+    Returns (additions with scopes filled, codes to review)."""
+    from . import taxa_lexicon as TX
+    by = papers_of(layers)
+    d = add.copy()
+    if "papers" not in d:
+        d["papers"] = ""
+    d["papers"] = d["papers"].fillna("")
+    todo, review = [], []
+    for i, r in d.iterrows():
+        term = G.S(r.get("term"))
+        if r["papers"] or G.S(r.get("facet")) == "ignore" or not TX.needs_paper_scope(term):
+            continue
+        ids = list(dict.fromkeys(by.get((G.S(r.get("facet")), term), []) or by.get(("", term), [])))
+        if not ids:
+            review.append({**r.to_dict(), "papers_found": 0, "why": "the code is not in this corpus any more"})
+        elif len(ids) <= max_papers:
+            d.at[i, "papers"] = " ".join(ids)
+            todo.append(term)
+        else:
+            review.append({**r.to_dict(), "papers_found": len(ids),
+                           "why": f"used in {len(ids)} papers: check that it means the same in each"})
+    return d, pd.DataFrame(review)
