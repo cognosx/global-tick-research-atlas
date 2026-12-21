@@ -1623,3 +1623,25 @@ scientific name is the value, so "возбудителю ГЛПС" -> *Orthohant
 Crimean-Congo hemorrhagic fever virus, "клещевой вирусный энцефалит" -> tick-borne encephalitis virus. No non-Latin
 string is stored as a name. The limit is that matching is literal, so each inflected Russian form needs its own entry
 (the file already holds several of the same phrase); the model supplies new ones as they appear.
+
+## 2026-12-21 (ba) · The name cleaner was too blunt: report, do not rewrite
+
+The first run of `fix_names` over the 9,588 curated names changed 162 entries, and most of those changes were wrong.
+Two faults:
+- The "group word" rule, written for "hemoplasmas", refused every informal taxon the tick literature actually uses:
+  *Coxiella*-like endosymbiont (and CLE / CLB / CLS variants), *Rickettsia*-like symbiont, *Anaplasma*-like bacteria,
+  *Chlamydia*-like organisms, spirochetes, haemoplasmas -- 84 entries set aside although they are the only name those
+  papers give. They are now kept exactly as written; `level_from_name` already calls them `unspecified`, which is the
+  honest statement: a real mention, not a species.
+- The tail-stripping rules cut real names: "Nipah and Hendra viruses" -> "Nipah and", "University of Helsinki virus"
+  -> "University of", "novel RNA viruses" -> "novel", "Ecotype 1" -> "Ecotype", "CRESS DNA viruses" -> "CRESS".
+  Sequence-record stripping is now limited to a real tail ("18S ribosomal RNA gene", "complete genome"); the
+  author-stripping never runs inside a name containing virus / phage / viroid, and never over a function word; the
+  blanket code-tail rule is gone.
+`fix_names` no longer applies anything by default: notebook 13 reports `curated_name_audit.csv` and changes nothing.
+A curated name is somebody's reading of a paper and is not rewritten without being read. `repair_curated_names.csv`
+restores the 162 entries (134 exactly as they were, 26 with only a bracketed abbreviation dropped, 2 real sentences
+set aside: the ISN paper title and the XYHT19 sentence), each with the level its wording supports.
+Also still open: `scope_codes` matched no papers for any of the 382 unscoped codes ("not in this corpus any more"),
+so the term keys in the additions file do not line up with the layer items it looks them up by. To fix before the
+scoping of old codes can work.

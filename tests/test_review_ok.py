@@ -213,8 +213,13 @@ def test_clean_typed_name():
     assert C("Dermacentor taiwanensis Sugimoto (DT)")[0] == "Dermacentor taiwanensis"
     assert C("Haemaphysalis hystricis Supino (HH),")[0] == "Haemaphysalis hystricis"
     assert C("Ixodes ricinus Linnaeus 1758")[0] == "Ixodes ricinus"
-    assert C("Babesia SP1 18S ribosomal RNA gene")[0] == "Babesia"
+    assert C("Babesia SP1 18S ribosomal RNA gene")[0] == "Babesia SP1"      # the sequence title goes, the code stays
     assert C("Borrelia garinii genotype 20047")[0] == "Borrelia garinii"
+    # names that must come through untouched: virus names, informal taxa, numbered variants
+    for keep in ("Nipah and Hendra viruses", "University of Helsinki virus", "Coxiella-like endosymbiont",
+                 "hemoplasmas", "spirochetes", "CRESS DNA viruses", "Tobacco rattle virus RNA 1", "Ecotype 1",
+                 "Medvezhye pound Haematopota Permuto-like virus"):
+        assert C(keep)[0] == keep, keep
     assert C("Rhipicephalus sanguineus sensu lato")[0] == "Rhipicephalus sanguineus sensu lato"
     assert C("Rickettsia conorii subsp. caspia")[0] == "Rickettsia conorii subsp. caspia"
     assert C("Bole tick virus 1")[0] == "Bole tick virus 1" and C("Avian avulavirus 17")[0] == "Avian avulavirus 17"
@@ -222,7 +227,7 @@ def test_clean_typed_name():
                      "At least 3 strains of Coxiella were found prevalent in the investigated area",
                      "two new species were identified, the AT-type Rickettsia sp."):
         assert C(sentence)[0] == "" and "sentence" in C(sentence)[1]
-    assert C("hemoplasmas (myc1)")[0] == "" and "group word" in C("hemoplasmas (myc1)")[1]
+    assert C("hemoplasmas (myc1)")[0] == "hemoplasmas (myc1)"              # informal taxon: kept as the paper has it
 
 
 def test_sentences_never_become_names():
@@ -245,6 +250,7 @@ def test_name_audit_and_fix():
                         {"term": "HL", "facet": "tick_taxa", "name": "Haemaphysalis longicornis", "note": ""}])
     rep = E.name_audit(add)
     assert set(rep.term) == {"ISN", "DT"}
-    out, _ = E.fix_names(add)
+    assert E.fix_names(add)[0].name.tolist() == add.name.tolist()          # report only by default
+    out, _ = E.fix_names(add, apply=True)
     assert out.name.tolist() == ["", "Dermacentor taiwanensis", "Haemaphysalis longicornis"]
     assert out.facet.iloc[0] == "ignore" and "sentence" in out.note.iloc[0]

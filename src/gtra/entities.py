@@ -2269,17 +2269,21 @@ _AUTHORITY = re.compile(r"\s+(?:[A-ZÀ-Þ][a-zà-ÿ]{2,}(?:\s+(?:and|&|et)\s+[A-
 _TRAIL_CODE = re.compile(r"\s*[\(\[][^)\]]{1,15}[\)\]]\s*,?\s*$")
 # subsp., var. and f. are part of a name and are kept; a strain or isolate code is not
 _STRAIN_TAIL = re.compile(r"(?i)\s+(?:strain|isolate|genotype|serotype|biotype|clone|phylotype|str\.)\s+\S.*$")
-_SEQ_WORDS = re.compile(r"(?i)\s+(?:\d+S\s+)?(?:ribosomal\s+)?(?:rna|dna|gene|genes?|sequence|partial|cds|"
-                        r"mitochondrial|cytochrome|16s|18s|23s|gltA|ompA)\b.*$")
+# only a clear sequence-record tail, never the words "RNA virus" or "DNA viruses", which are part of real names
+_SEQ_WORDS = re.compile(r"(?i)\s+\d+S\s+(?:ribosomal\s+)?(?:rna|dna)(?:\s+gene)?\b.*$"
+                        r"|,?\s+(?:complete|partial)\s+(?:genome|cds|sequence)\b.*$")
 _SENTENCE = re.compile(r"(?i)\b(were|was|is|are|have|has|been|found|detected|identified|including|showed|reported|"
                        r"investigated|prevalent|refers?|appears?|indicates?|according|phylogeny|study|analysis|"
                        r"this|which|that|from the|in the|of the)\b|[;:]|(?<![A-Z])[.!?]\s+[A-Z]|\d\s*%")
 # "Dermacentor taiwanensis Sugimoto" -> the third word is the person who described it, not part of the name
-_BINOM_AUTHOR = re.compile(r"^([A-ZÀ-Þ][a-zà-ÿ]+\s+[a-zà-ÿ][a-zà-ÿ\-]+)\s+[A-ZÀ-Þ][a-zà-ÿ]{2,}.*$")
+_BINOM_AUTHOR = re.compile(r"^([A-ZÀ-Þ][a-zà-ÿ]+\s+(?!and\b|or\b|of\b|the\b|with\b|from\b|in\b)"
+                           r"[a-zà-ÿ][a-zà-ÿ\-]+)\s+[A-ZÀ-Þ][a-zà-ÿ]{2,}\.?,?$")
 _SENSU = re.compile(r"(?i)\s+(sensu\s+(?:lato|stricto)|s\.\s?[ls]\.)$")
 _CODE_TAIL = re.compile(r"\s+(?:[A-Z]{1,5}\d{0,3}|\d+[A-Za-z]{0,3})$")
-_VERNACULAR = re.compile(r"(?i)^(hemoplasma|haemoplasma|hemoplasmas|haemoplasmas|spirochet|rickettsia-like|"
-                         r"coxiella-like|babesia-like|anaplasma-like)\w*\b")
+# Informal taxa that the tick literature really uses ("Coxiella-like endosymbiont", "hemoplasmas", "spirochetes").
+# They are kept as written -- they are the only name the papers give -- but they are never a species: level
+# "unspecified" (taxa_lexicon.level_from_name already returns that for them).
+_INFORMAL = re.compile(r"(?i)-like\b|^(?:hemoplasma|haemoplasma|spirochet|rickettsiae?|mycoplasmas)\w*\b")
 MAX_NAME_WORDS = 6
 
 
@@ -2291,20 +2295,19 @@ def clean_typed_name(text: str) -> tuple[str, str]:
         return ("", "")
     if _SENTENCE.search(t) or len(t) > 90:
         return ("", "that is a sentence from the paper, not a name: type the organism's name only")
+    if _INFORMAL.search(t):                    # an informal taxon is the only name the paper gives: keep it as it is
+        return (t, "")
     keep = _SENSU.search(t)                    # "sensu lato" is part of the name: put it back at the end
     if keep:
         t = t[: keep.start()].strip()
     for rx in (_TRAIL_CODE, _AUTHORITY, _STRAIN_TAIL, _SEQ_WORDS):
         t = rx.sub("", t).strip(" ,;")
-    t = _BINOM_AUTHOR.sub(r"\1", t)
-    if not re.search(r"(?i)virus|phage|viroid", t):
-        t = _CODE_TAIL.sub("", t).strip()      # "Babesia SP1" -> "Babesia"
+    if not re.search(r"(?i)\bvirus(es)?\b|\bphage\b|\bviroid\b", t):
+        t = _BINOM_AUTHOR.sub(r"\1", t)    # "Ixodes ricinus Linnaeus" -> "Ixodes ricinus"; never inside a virus name
     if keep:
         t = f"{t} {keep.group(1)}".strip()
     if not t:
         return ("", "only a code or an authority was given: type the organism's name")
-    if _VERNACULAR.match(t):
-        return ("", f"\"{t}\" is a group word, not a name: type the genus (e.g. Mycoplasma for hemoplasmas)")
     if len(t.split()) > MAX_NAME_WORDS:
         return ("", "too long for a name: type the organism's name only")
     return (t, "")
@@ -2612,10 +2615,12 @@ def name_audit(add: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def fix_names(add: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Applies name_audit: entries whose name can be cleaned are cleaned; entries whose name is a sentence are set to
-    facet 'ignore' with the reason, so they stop being assigned. Returns (additions, what changed)."""
+def fix_names(add: pd.DataFrame, apply: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """name_audit, and with apply=True the changes it proposes. Default is to report only: a curated name is somebody's
+    reading of a paper, so it is never rewritten without being looked at. Returns (additions, what it proposes)."""
     d, rep = add.copy(), name_audit(add)
+    if not apply:
+        return d, rep
     if not len(rep):
         return d, rep
     by = {(r.term, r.facet): r for r in rep.itertuples()}

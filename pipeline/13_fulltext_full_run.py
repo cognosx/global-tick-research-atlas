@@ -295,13 +295,13 @@ AB.lexicon(queue).to_csv(LEXF, index=False)          # reusable: the same abbrev
 # curated names that are not names (a sentence, a title, a sequence record, an authority): cleaned or set aside
 if ADD_LOCAL.exists():
     _loc = pd.read_csv(ADD_LOCAL, dtype=str).fillna("")
-    _loc, _nrep = E.fix_names(_loc)
+    _nrep = E.name_audit(_loc)               # report only: a curated name is never rewritten without being read
     if len(_nrep):
-        _loc.to_csv(ADD_LOCAL, index=False)
         _nrep.to_csv(OUT / "curated_name_audit.csv", index=False)
-        print(f"curated entries whose name was not a name: {len(_nrep)} "
-              f"({int(_nrep.suggested.ne('').sum())} cleaned, {int(_nrep.suggested.eq('').sum())} set aside)")
-        display(_nrep.head(20))
+        print(f"curated names worth a look: {len(_nrep)} "
+              f"({int(_nrep.suggested.ne('').sum())} with extra words, {int(_nrep.suggested.eq('').sum())} that read "
+              f"like a sentence) -> curated_name_audit.csv")
+        display(_nrep.head(15))
 # codes curated before scoping existed: tie each to the papers it was read in (<= 3 papers), list the rest for review
 if ADD_LOCAL.exists():
     _loc2, _amb = AB.scope_codes(_loc, src)
